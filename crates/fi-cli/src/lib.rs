@@ -67,7 +67,7 @@ pub fn run_cli() -> u8 {
         "build" => {
             let path = match args
                 .iter()
-                .find(|arg| !arg.starts_with('-') && arg != "build")
+                .find(|arg| !arg.starts_with('-') && arg.as_str() != "build")
             {
                 Some(path) => path.clone(),
                 None => return usage("build needs a source file"),
