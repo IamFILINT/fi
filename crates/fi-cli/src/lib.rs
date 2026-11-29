@@ -23,8 +23,7 @@ pub fn run_cli() -> u8 {
             if diagnostics.has_errors() {
                 return 1;
             }
-            let (functions, tests) =
-                program.map_or((0, 0), |p| (p.functions.len(), p.tests.len()));
+            let (functions, tests) = program.map_or((0, 0), |p| (p.functions.len(), p.tests.len()));
             println!(
                 "fi: checked {} function(s) and {} test(s) in `{}`",
                 functions, tests, path
@@ -298,8 +297,12 @@ mod tests {
         let bytecode = fi_codegen::compile(&program);
         assert!(!program.tests.is_empty());
         for test in &program.tests {
-            run_function(&bytecode, &test_function_name(&test.name), &VmOptions::default())
-                .unwrap_or_else(|error| panic!("test `{}`: {}", test.name, error.message));
+            run_function(
+                &bytecode,
+                &test_function_name(&test.name),
+                &VmOptions::default(),
+            )
+            .unwrap_or_else(|error| panic!("test `{}`: {}", test.name, error.message));
         }
     }
 }

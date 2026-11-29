@@ -34,11 +34,7 @@ pub fn run_function(
     run_frame(program, function, options)
 }
 
-fn run_frame(
-    program: &Program,
-    function: &str,
-    options: &VmOptions,
-) -> Result<Value, Diagnostic> {
+fn run_frame(program: &Program, function: &str, options: &VmOptions) -> Result<Value, Diagnostic> {
     let mut vm = Vm {
         program,
         options,
