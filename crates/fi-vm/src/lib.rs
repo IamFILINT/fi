@@ -696,10 +696,7 @@ impl Vm<'_> {
                         "decoder width must be greater than zero",
                     ));
                 }
-                Ok(Value::Str(format!(
-                    "decoder\u{1f}{}\u{1f}{}",
-                    mode, width
-                )))
+                Ok(Value::Str(format!("decoder\u{1f}{}\u{1f}{}", mode, width)))
             }
             "tensor_add" => {
                 expect_arity(name, args, 2)?;
@@ -912,9 +909,7 @@ fn parse_regex(pattern: &str) -> Result<RegexPattern, String> {
                 }
                 let mut set = Vec::new();
                 while index < chars.len() && chars[index] != ']' {
-                    if index + 2 < chars.len()
-                        && chars[index + 1] == '-'
-                        && chars[index + 2] != ']'
+                    if index + 2 < chars.len() && chars[index + 1] == '-' && chars[index + 2] != ']'
                     {
                         let from = chars[index] as u32;
                         let to = chars[index + 2] as u32;
