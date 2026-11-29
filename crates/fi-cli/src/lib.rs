@@ -18,7 +18,7 @@ pub fn run_cli() -> u8 {
             let Ok(source) = fs::read_to_string(path) else {
                 return fail(format!("cannot read `{}`", path));
             };
-            let (program, diagnostics) = analyze(&source);
+            let (program, diagnostics) = analyze_source(&source);
             report(&diagnostics, &source, path);
             if diagnostics.has_errors() {
                 return 1;
