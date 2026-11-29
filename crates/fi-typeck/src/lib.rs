@@ -429,7 +429,8 @@ impl<'a> TypeChecker<'a> {
                 Ty::Tensor(vec![items.len()])
             }
             Expr::FieldAccess { value, name, .. } => {
-                let ty = self.resolve(&self.check_expr(value, env));
+                let checked = self.check_expr(value, env);
+                let ty = self.resolve(&checked);
                 match ty {
                     Ty::Record(record) => {
                         let field_ty = self.records.get(&record).and_then(|info| {
