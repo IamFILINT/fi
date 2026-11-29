@@ -55,11 +55,10 @@ impl Vm<'_> {
                 let frame = self.frames.last().unwrap();
                 (frame.name.clone(), frame.base, frame.ip)
             };
-            let function = self
-                .program
-                .functions
-                .get(&name)
-                .ok_or_else(|| runtime_error("R0003", format!("unknown function `{}`", name)))?;
+            let function =
+                self.program.functions.get(&name).ok_or_else(|| {
+                    runtime_error("R0003", format!("unknown function `{}`", name))
+                })?;
             let op = function.code.get(ip).cloned().ok_or_else(|| {
                 runtime_error(
                     "R0004",
@@ -183,12 +182,15 @@ impl Vm<'_> {
                     }
                 }
                 Op::Call { name, argc } => {
-                    let call_base = self.stack.len().checked_sub(argc as usize).ok_or_else(|| {
-                        runtime_error("R0001", "not enough arguments on the stack for a call")
-                    })?;
+                    let call_base =
+                        self.stack.len().checked_sub(argc as usize).ok_or_else(|| {
+                            runtime_error("R0001", "not enough arguments on the stack for a call")
+                        })?;
                     if let Some(function) = self.program.functions.get(&name).cloned() {
-                        self.stack
-                            .resize(call_base.saturating_add(function.slots as usize), Value::Unit);
+                        self.stack.resize(
+                            call_base.saturating_add(function.slots as usize),
+                            Value::Unit,
+                        );
                         self.frames.last_mut().unwrap().ip = next_ip;
                         self.frames.push(Frame {
                             name,
@@ -238,10 +240,7 @@ impl Vm<'_> {
                     if !data.iter().all(|v| matches!(v, Value::Float(_))) {
                         return Err(runtime_error("R0002", "tensor elements must be floats"));
                     }
-                    self.stack.push(Value::Tensor {
-                        shape: dims,
-                        data,
-                    });
+                    self.stack.push(Value::Tensor { shape: dims, data });
                 }
                 Op::TensorAdd => {
                     let rhs = self.pop_tensor("tensor_add")?;
@@ -249,12 +248,7 @@ impl Vm<'_> {
                     if lhs.shape != rhs.shape {
                         return Err(runtime_error("R0006", "tensor shapes do not match"));
                     }
-                    let data = lhs
-                        .data
-                        .iter()
-                        .zip(&rhs.data)
-                        .map(|(a, b)| a + b)
-                        .collect();
+                    let data = lhs.data.iter().zip(&rhs.data).map(|(a, b)| a + b).collect();
                     self.stack.push(Value::Tensor {
                         shape: lhs.shape,
                         data,
@@ -377,7 +371,10 @@ impl Vm<'_> {
                 let Value::Str(prompt) = &args[0] else {
                     return Err(runtime_error("R0002", "`ask` expects a string"));
                 };
-                Ok(Value::Str(format!("[deterministic response to: {}]", prompt)))
+                Ok(Value::Str(format!(
+                    "[deterministic response to: {}]",
+                    prompt
+                )))
             }
             "tensor_add" => {
                 expect_arity(name, args, 2)?;
@@ -433,7 +430,8 @@ fn expect_arity(name: &str, args: &[Value], expected: usize) -> Result<(), Diagn
 }
 
 fn product(dims: &[usize]) -> Result<usize, Diagnostic> {
-    dims.iter().try_fold(1usize, |acc, dim| acc.checked_mul(*dim))
+    dims.iter()
+        .try_fold(1usize, |acc, dim| acc.checked_mul(*dim))
         .ok_or_else(|| runtime_error("R0002", "tensor is too large"))
 }
 
@@ -475,7 +473,10 @@ mod tests {
 
     #[test]
     fn runs_arithmetic() {
-        assert_eq!(run_source("fn main() -> int { 1 + 2 * 3 }").unwrap(), Value::Int(7));
+        assert_eq!(
+            run_source("fn main() -> int { 1 + 2 * 3 }").unwrap(),
+            Value::Int(7)
+        );
     }
 
     #[test]

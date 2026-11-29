@@ -56,13 +56,19 @@ pub fn run_cli() -> u8 {
                     _ => 0,
                 },
                 Err(diagnostic) => {
-                    eprintln!("{}[{}]: {}", diagnostic.severity, diagnostic.code, diagnostic.message);
+                    eprintln!(
+                        "{}[{}]: {}",
+                        diagnostic.severity, diagnostic.code, diagnostic.message
+                    );
                     1
                 }
             }
         }
         "build" => {
-            let path = match args.iter().find(|arg| !arg.starts_with('-') && arg != "build") {
+            let path = match args
+                .iter()
+                .find(|arg| !arg.starts_with('-') && arg != "build")
+            {
                 Some(path) => path.clone(),
                 None => return usage("build needs a source file"),
             };

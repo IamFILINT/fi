@@ -279,7 +279,10 @@ impl<'a> Lexer<'a> {
                         _ => {
                             self.diagnostics.push(
                                 Diagnostic::error("E0103", "invalid string escape")
-                                    .label(Span::new(start, self.pos), "unsupported escape sequence")
+                                    .label(
+                                        Span::new(start, self.pos),
+                                        "unsupported escape sequence",
+                                    )
                                     .help("supported escapes are \\\\, \\\", \\n, \\t, and \\r"),
                             );
                         }
@@ -334,10 +337,11 @@ impl<'a> Lexer<'a> {
             (b'>', _) => (TokenKind::Gt, 1),
             _ => {
                 self.pos += ch_len(self.source, self.pos);
-                self.diagnostics.push(
-                    Diagnostic::error("E0101", "unexpected character")
-                        .label(Span::new(start, self.pos), "this character is not valid in Fi"),
-                );
+                self.diagnostics
+                    .push(Diagnostic::error("E0101", "unexpected character").label(
+                        Span::new(start, self.pos),
+                        "this character is not valid in Fi",
+                    ));
                 return;
             }
         };

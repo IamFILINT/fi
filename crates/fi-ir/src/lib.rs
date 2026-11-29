@@ -109,14 +109,7 @@ pub fn decode(bytes: &[u8]) -> Result<Program, String> {
         for _ in 0..code_len {
             code.push(decode_op(&mut reader)?);
         }
-        functions.insert(
-            name.clone(),
-            Function {
-                name,
-                slots,
-                code,
-            },
-        );
+        functions.insert(name.clone(), Function { name, slots, code });
     }
     Ok(Program { functions })
 }
@@ -406,7 +399,10 @@ pub fn disassemble(program: &Program) -> String {
     names.sort();
     for name in names {
         let function = &program.functions[name];
-        out.push_str(&format!("fn {} (slots={}):\n", function.name, function.slots));
+        out.push_str(&format!(
+            "fn {} (slots={}):\n",
+            function.name, function.slots
+        ));
         for (index, op) in function.code.iter().enumerate() {
             out.push_str(&format!("  {:04}: {:?}\n", index, op));
         }
@@ -426,17 +422,15 @@ mod tests {
             Function {
                 name: "main".to_string(),
                 slots: 1,
-                code: vec![
-                    Op::Push(Value::Int(7)),
-                    Op::Store(0),
-                    Op::Load(0),
-                    Op::Ret,
-                ],
+                code: vec![Op::Push(Value::Int(7)), Op::Store(0), Op::Load(0), Op::Ret],
             },
         );
         let bytes = encode(&program).unwrap();
         let decoded = decode(&bytes).unwrap();
-        assert_eq!(decoded.functions["main"].code, program.functions["main"].code);
+        assert_eq!(
+            decoded.functions["main"].code,
+            program.functions["main"].code
+        );
     }
 
     #[test]

@@ -7,9 +7,7 @@ pub fn compile(program: &Program) -> IrProgram {
     let mut result = IrProgram::default();
     for function in &program.functions {
         let compiled = Compiler::new().function(function);
-        result
-            .functions
-            .insert(compiled.name.clone(), compiled);
+        result.functions.insert(compiled.name.clone(), compiled);
     }
     result
 }

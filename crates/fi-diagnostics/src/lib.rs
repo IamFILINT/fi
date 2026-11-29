@@ -91,7 +91,15 @@ impl Diagnostic {
 
     pub fn render(&self, source: &str, file: &str) -> String {
         let mut out = format!("{}[{}]: {}\n", self.severity, self.code, self.message);
-        out.push_str(&format!("  --> {}:{}\n", file, location(source, self.labels.first().map(|l| l.span.start).unwrap_or(0)).format()));
+        out.push_str(&format!(
+            "  --> {}:{}\n",
+            file,
+            location(
+                source,
+                self.labels.first().map(|l| l.span.start).unwrap_or(0)
+            )
+            .format()
+        ));
         for label in &self.labels {
             out.push_str(&render_label(source, label));
         }
@@ -176,9 +184,7 @@ fn render_label(source: &str, label: &Label) -> String {
     let end = label.span.end.max(start).min(source.len());
     let loc = location(source, start);
     let line_start = source[..start].rfind('\n').map_or(0, |i| i + 1);
-    let line_end = source[end..]
-        .find('\n')
-        .map_or(source.len(), |i| end + i);
+    let line_end = source[end..].find('\n').map_or(source.len(), |i| end + i);
     let line_text = source[line_start..line_end].trim_end_matches('\r');
     let width = source[line_start..start].chars().count().max(1);
     let len = source[start..end].chars().count().max(1);

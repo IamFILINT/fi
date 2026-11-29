@@ -153,8 +153,11 @@ impl Parser {
                         }
                         _ => {
                             self.diagnostics.push(
-                                Diagnostic::error("E0502", "tensor dimensions must be integer literals")
-                                    .label(dim.span, "expected a positive integer literal"),
+                                Diagnostic::error(
+                                    "E0502",
+                                    "tensor dimensions must be integer literals",
+                                )
+                                .label(dim.span, "expected a positive integer literal"),
                             );
                             dims.push(1);
                             if !self.check(&TokenKind::RBracket) {
@@ -174,7 +177,10 @@ impl Parser {
                     );
                     dims.push(1);
                 }
-                (TypeKind::Tensor(dims), token.span.merge(self.tokens[self.pos - 1].span))
+                (
+                    TypeKind::Tensor(dims),
+                    token.span.merge(self.tokens[self.pos - 1].span),
+                )
             }
             TokenKind::Ident(name) => {
                 self.pos += 1;
@@ -601,9 +607,8 @@ mod tests {
 
     #[test]
     fn parses_function() {
-        let (program, errors) = parse_source(
-            "fn main() -> int { let x: int = 1 + 2 * 3; if x > 0 { x } else { 0 } }",
-        );
+        let (program, errors) =
+            parse_source("fn main() -> int { let x: int = 1 + 2 * 3; if x > 0 { x } else { 0 } }");
         assert!(!errors.has_errors(), "{}", errors.render_all("", "t.fi"));
         assert_eq!(program.functions.len(), 1);
         assert_eq!(program.functions[0].body.stmts.len(), 1);
@@ -611,8 +616,9 @@ mod tests {
 
     #[test]
     fn parses_effects_and_agent() {
-        let (program, errors) =
-            parse_source("fn run() -> unit effects agent { agent \"a\" { let s: str = ask(\"q\"); emit(s); } }");
+        let (program, errors) = parse_source(
+            "fn run() -> unit effects agent { agent \"a\" { let s: str = ask(\"q\"); emit(s); } }",
+        );
         assert!(!errors.has_errors(), "{}", errors.render_all("", "t.fi"));
         assert_eq!(program.functions[0].effects, vec![Effect::Agent]);
     }

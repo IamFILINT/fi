@@ -26,11 +26,18 @@ impl Ty {
             Self::Unit => "unit".to_string(),
             Self::Tensor(dims) => format!(
                 "tensor[{}]",
-                dims.iter().map(usize::to_string).collect::<Vec<_>>().join(", ")
+                dims.iter()
+                    .map(usize::to_string)
+                    .collect::<Vec<_>>()
+                    .join(", ")
             ),
             Self::Func(params, ret) => format!(
                 "fn({}) -> {}",
-                params.iter().map(Ty::display).collect::<Vec<_>>().join(", "),
+                params
+                    .iter()
+                    .map(Ty::display)
+                    .collect::<Vec<_>>()
+                    .join(", "),
                 ret.display()
             ),
             Self::Var(id) => format!("?{}", id),
@@ -98,7 +105,10 @@ impl<'a> TypeChecker<'a> {
 
     fn resolve(&self, ty: &Ty) -> Ty {
         match ty {
-            Ty::Var(id) => self.subst.get(id).map_or_else(|| ty.clone(), |t| self.resolve(t)),
+            Ty::Var(id) => self
+                .subst
+                .get(id)
+                .map_or_else(|| ty.clone(), |t| self.resolve(t)),
             other => other.clone(),
         }
     }
@@ -124,8 +134,11 @@ impl<'a> TypeChecker<'a> {
                 .is_some()
             {
                 self.diagnostics.push(
-                    Diagnostic::error("E0307", format!("duplicate function `{}`", function.name.name))
-                        .label(function.name.span, "this name is already declared"),
+                    Diagnostic::error(
+                        "E0307",
+                        format!("duplicate function `{}`", function.name.name),
+                    )
+                    .label(function.name.span, "this name is already declared"),
                 );
             }
         }
@@ -178,7 +191,10 @@ impl<'a> TypeChecker<'a> {
             if !self.declared_effects.contains(effect) {
                 self.diagnostics.push(
                     Diagnostic::error("E0401", format!("undeclared effect `{}`", effect.as_str()))
-                        .label(function.name.span, "this function uses an undeclared effect")
+                        .label(
+                            function.name.span,
+                            "this function uses an undeclared effect",
+                        )
                         .help(format!(
                             "add `effects {}` to the function signature",
                             effect.as_str()
@@ -258,8 +274,11 @@ impl<'a> TypeChecker<'a> {
             Expr::Var(id) => self.lookup(env, &id.name).unwrap_or_else(|| {
                 if self.signatures.contains_key(&id.name) {
                     self.diagnostics.push(
-                        Diagnostic::error("E0305", format!("`{}` is a function, not a value", id.name))
-                            .label(id.span, "call it with arguments"),
+                        Diagnostic::error(
+                            "E0305",
+                            format!("`{}` is a function, not a value", id.name),
+                        )
+                        .label(id.span, "call it with arguments"),
                     );
                 } else {
                     self.diagnostics.push(
@@ -276,8 +295,11 @@ impl<'a> TypeChecker<'a> {
                         let resolved = self.resolve(&ty);
                         if !resolved.is_numeric() {
                             self.diagnostics.push(
-                                Diagnostic::error("E0301", format!("cannot negate `{}`", resolved.display()))
-                                    .label(*span, "unary `-` requires int or float"),
+                                Diagnostic::error(
+                                    "E0301",
+                                    format!("cannot negate `{}`", resolved.display()),
+                                )
+                                .label(*span, "unary `-` requires int or float"),
                             );
                             Ty::Error
                         } else {
@@ -360,8 +382,11 @@ impl<'a> TypeChecker<'a> {
                 let resolved = self.resolve(lhs);
                 if !resolved.is_numeric() {
                     self.diagnostics.push(
-                        Diagnostic::error("E0301", format!("cannot compare `{}` values", resolved.display()))
-                            .label(span, "comparisons require int or float operands"),
+                        Diagnostic::error(
+                            "E0301",
+                            format!("cannot compare `{}` values", resolved.display()),
+                        )
+                        .label(span, "comparisons require int or float operands"),
                     );
                     return Ty::Error;
                 }
@@ -379,8 +404,11 @@ impl<'a> TypeChecker<'a> {
                 let resolved = self.resolve(lhs);
                 if !resolved.is_numeric() {
                     self.diagnostics.push(
-                        Diagnostic::error("E0301", format!("cannot use `{}` with `{}`", op.symbol(), resolved.display()))
-                            .label(span, "arithmetic requires int or float operands"),
+                        Diagnostic::error(
+                            "E0301",
+                            format!("cannot use `{}` with `{}`", op.symbol(), resolved.display()),
+                        )
+                        .label(span, "arithmetic requires int or float operands"),
                     );
                     return Ty::Error;
                 }
@@ -490,8 +518,10 @@ impl<'a> TypeChecker<'a> {
                     }
                     (a, b) => {
                         self.diagnostics.push(
-                            Diagnostic::error("E0301", "tensor_add expects two tensors")
-                                .label(span, format!("found `{}` and `{}`", a.display(), b.display())),
+                            Diagnostic::error("E0301", "tensor_add expects two tensors").label(
+                                span,
+                                format!("found `{}` and `{}`", a.display(), b.display()),
+                            ),
                         );
                         Ty::Error
                     }
@@ -506,8 +536,11 @@ impl<'a> TypeChecker<'a> {
                     Ty::Tensor(_) => Ty::Str,
                     other => {
                         self.diagnostics.push(
-                            Diagnostic::error("E0301", format!("expected a tensor, found `{}`", other.display()))
-                                .label(span, "this builtin takes a tensor"),
+                            Diagnostic::error(
+                                "E0301",
+                                format!("expected a tensor, found `{}`", other.display()),
+                            )
+                            .label(span, "this builtin takes a tensor"),
                         );
                         Ty::Error
                     }
@@ -539,8 +572,11 @@ impl<'a> TypeChecker<'a> {
 
     fn arity_error(&mut self, span: Span, expected: usize, found: usize) -> Ty {
         self.diagnostics.push(
-            Diagnostic::error("E0304", format!("expected {} argument(s), found {}", expected, found))
-                .label(span, "wrong number of arguments"),
+            Diagnostic::error(
+                "E0304",
+                format!("expected {} argument(s), found {}", expected, found),
+            )
+            .label(span, "wrong number of arguments"),
         );
         Ty::Error
     }
@@ -588,7 +624,11 @@ impl<'a> TypeChecker<'a> {
                 self.diagnostics.push(
                     Diagnostic::error(
                         "E0301",
-                        format!("type mismatch: expected `{}`, found `{}`", b.display(), a.display()),
+                        format!(
+                            "type mismatch: expected `{}`, found `{}`",
+                            b.display(),
+                            a.display()
+                        ),
                     )
                     .label(span, context),
                 );
