@@ -28,9 +28,12 @@ pub fn run_cli() -> u8 {
             0
         }
         "run" => {
-            let path = match args.iter().find(|arg| !arg.starts_with('-')) {
-                Some(path) if path != "run" => path.clone(),
-                _ => return usage("run needs a source file"),
+            let path = match args
+                .iter()
+                .find(|arg| !arg.starts_with('-') && arg.as_str() != "run")
+            {
+                Some(path) => path.clone(),
+                None => return usage("run needs a source file"),
             };
             let trace = args.iter().any(|arg| arg == "--trace");
             let Ok(source) = fs::read_to_string(&path) else {
