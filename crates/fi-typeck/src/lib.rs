@@ -298,13 +298,13 @@ impl<'a> TypeChecker<'a> {
                 .any(|prompt| prompt.name.name == optimize.prompt.name)
             {
                 self.diagnostics.push(
-                        Diagnostic::error(
-                            "E0311",
-                            format!(
-                                "unknown prompt `{}` in optimize block",
-                                optimize.prompt.name
-                            ),
-                        )
+                    Diagnostic::error(
+                        "E0311",
+                        format!(
+                            "unknown prompt `{}` in optimize block",
+                            optimize.prompt.name
+                        ),
+                    )
                     .label(optimize.prompt.span, "declare this prompt first"),
                 );
             }
