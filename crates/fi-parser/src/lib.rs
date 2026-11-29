@@ -86,21 +86,28 @@ impl Parser {
         }
         loop {
             let token = self.peek().clone();
-            if let TokenKind::Ident(name) = &token.kind {
-                self.pos += 1;
-                match Effect::parse(name) {
-                    Some(effect) => effects.push(effect),
-                    None => self.diagnostics.push(
-                        Diagnostic::error("E0402", format!("unknown effect `{}`", name))
-                            .label(token.span, "valid effects are `io` and `agent`"),
-                    ),
+            match &token.kind {
+                TokenKind::Ident(name) => {
+                    self.pos += 1;
+                    match Effect::parse(name) {
+                        Some(effect) => effects.push(effect),
+                        None => self.diagnostics.push(
+                            Diagnostic::error("E0402", format!("unknown effect `{}`", name))
+                                .label(token.span, "valid effects are `io` and `agent`"),
+                        ),
+                    }
                 }
-            } else {
-                self.diagnostics.push(
-                    Diagnostic::error("E0202", "expected effect name")
-                        .label(token.span, "write `io` or `agent`"),
-                );
-                break;
+                TokenKind::Agent => {
+                    self.pos += 1;
+                    effects.push(Effect::Agent);
+                }
+                _ => {
+                    self.diagnostics.push(
+                        Diagnostic::error("E0202", "expected effect name")
+                            .label(token.span, "write `io` or `agent`"),
+                    );
+                    break;
+                }
             }
             if !self.match_token(&TokenKind::Comma) {
                 break;

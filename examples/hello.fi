@@ -4,7 +4,7 @@ fn square(x: int) -> int {
     x * x
 }
 
-fn main() -> int {
+fn main() -> int effects io {
     let answer: int = square(7);
     print(answer);
     answer - 7
