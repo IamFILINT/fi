@@ -64,7 +64,11 @@ impl Compiler {
             .find_map(|(scope, _)| scope.get(name).copied())
     }
 
-    fn emit(&mut self, op: Op) -> usize {
+    fn emit(&mut self, op: Op) {
+        self.emit_at(op);
+    }
+
+    fn emit_at(&mut self, op: Op) -> usize {
         let index = self.code.len();
         self.code.push(op);
         index
@@ -100,7 +104,7 @@ impl Compiler {
                 Stmt::While { cond, body, .. } => {
                     let start = self.code.len();
                     self.expr(cond);
-                    let exit = self.emit(Op::JumpIfFalse(usize::MAX));
+                    let exit = self.emit_at(Op::JumpIfFalse(usize::MAX));
                     self.block(body);
                     self.emit(Op::Pop);
                     self.emit(Op::Jump(start));
@@ -193,9 +197,9 @@ impl Compiler {
                 ..
             } => {
                 self.expr(cond);
-                let else_jump = self.emit(Op::JumpIfFalse(usize::MAX));
+                let else_jump = self.emit_at(Op::JumpIfFalse(usize::MAX));
                 self.block(then_branch);
-                let end_jump = self.emit(Op::Jump(usize::MAX));
+                let end_jump = self.emit_at(Op::Jump(usize::MAX));
                 self.patch(else_jump, self.code.len());
                 match else_branch {
                     Some(block) => self.block(block),

@@ -57,7 +57,6 @@ struct Signature {
     effects: Vec<Effect>,
 }
 
-#[derive(Default)]
 struct BlockInfo {
     ty: Ty,
     returns: bool,
@@ -478,7 +477,7 @@ impl<'a> TypeChecker<'a> {
                 let mut dims = Vec::new();
                 for arg in &args[..arg_tys.len() - 1] {
                     match arg {
-                        Expr::Int(value) if *value > 0 => dims.push(*value as usize),
+                        Expr::Int(value, _) if *value > 0 => dims.push(*value as usize),
                         _ => {
                             self.diagnostics.push(
                                 Diagnostic::error("E0502", "tensor dimensions must be positive integer literals")

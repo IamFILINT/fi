@@ -5,7 +5,7 @@ pub struct Program {
     pub functions: Vec<Function>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Effect {
     Io,
     Agent,

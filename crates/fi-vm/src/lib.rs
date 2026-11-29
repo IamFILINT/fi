@@ -234,34 +234,34 @@ impl Vm<'_> {
                     let count = product(&dims)?;
                     let mut data = Vec::with_capacity(count);
                     for _ in 0..count {
-                        data.push(self.pop()?);
+                        match self.pop()? {
+                            Value::Float(value) => data.push(value),
+                            other => return Err(self.operand_error("tensor element", &other)),
+                        }
                     }
                     data.reverse();
-                    if !data.iter().all(|v| matches!(v, Value::Float(_))) {
-                        return Err(runtime_error("R0002", "tensor elements must be floats"));
-                    }
                     self.stack.push(Value::Tensor { shape: dims, data });
                 }
                 Op::TensorAdd => {
-                    let rhs = self.pop_tensor("tensor_add")?;
-                    let lhs = self.pop_tensor("tensor_add")?;
-                    if lhs.shape != rhs.shape {
+                    let (rhs_shape, rhs_data) = self.pop_tensor("tensor_add")?;
+                    let (lhs_shape, lhs_data) = self.pop_tensor("tensor_add")?;
+                    if lhs_shape != rhs_shape {
                         return Err(runtime_error("R0006", "tensor shapes do not match"));
                     }
-                    let data = lhs.data.iter().zip(&rhs.data).map(|(a, b)| a + b).collect();
+                    let data = lhs_data.iter().zip(&rhs_data).map(|(a, b)| a + b).collect();
                     self.stack.push(Value::Tensor {
-                        shape: lhs.shape,
+                        shape: lhs_shape,
                         data,
                     });
                 }
                 Op::TensorSum => {
-                    let tensor = self.pop_tensor("tensor_sum")?;
-                    let sum = tensor.data.iter().sum();
+                    let (_, data) = self.pop_tensor("tensor_sum")?;
+                    let sum = data.iter().sum();
                     self.stack.push(Value::Float(sum));
                 }
                 Op::TensorShape => {
-                    let tensor = self.pop_tensor("tensor_shape")?;
-                    self.stack.push(Value::Str(format!("{:?}", tensor.shape)));
+                    let (shape, _) = self.pop_tensor("tensor_shape")?;
+                    self.stack.push(Value::Str(format!("{:?}", shape)));
                 }
             }
             self.frames.last_mut().unwrap().ip = next_ip;

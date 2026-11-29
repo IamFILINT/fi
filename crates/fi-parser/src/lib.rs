@@ -34,7 +34,7 @@ impl Parser {
                 self.recover_top_level();
             }
         }
-        (Program { functions }, self.diagnostics)
+        (Program { functions }, std::mem::take(&mut self.diagnostics))
     }
 
     fn function(&mut self) -> Function {
@@ -279,10 +279,11 @@ impl Parser {
         self.expect(&TokenKind::While, "`while`");
         let cond = self.expr();
         let body = self.block();
+        let end = body.span.end;
         Stmt::While {
             cond,
             body,
-            span: Span::new(start, body.span.end),
+            span: Span::new(start, end),
         }
     }
 
