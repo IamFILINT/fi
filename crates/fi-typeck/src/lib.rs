@@ -74,7 +74,6 @@ struct TypeChecker<'a> {
     diagnostics: DiagnosticBag,
     signatures: HashMap<String, Signature>,
     subst: HashMap<usize, Ty>,
-    next_var: usize,
     current_ret: Ty,
     declared_effects: HashSet<Effect>,
     used_effects: HashSet<Effect>,
@@ -88,18 +87,11 @@ impl<'a> TypeChecker<'a> {
             diagnostics: DiagnosticBag::new(),
             signatures: HashMap::new(),
             subst: HashMap::new(),
-            next_var: 0,
             current_ret: Ty::Unit,
             declared_effects: HashSet::new(),
             used_effects: HashSet::new(),
             in_agent: false,
         }
-    }
-
-    fn fresh(&mut self) -> Ty {
-        let id = self.next_var;
-        self.next_var += 1;
-        Ty::Var(id)
     }
 
     fn resolve(&self, ty: &Ty) -> Ty {
@@ -203,7 +195,7 @@ impl<'a> TypeChecker<'a> {
         }
     }
 
-    fn declare(&mut self, env: &mut Vec<HashMap<String, Ty>>, name: &str, ty: Ty, span: Span) {
+    fn declare(&mut self, env: &mut [HashMap<String, Ty>], name: &str, ty: Ty, span: Span) {
         let scope = env.last_mut().unwrap();
         if scope.contains_key(name) {
             self.diagnostics.push(
