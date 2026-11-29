@@ -4,6 +4,8 @@ use fi_ir::{Op, Program, Value};
 #[derive(Clone, Debug, Default)]
 pub struct VmOptions {
     pub trace: bool,
+    pub trace_jsonl: bool,
+    pub seed: u64,
 }
 
 #[derive(Debug)]
@@ -231,19 +233,15 @@ impl Vm<'_> {
                     }
                     continue;
                 }
-                Op::Trace(message) => {
-                    if self.options.trace {
-                        println!("[trace] {}", message);
-                    }
-                }
+                Op::Trace(message) => self.emit_trace("trace", message),
                 Op::Assert { message } => {
                     if !self.pop_bool("assert condition")? {
                         return Err(runtime_error("R0009", message));
                     }
                 }
                 Op::Check { message } => {
-                    if !self.pop_bool("check condition")? && self.options.trace {
-                        println!("[check] {}", message);
+                    if !self.pop_bool("check condition")? {
+                        self.emit_trace("check_failed", message);
                     }
                 }
                 Op::TensorFill { dims } => {
@@ -379,6 +377,14 @@ impl Vm<'_> {
         Ok(())
     }
 
+    fn emit_trace(&self, kind: &str, message: &str) {
+        if self.options.trace_jsonl {
+            println!("{}", format_trace_event(self.steps, kind, message));
+        } else if self.options.trace {
+            println!("[trace] {}", message);
+        }
+    }
+
     fn builtin(&self, name: &str, args: &[Value], ip: usize) -> Result<Value, Diagnostic> {
         match name {
             "print" => {
@@ -392,6 +398,7 @@ impl Vm<'_> {
                     return Err(runtime_error("R0002", "`emit` expects a string"));
                 };
                 println!("[agent] {}", message);
+                self.emit_trace("agent_emit", message);
                 Ok(Value::Unit)
             }
             "ask" => {
@@ -442,9 +449,19 @@ impl Vm<'_> {
                     }
                 }
                 let mut response = if let Some(first) = choices.first() {
-                    first.clone()
-                } else {
+                    if self.options.seed == 0 {
+                        first.clone()
+                    } else {
+                        let index = stable_hash(self.options.seed, prompt) as usize % choices.len();
+                        choices[index].clone()
+                    }
+                } else if self.options.seed == 0 {
                     format!("[deterministic response to: {}]", prompt)
+                } else {
+                    format!(
+                        "[deterministic response seed {} to: {}]",
+                        self.options.seed, prompt
+                    )
                 };
                 if let Some(phrase) = &stop_at {
                     if !phrase.is_empty() {
@@ -471,6 +488,7 @@ impl Vm<'_> {
                         "`choices` constraint failed: response is not an allowed choice",
                     ));
                 }
+                self.emit_trace("ask", &format!("{} -> {}", prompt, response));
                 Ok(Value::Str(response))
             }
             "choices" => {
@@ -588,6 +606,42 @@ fn display_value(value: &Value) -> String {
     }
 }
 
+pub fn format_trace_event(step: usize, kind: &str, message: &str) -> String {
+    format!(
+        "{{\"step\":{},\"kind\":\"{}\",\"message\":\"{}\"}}",
+        step,
+        json_escape(kind),
+        json_escape(message)
+    )
+}
+
+fn json_escape(value: &str) -> String {
+    let mut escaped = String::new();
+    for ch in value.chars() {
+        match ch {
+            '\\' => escaped.push_str("\\\\"),
+            '"' => escaped.push_str("\\\""),
+            '\n' => escaped.push_str("\\n"),
+            '\r' => escaped.push_str("\\r"),
+            '\t' => escaped.push_str("\\t"),
+            other if other.is_control() => {
+                escaped.push_str(&format!("\\u{:04x}", other as u32));
+            }
+            other => escaped.push(other),
+        }
+    }
+    escaped
+}
+
+fn stable_hash(seed: u64, value: &str) -> u64 {
+    let mut hash = 0xcbf29ce484222325u64 ^ seed;
+    for byte in value.as_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x100000001b3u64);
+    }
+    hash
+}
+
 fn runtime_error(code: &'static str, message: impl Into<String>) -> Diagnostic {
     Diagnostic::error(code, message)
 }
@@ -597,6 +651,10 @@ mod tests {
     use super::*;
 
     fn run_source(source: &str) -> Result<Value, Diagnostic> {
+        run_source_with_options(source, &VmOptions::default())
+    }
+
+    fn run_source_with_options(source: &str, options: &VmOptions) -> Result<Value, Diagnostic> {
         let (tokens, errors) = fi_lexer::tokenize(source);
         assert!(!errors.has_errors());
         let (program, errors) = fi_parser::parse(tokens);
@@ -604,7 +662,7 @@ mod tests {
         let errors = fi_typeck::check(&program);
         assert!(!errors.has_errors(), "{}", errors.render_all("", "t.fi"));
         let ir = fi_codegen::compile(&program);
-        run(&ir, &VmOptions::default())
+        run(&ir, options)
     }
 
     #[test]
@@ -663,5 +721,27 @@ mod tests {
     fn reports_missing_main() {
         let program = Program::default();
         assert!(run(&program, &VmOptions::default()).is_err());
+    }
+
+    #[test]
+    fn seed_is_stable_and_default_keeps_first_choice() {
+        let source = "fn main() -> str effects agent { agent \"a\" { ask(\"label\", choices(\"yes\", \"no\")) } }";
+        let options = VmOptions {
+            seed: 7,
+            ..VmOptions::default()
+        };
+        let seeded = run_source_with_options(source, &options).unwrap();
+        assert!(matches!(&seeded, Value::Str(value) if value == "yes" || value == "no"));
+        assert_eq!(seeded, run_source_with_options(source, &options).unwrap());
+        assert_eq!(run_source(source).unwrap(), Value::Str("yes".to_string()));
+    }
+
+    #[test]
+    fn formats_jsonl_trace_events() {
+        let event = format_trace_event(3, "check_failed", "bad \"quote\"\nline");
+        assert_eq!(
+            event,
+            "{\"step\":3,\"kind\":\"check_failed\",\"message\":\"bad \\\"quote\\\"\\nline\"}"
+        );
     }
 }

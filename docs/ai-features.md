@@ -14,8 +14,8 @@ large surface area of provider-specific prompting syntax.
 | Choice constraints | LMQL choice sets | `ask(prompt, choices("yes", "no"))` | Implemented |
 | Token budget | LMQL `max_len` | `ask(prompt, max_tokens(32))` | Implemented |
 | Stop phrase | LMQL `STOPS_AT` | `ask(prompt, stop_at("END"))` | Implemented |
-| Deterministic stub | BAML/DSPy testability | `ask` returns a stable string | Implemented |
-| Trace provenance | LMQL inference certificates | `fi run --trace` | Implemented |
+| Deterministic stub | BAML/DSPy testability | `ask` returns a stable string; `--seed N` is stable | Implemented |
+| Trace provenance | LMQL inference certificates | `fi run --trace-jsonl` | Implemented |
 | Source-level tests | BAML `test` blocks | `test "name" { ... @@assert ... }` | Implemented |
 
 ## Planned next

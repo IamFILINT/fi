@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 const MAGIC: [u8; 4] = *b"FIBC";
-const VERSION: u8 = 1;
+pub const FORMAT_VERSION: u8 = 1;
 
 pub fn test_function_name(name: &str) -> String {
     format!("$test${}", name)
@@ -80,7 +80,7 @@ pub struct Program {
 pub fn encode(program: &Program) -> Result<Vec<u8>, String> {
     let mut writer = Writer::default();
     writer.bytes(&MAGIC);
-    writer.u8(VERSION);
+    writer.u8(FORMAT_VERSION);
     let mut names: Vec<&String> = program.functions.keys().collect();
     names.sort();
     writer.u16(names.len() as u16);
@@ -102,7 +102,7 @@ pub fn decode(bytes: &[u8]) -> Result<Program, String> {
         return Err("not a Fi bytecode file (bad magic)".to_string());
     }
     let version = reader.u8()?;
-    if version != VERSION {
+    if version != FORMAT_VERSION {
         return Err(format!("unsupported bytecode version {}", version));
     }
     let count = reader.u16()? as usize;
@@ -111,11 +111,23 @@ pub fn decode(bytes: &[u8]) -> Result<Program, String> {
         let name = reader.string()?;
         let slots = reader.u16()?;
         let code_len = reader.u32()? as usize;
+        if code_len > reader.bytes.len() {
+            return Err("bytecode length exceeds file size".to_string());
+        }
         let mut code = Vec::with_capacity(code_len);
         for _ in 0..code_len {
             code.push(decode_op(&mut reader)?);
         }
-        functions.insert(name.clone(), Function { name, slots, code });
+        let key = name.clone();
+        if functions
+            .insert(key.clone(), Function { name, slots, code })
+            .is_some()
+        {
+            return Err(format!("duplicate function `{}` in bytecode", key));
+        }
+    }
+    if reader.pos != bytes.len() {
+        return Err("trailing bytes after bytecode".to_string());
     }
     Ok(Program { functions })
 }
@@ -467,5 +479,55 @@ mod tests {
     #[test]
     fn rejects_bad_magic() {
         assert!(decode(b"NOPE").is_err());
+    }
+
+    #[test]
+    fn encodes_current_format_version() {
+        let mut program = Program::default();
+        program.functions.insert(
+            "main".to_string(),
+            Function {
+                name: "main".to_string(),
+                slots: 0,
+                code: vec![Op::Ret],
+            },
+        );
+        let bytes = encode(&program).unwrap();
+        assert_eq!(bytes[4], FORMAT_VERSION);
+        assert!(decode(&bytes).is_ok());
+    }
+
+    #[test]
+    fn rejects_unsupported_version() {
+        let mut program = Program::default();
+        program.functions.insert(
+            "main".to_string(),
+            Function {
+                name: "main".to_string(),
+                slots: 0,
+                code: vec![Op::Ret],
+            },
+        );
+        let mut bytes = encode(&program).unwrap();
+        bytes[4] = FORMAT_VERSION.wrapping_add(1);
+        let error = decode(&bytes).unwrap_err();
+        assert!(error.contains("unsupported bytecode version"), "{}", error);
+    }
+
+    #[test]
+    fn rejects_trailing_bytes() {
+        let mut program = Program::default();
+        program.functions.insert(
+            "main".to_string(),
+            Function {
+                name: "main".to_string(),
+                slots: 0,
+                code: vec![Op::Ret],
+            },
+        );
+        let mut bytes = encode(&program).unwrap();
+        bytes.push(0);
+        let error = decode(&bytes).unwrap_err();
+        assert!(error.contains("trailing bytes"), "{}", error);
     }
 }

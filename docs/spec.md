@@ -111,7 +111,20 @@ same deterministic VM used by `fi run`. No `main` function is required.
 
 `ask` is deliberately deterministic: it returns a stable string derived from the
 prompt so tests and CI are reproducible. A real provider can be plugged into the
-host API later without changing language semantics.
+host API later without changing language semantics. `fi run --seed N` changes the
+host seed using a stable hash; seed `0` preserves the default first-choice behavior.
+
+## Tracing
+
+`fi run --trace` prints human-readable trace lines. `fi run --trace-jsonl` prints
+one JSON object per event instead:
+
+```
+{"step":12,"kind":"agent_emit","message":"safe"}
+```
+
+Events include `trace`, `check_failed`, `agent_emit`, and `ask`. The `step` is the
+VM instruction count, which makes traces reproducible for a fixed program and seed.
 
 ## Error model
 
@@ -131,7 +144,8 @@ The compiler collects multiple errors in one pass instead of stopping at the fir
 
 ## Bytecode
 
-`fi build` writes a `FIBC` binary: little-endian, version 1, with a function table
+`fi build` writes a `FIBC` binary: little-endian, version `FORMAT_VERSION`, with a function table
 and a flat stack-machine instruction stream. Function names beginning with
 `$test$` are generated from `test` blocks. `fi run` executes `main` on the Fi VM,
-while `fi test` executes each generated test function.
+while `fi test` executes each generated test function. Decoding rejects bad magic,
+unsupported versions, truncated streams, duplicate functions, and trailing bytes.

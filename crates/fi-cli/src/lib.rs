@@ -77,14 +77,34 @@ pub fn run_cli() -> u8 {
             }
         }
         "run" => {
-            let path = match args
+            let seed_value_index = args.iter().position(|arg| arg == "--seed").map(|i| i + 1);
+            let seed = match seed_value_index {
+                Some(index) => match args.get(index).and_then(|value| value.parse::<u64>().ok()) {
+                    Some(value) => value,
+                    None => return usage("--seed needs a non-negative integer"),
+                },
+                None => 0,
+            };
+            let path = args
                 .iter()
-                .find(|arg| !arg.starts_with('-') && arg.as_str() != "run")
-            {
-                Some(path) => path.clone(),
-                None => return usage("run needs a source file"),
+                .enumerate()
+                .find_map(|(index, arg)| {
+                    if !arg.starts_with('-')
+                        && arg.as_str() != "run"
+                        && Some(index) != seed_value_index
+                    {
+                        Some(arg.clone())
+                    } else {
+                        None
+                    }
+                })
+                .ok_or_else(|| usage("run needs a source file"));
+            let path = match path {
+                Ok(path) => path,
+                Err(code) => return code,
             };
             let trace = args.iter().any(|arg| arg == "--trace");
+            let trace_jsonl = args.iter().any(|arg| arg == "--trace-jsonl");
             let Ok(source) = fs::read_to_string(&path) else {
                 return fail(format!("cannot read `{}`", path));
             };
@@ -96,7 +116,12 @@ pub fn run_cli() -> u8 {
             let Some(program) = program else {
                 return 1;
             };
-            match run(&program, &VmOptions { trace }) {
+            let options = VmOptions {
+                trace,
+                trace_jsonl,
+                seed,
+            };
+            match run(&program, &options) {
                 Ok(_) => 0,
                 Err(diagnostic) => {
                     eprintln!(
@@ -232,7 +257,8 @@ fn print_help() {
     println!("usage:");
     println!("  fi check <file.fi>          check types, effects, and tensor shapes");
     println!("  fi test <file.fi>           run source-level test blocks");
-    println!("  fi run <file.fi> [--trace]  compile and run a program");
+    println!("  fi run <file.fi> [--trace] [--trace-jsonl] [--seed N]");
+    println!("                             compile and run a program");
     println!("  fi build <file.fi> -o out   emit FIBC bytecode");
     println!("  fi dis <out.fib>            disassemble bytecode");
     println!("  fi explain <E0301>          explain a diagnostic code");

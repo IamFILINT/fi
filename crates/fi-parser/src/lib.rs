@@ -692,7 +692,10 @@ impl Parser {
     }
 
     fn recover_top_level(&mut self) {
-        while !self.check(&TokenKind::Eof) && !self.check(&TokenKind::Fn) {
+        while !self.check(&TokenKind::Eof)
+            && !self.check(&TokenKind::Fn)
+            && !self.check(&TokenKind::Test)
+        {
             self.pos += 1;
         }
     }
@@ -760,5 +763,13 @@ mod tests {
             program.tests[0].body.stmts[0],
             Stmt::Assert { .. }
         ));
+    }
+
+    #[test]
+    fn recovers_to_next_test_declaration() {
+        let (program, errors) = parse_source("; test \"recovered\" { @@assert true; }");
+        assert!(errors.has_errors());
+        assert_eq!(program.tests.len(), 1);
+        assert_eq!(program.tests[0].name, "recovered");
     }
 }
