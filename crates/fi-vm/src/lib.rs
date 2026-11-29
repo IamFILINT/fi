@@ -359,6 +359,10 @@ impl Vm<'_> {
         let rhs = self.pop()?;
         let lhs = self.pop()?;
         match (lhs, rhs) {
+            (Value::Str(mut a), Value::Str(b)) if symbol == "+" => {
+                a.push_str(&b);
+                self.stack.push(Value::Str(a));
+            }
             (Value::Int(a), Value::Int(b)) => {
                 if (symbol == "/" || symbol == "%") && b == 0 {
                     return Err(runtime_error("R0005", "division by zero"));

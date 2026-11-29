@@ -120,7 +120,8 @@ agent "workflow" {
 ```
 
 Prompt bodies cannot use `ask`, `ask_as`, or `emit`; they are inlined at call sites.
-`chain` blocks require the `agent` effect and produce their tail expression's value.
+String values concatenate with `+`, including in prompt bodies. `chain` blocks require
+the `agent` effect and produce their tail expression's value.
 Trace events include `chain:start:<name>` and `chain:end:<name>`.
 
 ## Validation statements

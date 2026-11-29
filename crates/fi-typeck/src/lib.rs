@@ -564,7 +564,24 @@ impl<'a> TypeChecker<'a> {
                 self.unify(rhs, &Ty::Bool, span, "logical operand");
                 Ty::Bool
             }
-            BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Mod => {
+            BinOp::Add => {
+                if !self.unify(lhs, rhs, span, "addition operands") {
+                    return Ty::Error;
+                }
+                let resolved = self.resolve(lhs);
+                if !matches!(resolved, Ty::Int | Ty::Float | Ty::Str) {
+                    self.diagnostics.push(
+                        Diagnostic::error(
+                            "E0301",
+                            format!("cannot use `{}` with `{}`", op.symbol(), resolved.display()),
+                        )
+                        .label(span, "addition requires int, float, or str operands"),
+                    );
+                    return Ty::Error;
+                }
+                resolved
+            }
+            BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Mod => {
                 if !self.unify(lhs, rhs, span, "arithmetic operands") {
                     return Ty::Error;
                 }
