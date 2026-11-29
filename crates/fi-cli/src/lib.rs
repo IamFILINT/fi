@@ -48,11 +48,7 @@ pub fn run_cli() -> u8 {
                 return 1;
             };
             match run(&program, &VmOptions { trace }) {
-                Ok(value) => match value {
-                    fi_ir::Value::Int(code) => (code & 0xff) as u8,
-                    fi_ir::Value::Unit => 0,
-                    _ => 0,
-                },
+                Ok(_) => 0,
                 Err(diagnostic) => {
                     eprintln!(
                         "{}[{}]: {}",
