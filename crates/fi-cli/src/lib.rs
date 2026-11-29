@@ -1,16 +1,11 @@
 use std::env;
 use std::fs;
-use std::process::ExitCode;
 
 use fi_diagnostics::{explain, DiagnosticBag};
 use fi_ir::{decode, disassemble, encode};
 use fi_parser::parse;
 use fi_typeck::check as typecheck;
 use fi_vm::{run, VmOptions};
-
-fn main() -> ExitCode {
-    ExitCode::from(run_cli())
-}
 
 pub fn run_cli() -> u8 {
     let args: Vec<String> = env::args().skip(1).collect();
