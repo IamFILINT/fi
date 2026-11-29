@@ -12,7 +12,7 @@ fn main() -> int effects agent {
         );
         emit(label);
         assert label == "safe", "deterministic label must be safe";
-    }
+    };
 
     0
 }
