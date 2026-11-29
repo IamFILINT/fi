@@ -298,10 +298,13 @@ impl<'a> TypeChecker<'a> {
                 .any(|prompt| prompt.name.name == optimize.prompt.name)
             {
                 self.diagnostics.push(
-                    Diagnostic::error(
-                        "E0311",
-                        format!("unknown prompt `{}` in optimize block", optimize.prompt.name),
-                    )
+                        Diagnostic::error(
+                            "E0311",
+                            format!(
+                                "unknown prompt `{}` in optimize block",
+                                optimize.prompt.name
+                            ),
+                        )
                     .label(optimize.prompt.span, "declare this prompt first"),
                 );
             }
@@ -329,11 +332,8 @@ impl<'a> TypeChecker<'a> {
             for metric in &optimize.metrics {
                 if !self.program.tests.iter().any(|test| test.name == *metric) {
                     self.diagnostics.push(
-                        Diagnostic::error(
-                            "E0311",
-                            format!("unknown metric test `{}`", metric),
-                        )
-                        .label(optimize.span, "declare a test with this name"),
+                        Diagnostic::error("E0311", format!("unknown metric test `{}`", metric))
+                            .label(optimize.span, "declare a test with this name"),
                     );
                 }
             }

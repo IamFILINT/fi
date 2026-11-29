@@ -45,9 +45,9 @@ impl Parser {
                 self.diagnostics.push(
                     Diagnostic::error("E0201", format!("unexpected {}", token.kind.display()))
                         .label(
-                            token.span,
-                            "expected `fn`, `record`, `prompt`, `optimize`, or `test` at the top level",
-                        ),
+                        token.span,
+                        "expected `fn`, `record`, `prompt`, `optimize`, or `test` at the top level",
+                    ),
                 );
                 self.recover_top_level();
             }

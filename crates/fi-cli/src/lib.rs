@@ -444,8 +444,9 @@ fn first_expr_string_span(expr: &Expr) -> Option<Span> {
         Expr::Binary { lhs, rhs, .. } => {
             first_expr_string_span(lhs).or_else(|| first_expr_string_span(rhs))
         }
-        Expr::Call { callee, args, .. } => first_expr_string_span(callee)
-            .or_else(|| args.iter().find_map(first_expr_string_span)),
+        Expr::Call { callee, args, .. } => {
+            first_expr_string_span(callee).or_else(|| args.iter().find_map(first_expr_string_span))
+        }
         Expr::If {
             cond,
             then_branch,
@@ -481,9 +482,9 @@ fn first_block_string_span(block: &Block) -> Option<Span> {
 
 fn first_stmt_string_span(stmt: &Stmt) -> Option<Span> {
     match stmt {
-        Stmt::Let { value, .. }
-        | Stmt::Expr { value, .. }
-        | Stmt::Return { value, .. } => first_expr_string_span(value),
+        Stmt::Let { value, .. } | Stmt::Expr { value, .. } | Stmt::Return { value, .. } => {
+            first_expr_string_span(value)
+        }
         Stmt::While { body, .. } => first_block_string_span(body),
         Stmt::Assert { .. } | Stmt::Check { .. } => None,
     }
@@ -502,7 +503,10 @@ fn apply_optimizations_to_source(
                 result.prompt
             )
         })?;
-        patches.push((span, format!("\"{}\"", escape_source_string(&result.candidate))));
+        patches.push((
+            span,
+            format!("\"{}\"", escape_source_string(&result.candidate)),
+        ));
     }
     patches.sort_by_key(|(span, _)| std::cmp::Reverse(span.start));
     let mut optimized = source.to_string();

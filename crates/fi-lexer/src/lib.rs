@@ -434,8 +434,7 @@ mod tests {
 
     #[test]
     fn lexes_optimize_keywords() {
-        let (tokens, errors) =
-            tokenize("optimize \"best\" { candidates \"a\"; metrics \"m\"; }");
+        let (tokens, errors) = tokenize("optimize \"best\" { candidates \"a\"; metrics \"m\"; }");
         assert!(!errors.has_errors());
         assert_eq!(tokens[0].kind, TokenKind::Optimize);
         assert!(tokens.iter().any(|t| t.kind == TokenKind::Candidates));
