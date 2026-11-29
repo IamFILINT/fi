@@ -15,6 +15,8 @@ common mistakes of language models impossible to express silently.
 5. **Deterministic host API.** Model calls are reproducible; agent traces are explicit.
 6. **Machine-readable diagnostics.** Every error has a stable `E####` code,
    a source span, and a suggested fix.
+7. **Validated generation.** `assert`, `check`, and `ask` constraints keep model
+   output inside declared bounds.
 
 ## Pipeline
 
@@ -57,7 +59,8 @@ cargo run -p fi-cli -- explain E0301
 | `fi-vm` | register-free stack VM and host builtins |
 | `fi-cli` | `fi check / run / build / explain` |
 
-See [docs/spec.md](docs/spec.md) for the language reference.
+See [docs/spec.md](docs/spec.md) for the language reference and
+[docs/ai-features.md](docs/ai-features.md) for the AI feature map.
 
 ## License
 

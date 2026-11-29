@@ -10,7 +10,7 @@ with `;`, but a trailing expression does not.
 - Floats: digits `.` digits
 - Strings: `"..."` with `\\`, `\"`, `\n`, `\t`
 - Comments: `//` to end of line, `/* ... */`
-- Keywords: `fn`, `let`, `if`, `else`, `while`, `return`, `agent`, `effects`, `true`, `false`
+- Keywords: `fn`, `let`, `if`, `else`, `while`, `return`, `assert`, `check`, `agent`, `effects`, `true`, `false`
 
 ## Types
 
@@ -53,13 +53,42 @@ agent "researcher" {
 Inside an agent block, `ask` and `emit` are available and the enclosing function
 must declare the `agent` effect.
 
+`ask` accepts optional constraints produced by pure builtins:
+
+```
+agent "classifier" {
+    let label: str = ask("Classify", choices("safe", "review"), max_tokens(2), stop_at("."));
+    emit(label);
+}
+```
+
+- `choices("a", "b", ...)` restricts the deterministic response to the given values.
+- `max_tokens(n)` requires the response to contain at most `n` whitespace-delimited tokens.
+- `stop_at("END")` truncates the response at the first occurrence of the phrase.
+
+Invalid constraints fail with `R0010`.
+
+## Validation statements
+
+```
+assert condition, "message";
+check condition, "message";
+```
+
+Both statements require a `bool` condition. The optional message must be a string literal.
+`assert` is fatal and fails with `R0009` when the condition is false. `check` is non-fatal
+and emits a trace event when run with `fi run --trace`.
+
 ## Builtins
 
 | Function | Signature | Effect |
 | --- | --- | --- |
 | `print(x: int or float or bool or str) -> unit` | prints to stdout | `io` |
 | `emit(s: str) -> unit` | emits an agent event | `agent` |
-| `ask(prompt: str) -> str` | deterministic model stub | `agent` |
+| `ask(prompt: str, constraints: constraint...) -> str` | deterministic model stub with validation | `agent` |
+| `choices(value: str...) -> constraint` | allowed-response constraint | pure |
+| `max_tokens(limit: int) -> constraint` | token budget constraint | pure |
+| `stop_at(phrase: str) -> constraint` | stop-phrase constraint | pure |
 | `tensor_fill(dims: int..., value: float) -> tensor[...]` | creates a tensor | pure |
 | `tensor_add(a, b) -> tensor[...]` | shape-checked elementwise add | pure |
 | `tensor_sum(t) -> float` | sums all elements | pure |
@@ -78,7 +107,7 @@ Diagnostics use stable codes:
 - `E03xx` typing
 - `E04xx` effects
 - `E05xx` tensor shapes
-- `R0xxx` runtime
+- `R0xxx` runtime, including `R0009` assertion failure and `R0010` constraint failure
 
 Every diagnostic carries a source span, a message, and where possible a fix hint.
 The compiler collects multiple errors in one pass instead of stopping at the first.

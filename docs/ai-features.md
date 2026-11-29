@@ -1,0 +1,45 @@
+# AI language features in Fi
+
+Fi deliberately adopts a small, auditable subset of features found in BAML, LMQL,
+Guidance, and DSPy. The goal is deterministic, testable generation rather than a
+large surface area of provider-specific prompting syntax.
+
+## Current implementation
+
+| Feature | Source inspiration | Fi syntax | Status |
+| --- | --- | --- | --- |
+| Typed model output | BAML | `ask(prompt) -> str` | Implemented |
+| Strict validation | BAML `@assert` | `assert condition, "message";` | Implemented |
+| Non-fatal validation | BAML `@check` | `check condition, "message";` | Implemented |
+| Choice constraints | LMQL choice sets | `ask(prompt, choices("yes", "no"))` | Implemented |
+| Token budget | LMQL `max_len` | `ask(prompt, max_tokens(32))` | Implemented |
+| Stop phrase | LMQL `STOPS_AT` | `ask(prompt, stop_at("END"))` | Implemented |
+| Deterministic stub | BAML/DSPy testability | `ask` returns a stable string | Implemented |
+| Trace provenance | LMQL inference certificates | `fi run --trace` | Implemented |
+
+## Planned next
+
+| Feature | Source inspiration | Proposed Fi shape |
+| --- | --- | --- |
+| Source-level tests | BAML `test` blocks | `test "name" { ... @@assert ... }` |
+| Regex constraints | LMQL/BAML validation | `ask(prompt, regex("[A-Z]+"))` |
+| Declarative decoders | LMQL decoders | `ask(prompt, decoder("beam", 4))` |
+| Composable prompt functions | Guidance/DSPy modules | `prompt` declarations and `chain` blocks |
+| Metric-driven optimization | DSPy compilers | `optimize fn` with declared metrics |
+| Streaming events | BAML/LMQL streaming | `stream ask(...) -> stream[str]` |
+
+## Deferred
+
+| Feature | Reason |
+| --- | --- |
+| Full regex engine and grammar/CFG constraints | Requires a new dependency or a substantial parser; conflicts with the no-dependency VM. |
+| Provider-specific retry/fallback policies | Belongs in the host API/config layer, not the language surface. |
+| Multimodal literals | Needs a stable blob/reference type and provider protocol. |
+| Automatic prompt optimization | Needs a metric harness and provider access; kept as a future compiler pass. |
+
+## Design rules
+
+- Features must remain deterministic under CI; no network access or model calls in tests.
+- Effects stay explicit: `ask` and `emit` require `effects agent` and an `agent` block.
+- Validation failures are diagnostics, not exceptions: `assert` is fatal (`R0009`), `check` is trace-visible and non-fatal.
+- Constraints are values produced by pure builtins and consumed by `ask`, so they compose in one call.

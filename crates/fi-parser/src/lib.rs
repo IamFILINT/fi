@@ -223,6 +223,10 @@ impl Parser {
                 stmts.push(self.while_stmt());
                 continue;
             }
+            if self.check(&TokenKind::Assert) || self.check(&TokenKind::Check) {
+                stmts.push(self.validation_stmt());
+                continue;
+            }
             let expr = self.expr();
             if self.match_token(&TokenKind::Semi) {
                 stmts.push(Stmt::Expr {
@@ -291,6 +295,47 @@ impl Parser {
             cond,
             body,
             span: Span::new(start, end),
+        }
+    }
+
+    fn validation_stmt(&mut self) -> Stmt {
+        let start = self.peek().span.start;
+        let is_assert = if self.match_token(&TokenKind::Assert) {
+            true
+        } else {
+            self.expect(&TokenKind::Check, "`check`");
+            false
+        };
+        let cond = self.expr();
+        let message = if self.match_token(&TokenKind::Comma) {
+            let token = self.peek().clone();
+            if let TokenKind::Str(value) = &token.kind {
+                self.pos += 1;
+                Some(value.clone())
+            } else {
+                self.diagnostics.push(
+                    Diagnostic::error("E0202", "expected a string validation message")
+                        .label(token.span, "write `, \"message\"` here"),
+                );
+                None
+            }
+        } else {
+            None
+        };
+        self.expect(&TokenKind::Semi, "`;` after validation statement");
+        let span = Span::new(start, self.peek().span.start);
+        if is_assert {
+            Stmt::Assert {
+                cond,
+                message,
+                span,
+            }
+        } else {
+            Stmt::Check {
+                cond,
+                message,
+                span,
+            }
         }
     }
 

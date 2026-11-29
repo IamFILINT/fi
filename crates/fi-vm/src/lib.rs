@@ -218,6 +218,16 @@ impl Vm<'_> {
                         println!("[trace] {}", message);
                     }
                 }
+                Op::Assert { message } => {
+                    if !self.pop_bool("assert condition")? {
+                        return Err(runtime_error("R0009", message));
+                    }
+                }
+                Op::Check { message } => {
+                    if !self.pop_bool("check condition")? && self.options.trace {
+                        println!("[check] {}", message);
+                    }
+                }
                 Op::TensorFill { dims } => {
                     let value = self.pop()?;
                     let fill = match &value {
@@ -367,14 +377,119 @@ impl Vm<'_> {
                 Ok(Value::Unit)
             }
             "ask" => {
-                expect_arity(name, args, 1)?;
+                if args.is_empty() {
+                    return Err(runtime_error("R0004", "`ask` expects a prompt"));
+                }
                 let Value::Str(prompt) = &args[0] else {
-                    return Err(runtime_error("R0002", "`ask` expects a string"));
+                    return Err(runtime_error("R0002", "`ask` expects a string prompt"));
                 };
+                let mut choices: Vec<String> = Vec::new();
+                let mut max_tokens: Option<usize> = None;
+                let mut stop_at: Option<String> = None;
+                for arg in &args[1..] {
+                    let Value::Str(encoded) = arg else {
+                        return Err(runtime_error("R0002", "ask constraint is not valid"));
+                    };
+                    let mut parts = encoded.splitn(3, '\u{1f}');
+                    match parts.next() {
+                        Some("choices") => {
+                            let values = parts.next().unwrap_or_default();
+                            choices = values
+                                .split('\u{1e}')
+                                .filter(|value| !value.is_empty())
+                                .map(str::to_string)
+                                .collect();
+                        }
+                        Some("max_tokens") => {
+                            let limit = parts
+                                .next()
+                                .and_then(|value| value.parse::<usize>().ok())
+                                .ok_or_else(|| {
+                                    runtime_error("R0010", "invalid `max_tokens` constraint")
+                                })?;
+                            if limit == 0 {
+                                return Err(runtime_error(
+                                    "R0010",
+                                    "`max_tokens` must be greater than zero",
+                                ));
+                            }
+                            max_tokens = Some(limit);
+                        }
+                        Some("stop_at") => {
+                            stop_at = Some(parts.next().unwrap_or_default().to_string());
+                        }
+                        _ => {
+                            return Err(runtime_error("R0010", "unknown ask constraint"));
+                        }
+                    }
+                }
+                let mut response = if let Some(first) = choices.first() {
+                    first.clone()
+                } else {
+                    format!("[deterministic response to: {}]", prompt)
+                };
+                if let Some(phrase) = &stop_at {
+                    if !phrase.is_empty() {
+                        if let Some(index) = response.find(phrase) {
+                            response.truncate(index);
+                        }
+                    }
+                }
+                if let Some(limit) = max_tokens {
+                    let count = response.split_whitespace().count();
+                    if count > limit {
+                        return Err(runtime_error(
+                            "R0010",
+                            format!(
+                                "`max_tokens` constraint failed: {} token(s) exceed {}",
+                                count, limit
+                            ),
+                        ));
+                    }
+                }
+                if !choices.is_empty() && !choices.contains(&response) {
+                    return Err(runtime_error(
+                        "R0010",
+                        "`choices` constraint failed: response is not an allowed choice",
+                    ));
+                }
+                Ok(Value::Str(response))
+            }
+            "choices" => {
+                if args.is_empty() {
+                    return Err(runtime_error("R0004", "`choices` expects at least one value"));
+                }
+                let mut values = Vec::with_capacity(args.len());
+                for arg in args {
+                    let Value::Str(value) = arg else {
+                        return Err(runtime_error("R0002", "`choices` expects strings"));
+                    };
+                    values.push(value.clone());
+                }
                 Ok(Value::Str(format!(
-                    "[deterministic response to: {}]",
-                    prompt
+                    "choices\u{1f}{}",
+                    values.join("\u{1e}")
                 )))
+            }
+            "max_tokens" => {
+                expect_arity(name, args, 1)?;
+                let Value::Int(limit) = args[0] else {
+                    return Err(runtime_error("R0002", "`max_tokens` expects an integer"));
+                };
+                if limit <= 0 {
+                    return Err(runtime_error(
+                        "R0010",
+                        "`max_tokens` must be greater than zero",
+                    ));
+                }
+                Ok(Value::Str(format!("max_tokens\u{1f}{}", limit)))
+            }
+            "stop_at" => {
+                expect_arity(name, args, 1)?;
+                let Value::Str(phrase) = &args[0] else {
+                    return Err(runtime_error("R0002", "`stop_at` expects a string"));
+                };
+                Ok(Value::Str(format!("stop_at\u{1f}{}", phrase)))
             }
             "tensor_add" => {
                 expect_arity(name, args, 2)?;
@@ -495,6 +610,32 @@ mod tests {
     fn runs_tensors() {
         let source = "fn main() -> float { let a: tensor[2] = tensor_fill(2, 1.0); tensor_sum(tensor_add(a, a)) }";
         assert_eq!(run_source(source).unwrap(), Value::Float(4.0));
+    }
+
+    #[test]
+    fn runs_assert_and_check() {
+        let source = "fn main() -> int { assert 1 > 0, \"positive\"; check 1 < 0, \"soft\"; 7 }";
+        assert_eq!(run_source(source).unwrap(), Value::Int(7));
+    }
+
+    #[test]
+    fn reports_assertion_failure() {
+        let error = run_source("fn main() -> int { assert false, \"broken\"; 1 }").unwrap_err();
+        assert_eq!(error.code, "R0009");
+        assert!(error.message.contains("broken"));
+    }
+
+    #[test]
+    fn runs_constrained_ask() {
+        let source = "fn main() -> unit effects agent { agent \"a\" { let answer: str = ask(\"label\", choices(\"yes\", \"no\"), max_tokens(2), stop_at(\".\")); emit(answer); } }";
+        assert_eq!(run_source(source).unwrap(), Value::Unit);
+    }
+
+    #[test]
+    fn reports_constraint_failure() {
+        let source = "fn main() -> unit effects agent { agent \"a\" { let answer: str = ask(\"label\", max_tokens(1)); emit(answer); } }";
+        let error = run_source(source).unwrap_err();
+        assert_eq!(error.code, "R0010");
     }
 
     #[test]

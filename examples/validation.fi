@@ -1,0 +1,18 @@
+fn main() -> int effects agent {
+    let confidence: int = 9;
+    assert confidence > 0, "confidence must stay positive";
+    check confidence >= 10, "confidence below optimistic target";
+
+    agent "classifier" {
+        let label: str = ask(
+            "Classify the record",
+            choices("safe", "review"),
+            max_tokens(2),
+            stop_at("."),
+        );
+        emit(label);
+        assert label == "safe", "deterministic label must be safe";
+    }
+
+    0
+}

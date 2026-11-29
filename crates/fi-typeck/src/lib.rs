@@ -10,6 +10,7 @@ pub enum Ty {
     Bool,
     Str,
     Unit,
+    Constraint,
     Tensor(Vec<usize>),
     Func(Vec<Ty>, Box<Ty>),
     Var(usize),
@@ -24,6 +25,7 @@ impl Ty {
             Self::Bool => "bool".to_string(),
             Self::Str => "str".to_string(),
             Self::Unit => "unit".to_string(),
+            Self::Constraint => "constraint".to_string(),
             Self::Tensor(dims) => format!(
                 "tensor[{}]",
                 dims.iter()
@@ -245,6 +247,14 @@ impl<'a> TypeChecker<'a> {
                     let body_info = self.check_block(body, env);
                     self.unify(&body_info.ty, &Ty::Unit, *span, "while body");
                 }
+                Stmt::Assert { cond, span, .. } => {
+                    let cond_ty = self.check_expr(cond, env);
+                    self.unify(&cond_ty, &Ty::Bool, *span, "assert condition");
+                }
+                Stmt::Check { cond, span, .. } => {
+                    let cond_ty = self.check_expr(cond, env);
+                    self.unify(&cond_ty, &Ty::Bool, *span, "check condition");
+                }
             }
         }
         let ty = match &block.tail {
@@ -456,11 +466,41 @@ impl<'a> TypeChecker<'a> {
             }
             "ask" => {
                 self.require_effect(Effect::Agent, span);
+                if arg_tys.is_empty() {
+                    return self.arity_error(span, 1, 0);
+                }
+                self.unify(&arg_tys[0], &Ty::Str, span, "`ask` prompt");
+                for (index, ty) in arg_tys.iter().enumerate().skip(1) {
+                    self.unify(ty, &Ty::Constraint, args[index].span(), "ask constraint");
+                }
+                Ty::Str
+            }
+            "choices" => {
+                if arg_tys.is_empty() {
+                    self.diagnostics.push(
+                        Diagnostic::error("E0304", "`choices` expects at least one argument")
+                            .label(span, "provide one or more string choices"),
+                    );
+                    return Ty::Constraint;
+                }
+                for (index, ty) in arg_tys.iter().enumerate() {
+                    self.unify(ty, &Ty::Str, args[index].span(), "choice value");
+                }
+                Ty::Constraint
+            }
+            "max_tokens" => {
                 if arg_tys.len() != 1 {
                     return self.arity_error(span, 1, arg_tys.len());
                 }
-                self.unify(&arg_tys[0], &Ty::Str, span, "`ask` argument");
-                Ty::Str
+                self.unify(&arg_tys[0], &Ty::Int, span, "`max_tokens` limit");
+                Ty::Constraint
+            }
+            "stop_at" => {
+                if arg_tys.len() != 1 {
+                    return self.arity_error(span, 1, arg_tys.len());
+                }
+                self.unify(&arg_tys[0], &Ty::Str, span, "`stop_at` phrase");
+                Ty::Constraint
             }
             "tensor_fill" => {
                 if arg_tys.len() < 2 {
@@ -676,5 +716,19 @@ mod tests {
     fn requires_agent_scope() {
         let errors = check_source("fn main() -> unit effects agent { let s: str = ask(\"q\"); }");
         assert!(errors.render_all("", "t.fi").contains("E0403"));
+    }
+
+    #[test]
+    fn requires_boolean_validation_conditions() {
+        let errors = check_source("fn main() -> int { assert 1; 0 }");
+        assert!(errors.render_all("", "t.fi").contains("E0301"));
+    }
+
+    #[test]
+    fn checks_ask_constraints() {
+        let errors = check_source(
+            "fn main() -> unit effects agent { agent \"a\" { let s: str = ask(\"q\", choices(\"yes\", \"no\"), max_tokens(2), stop_at(\".\")); emit(s); } }",
+        );
+        assert!(!errors.has_errors(), "{}", errors.render_all("", "t.fi"));
     }
 }

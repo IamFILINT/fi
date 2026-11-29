@@ -115,6 +115,16 @@ pub enum Stmt {
         body: Block,
         span: Span,
     },
+    Assert {
+        cond: Expr,
+        message: Option<String>,
+        span: Span,
+    },
+    Check {
+        cond: Expr,
+        message: Option<String>,
+        span: Span,
+    },
 }
 
 impl Stmt {
@@ -123,7 +133,9 @@ impl Stmt {
             Self::Let { span, .. }
             | Self::Expr { span, .. }
             | Self::Return { span, .. }
-            | Self::While { span, .. } => *span,
+            | Self::While { span, .. }
+            | Self::Assert { span, .. }
+            | Self::Check { span, .. } => *span,
         }
     }
 }

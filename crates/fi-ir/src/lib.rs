@@ -57,6 +57,8 @@ pub enum Op {
     TensorShape,
     And,
     Or,
+    Assert { message: String },
+    Check { message: String },
 }
 
 #[derive(Clone, Debug)]
@@ -179,6 +181,14 @@ fn encode_op(writer: &mut Writer, op: &Op) {
         Op::TensorShape => writer.u8(27),
         Op::And => writer.u8(28),
         Op::Or => writer.u8(29),
+        Op::Assert { message } => {
+            writer.u8(30);
+            writer.string(message);
+        }
+        Op::Check { message } => {
+            writer.u8(31);
+            writer.string(message);
+        }
     }
 }
 
@@ -231,6 +241,12 @@ fn decode_op(reader: &mut Reader) -> Result<Op, String> {
         27 => Ok(Op::TensorShape),
         28 => Ok(Op::And),
         29 => Ok(Op::Or),
+        30 => Ok(Op::Assert {
+            message: reader.string()?,
+        }),
+        31 => Ok(Op::Check {
+            message: reader.string()?,
+        }),
         other => Err(format!("unknown opcode {}", other)),
     }
 }
@@ -422,7 +438,18 @@ mod tests {
             Function {
                 name: "main".to_string(),
                 slots: 1,
-                code: vec![Op::Push(Value::Int(7)), Op::Store(0), Op::Load(0), Op::Ret],
+                code: vec![
+                    Op::Push(Value::Int(7)),
+                    Op::Store(0),
+                    Op::Load(0),
+                    Op::Assert {
+                        message: "seven".to_string(),
+                    },
+                    Op::Check {
+                        message: "checked".to_string(),
+                    },
+                    Op::Ret,
+                ],
             },
         );
         let bytes = encode(&program).unwrap();

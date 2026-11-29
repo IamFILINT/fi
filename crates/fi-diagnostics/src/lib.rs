@@ -233,6 +233,8 @@ pub fn explain(code: &str) -> Option<&'static str> {
         "R0006" => "Tensor shape mismatch at runtime. Rebuild the program so shapes are checked statically.",
         "R0007" => "No `main` function found. Add `fn main() -> int { ... }`.",
         "R0008" => "Instruction limit exceeded. Check loops for a condition that never becomes false.",
+        "R0009" => "Assertion failed. The `assert` condition evaluated to false at runtime.",
+        "R0010" => "Generation constraint failed. An `ask` constraint rejected the deterministic response.",
         _ => return None,
     })
 }
