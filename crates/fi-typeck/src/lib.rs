@@ -759,8 +759,11 @@ impl<'a> TypeChecker<'a> {
 
     fn agent_scope_error(&mut self, span: Span) {
         self.diagnostics.push(
-            Diagnostic::error("E0403", "`ask`, `ask_as`, and `emit` require an agent block")
-                .label(span, "wrap this call in `agent \"name\" { ... }`"),
+            Diagnostic::error(
+                "E0403",
+                "`ask`, `ask_as`, and `emit` require an agent block",
+            )
+            .label(span, "wrap this call in `agent \"name\" { ... }`"),
         );
     }
 

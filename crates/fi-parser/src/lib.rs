@@ -38,7 +38,10 @@ impl Parser {
                 let token = self.peek().clone();
                 self.diagnostics.push(
                     Diagnostic::error("E0201", format!("unexpected {}", token.kind.display()))
-                        .label(token.span, "expected `fn`, `record`, or `test` at the top level"),
+                        .label(
+                            token.span,
+                            "expected `fn`, `record`, or `test` at the top level",
+                        ),
                 );
                 self.recover_top_level();
             }

@@ -546,8 +546,10 @@ impl Vm<'_> {
                             format!(
                                 "{}:{}",
                                 field_name,
-                                stable_hash(self.options.seed, &format!("{}:{}", prompt, field_name))
-                                    % 1000
+                                stable_hash(
+                                    self.options.seed,
+                                    &format!("{}:{}", prompt, field_name)
+                                ) % 1000
                             )
                         }),
                         _ => {

@@ -14,7 +14,10 @@ pub enum Value {
     Bool(bool),
     Str(String),
     Unit,
-    Tensor { shape: Vec<usize>, data: Vec<f64> },
+    Tensor {
+        shape: Vec<usize>,
+        data: Vec<f64>,
+    },
     Record {
         name: String,
         fields: Vec<(String, Value)>,
