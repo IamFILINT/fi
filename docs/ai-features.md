@@ -9,12 +9,13 @@ large surface area of provider-specific prompting syntax.
 | Feature | Source inspiration | Fi syntax | Status |
 | --- | --- | --- | --- |
 | Typed model output | BAML | `ask(prompt) -> str` | Implemented |
+| Structured model output | BAML | `record`, `schema("Name")`, `ask_as(...)` | Implemented |
 | Strict validation | BAML `@assert` | `assert condition, "message";` | Implemented |
 | Non-fatal validation | BAML `@check` | `check condition, "message";` | Implemented |
 | Choice constraints | LMQL choice sets | `ask(prompt, choices("yes", "no"))` | Implemented |
 | Token budget | LMQL `max_len` | `ask(prompt, max_tokens(32))` | Implemented |
 | Stop phrase | LMQL `STOPS_AT` | `ask(prompt, stop_at("END"))` | Implemented |
-| Deterministic stub | BAML/DSPy testability | `ask` returns a stable string; `--seed N` is stable | Implemented |
+| Deterministic stub | BAML/DSPy testability | `ask` returns a stable string; `ask_as` returns canonical/stable records; `--seed N` is stable | Implemented |
 | Trace provenance | LMQL inference certificates | `fi run --trace-jsonl` | Implemented |
 | Source-level tests | BAML `test` blocks | `test "name" { ... @@assert ... }` | Implemented |
 
@@ -40,6 +41,6 @@ large surface area of provider-specific prompting syntax.
 ## Design rules
 
 - Features must remain deterministic under CI; no network access or model calls in tests.
-- Effects stay explicit: `ask` and `emit` require `effects agent` and an `agent` block.
+- Effects stay explicit: `ask`, `ask_as`, and `emit` require `effects agent` and an `agent` block.
 - Validation failures are diagnostics, not exceptions: `assert` is fatal (`R0009`), `check` is trace-visible and non-fatal.
 - Constraints are values produced by pure builtins and consumed by `ask`, so they compose in one call.

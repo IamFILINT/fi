@@ -17,8 +17,10 @@ common mistakes of language models impossible to express silently.
    a source span, and a suggested fix.
 7. **Validated generation.** `assert`, `check`, and `ask` constraints keep model
    output inside declared bounds.
-8. **Source-level tests.** `test` blocks and `fi test` make generated programs
-   self-verifying.
+ 8. **Source-level tests.** `test` blocks and `fi test` make generated programs
+    self-verifying.
+ 9. **Typed structured outputs.** `record`, `schema`, and `ask_as` make model
+    results nominal records instead of unchecked strings.
 
 ## Pipeline
 

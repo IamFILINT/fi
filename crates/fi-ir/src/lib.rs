@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 const MAGIC: [u8; 4] = *b"FIBC";
-pub const FORMAT_VERSION: u8 = 1;
+pub const FORMAT_VERSION: u8 = 2;
 
 pub fn test_function_name(name: &str) -> String {
     format!("$test${}", name)
@@ -15,6 +15,10 @@ pub enum Value {
     Str(String),
     Unit,
     Tensor { shape: Vec<usize>, data: Vec<f64> },
+    Record {
+        name: String,
+        fields: Vec<(String, Value)>,
+    },
 }
 
 impl Value {
@@ -26,6 +30,7 @@ impl Value {
             Self::Str(_) => "str",
             Self::Unit => "unit",
             Self::Tensor { .. } => "tensor",
+            Self::Record { .. } => "record",
         }
     }
 }
@@ -63,6 +68,7 @@ pub enum Op {
     Or,
     Assert { message: String },
     Check { message: String },
+    GetField(String),
 }
 
 #[derive(Clone, Debug)]
@@ -205,6 +211,10 @@ fn encode_op(writer: &mut Writer, op: &Op) {
             writer.u8(31);
             writer.string(message);
         }
+        Op::GetField(name) => {
+            writer.u8(32);
+            writer.string(name);
+        }
     }
 }
 
@@ -263,6 +273,7 @@ fn decode_op(reader: &mut Reader) -> Result<Op, String> {
         31 => Ok(Op::Check {
             message: reader.string()?,
         }),
+        32 => Ok(Op::GetField(reader.string()?)),
         other => Err(format!("unknown opcode {}", other)),
     }
 }
@@ -297,6 +308,15 @@ fn encode_value(writer: &mut Writer, value: &Value) {
                 writer.f64(*item);
             }
         }
+        Value::Record { name, fields } => {
+            writer.u8(7);
+            writer.string(name);
+            writer.u16(fields.len() as u16);
+            for (field_name, value) in fields {
+                writer.string(field_name);
+                encode_value(writer, value);
+            }
+        }
     }
 }
 
@@ -319,6 +339,16 @@ fn decode_value(reader: &mut Reader) -> Result<Value, String> {
                 data.push(reader.f64()?);
             }
             Ok(Value::Tensor { shape, data })
+        }
+        7 => {
+            let name = reader.string()?;
+            let len = reader.u16()? as usize;
+            let mut fields = Vec::with_capacity(len);
+            for _ in 0..len {
+                let field_name = reader.string()?;
+                fields.push((field_name, decode_value(reader)?));
+            }
+            Ok(Value::Record { name, fields })
         }
         other => Err(format!("unknown value tag {}", other)),
     }
@@ -464,6 +494,11 @@ mod tests {
                     Op::Check {
                         message: "checked".to_string(),
                     },
+                    Op::Push(Value::Record {
+                        name: "Person".to_string(),
+                        fields: vec![("name".to_string(), Value::Str("Ada".to_string()))],
+                    }),
+                    Op::GetField("name".to_string()),
                     Op::Ret,
                 ],
             },

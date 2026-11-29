@@ -218,10 +218,12 @@ pub fn explain(code: &str) -> Option<&'static str> {
         "E0305" => "Attempted to call a non-function value.",
         "E0306" => "Both branches of `if` must produce the same type.",
         "E0307" => "Duplicate binding. A name can only be declared once in the same scope.",
-        "E0308" => "Unknown type name. Use int, float, bool, str, unit, or tensor[N, ...].",
+        "E0308" => "Unknown type name. Use a built-in type or a declared record.",
+        "E0309" => "Invalid record field. Declare the field on the record before accessing it.",
+        "E0310" => "Invalid schema. Use `schema(\"RecordName\")` with a declared record.",
         "E0401" => "Undeclared effect. Add the effect to the function's `effects` clause.",
         "E0402" => "Unknown effect. Fi effects are `io` and `agent`.",
-        "E0403" => "`ask` and `emit` may only be used inside an `agent` block.",
+        "E0403" => "`ask`, `ask_as`, and `emit` may only be used inside an `agent` block.",
         "E0501" => "Tensor shape mismatch. Elementwise operations require identical shapes.",
         "E0502" => "Tensor dimensions must be integer literals so they can be checked at compile time.",
         "E0503" => "Tensor elements must be float literals or float expressions.",
@@ -237,6 +239,7 @@ pub fn explain(code: &str) -> Option<&'static str> {
         "R0009" => "Assertion failed. The `assert` condition evaluated to false at runtime.",
         "R0010" => "Generation constraint failed. An `ask` constraint rejected the deterministic response.",
         "R0011" => "Test function missing from bytecode. Rebuild the program and ensure the test name was preserved.",
+        "R0012" => "Invalid schema or field access. Use a declared record schema and an existing field.",
         _ => return None,
     })
 }

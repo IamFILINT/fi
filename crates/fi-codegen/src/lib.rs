@@ -1,32 +1,64 @@
 use std::collections::HashMap;
 
 use fi_ir::{test_function_name, Function as IrFunction, Op, Program as IrProgram, Value};
-use fi_syntax::{BinOp, Block, Expr, Function, Ident, Program, Stmt, TestDecl, UnOp};
+use fi_syntax::{
+    BinOp, Block, Expr, Function, Ident, Program, RecordDecl, Stmt, TestDecl, TypeKind, TypeRef,
+    UnOp,
+};
 
 pub fn compile(program: &Program) -> IrProgram {
+    let mut schemas = HashMap::new();
+    for record in &program.records {
+        schemas.insert(record.name.name.clone(), encode_schema(record));
+    }
     let mut result = IrProgram::default();
     for function in &program.functions {
-        let compiled = Compiler::new().function(function);
+        let compiled = Compiler::new(&schemas).function(function);
         result.functions.insert(compiled.name.clone(), compiled);
     }
     for test in &program.tests {
-        let compiled = Compiler::new().test(test);
+        let compiled = Compiler::new(&schemas).test(test);
         result.functions.insert(compiled.name.clone(), compiled);
     }
     result
 }
 
-struct Compiler {
+fn encode_schema(record: &RecordDecl) -> String {
+    let fields = record
+        .fields
+        .iter()
+        .map(|field| format!("{}={}", field.name.name, encode_type(&field.ty)))
+        .collect::<Vec<_>>()
+        .join("\u{1e}");
+    format!("{}\u{1f}{}", record.name.name, fields)
+}
+
+fn encode_type(ty: &TypeRef) -> &'static str {
+    match &ty.kind {
+        TypeKind::Int => "int",
+        TypeKind::Float => "float",
+        TypeKind::Bool => "bool",
+        TypeKind::Str => "str",
+        TypeKind::Unit => "unit",
+        TypeKind::Tensor(_) => "tensor",
+        TypeKind::Named(name) if name == "?" => "?",
+        TypeKind::Named(_) => "record",
+    }
+}
+
+struct Compiler<'a> {
     code: Vec<Op>,
+    schemas: &'a HashMap<String, String>,
     scopes: Vec<(HashMap<String, u16>, u16)>,
     next_slot: u16,
     max_slots: u16,
 }
 
-impl Compiler {
-    fn new() -> Self {
+impl<'a> Compiler<'a> {
+    fn new(schemas: &'a HashMap<String, String>) -> Self {
         Self {
             code: Vec::new(),
+            schemas,
             scopes: Vec::new(),
             next_slot: 0,
             max_slots: 0,
@@ -205,6 +237,19 @@ impl Compiler {
                         return;
                     }
                 }
+                if let Expr::Var(id) = &**callee {
+                    if id.name == "schema" {
+                        if let Some(Expr::Str(name, _)) = args.first() {
+                            let encoded = self
+                                .schemas
+                                .get(name)
+                                .cloned()
+                                .unwrap_or_else(|| format!("{}\u{1f}", name));
+                            self.emit(Op::Push(Value::Str(encoded)));
+                            return;
+                        }
+                    }
+                }
                 for arg in args {
                     self.expr(arg);
                 }
@@ -248,6 +293,10 @@ impl Compiler {
                     dims: vec![items.len()],
                 });
             }
+            Expr::FieldAccess { value, name, .. } => {
+                self.expr(value);
+                self.emit(Op::GetField(name.name.clone()));
+            }
             Expr::Agent { name, body, .. } => {
                 self.emit(Op::Trace(format!("agent:start:{}", name)));
                 self.block(body);
@@ -285,5 +334,21 @@ mod tests {
         let ops = &ir.functions["main"].code;
         assert!(ops.iter().any(|op| matches!(op, Op::TensorFill { .. })));
         assert!(!ops.contains(&Op::Push(Value::Int(2))));
+    }
+
+    #[test]
+    fn compiles_structured_outputs() {
+        let source = "record Person { name: str, age: int, } fn run() -> str effects agent { agent \"a\" { let p: Person = ask_as(\"q\", schema(\"Person\")); p.name } }";
+        let (tokens, errors) = fi_lexer::tokenize(source);
+        assert!(!errors.has_errors());
+        let (program, errors) = fi_parser::parse(tokens);
+        assert!(!errors.has_errors());
+        let ir = compile(&program);
+        let ops = &ir.functions["run"].code;
+        assert!(ops.contains(&Op::GetField("name".to_string())));
+        assert!(ops.iter().any(|op| matches!(
+            op,
+            Op::Push(Value::Str(value)) if value == "Person\u{1f}name=str\u{1e}age=int"
+        )));
     }
 }

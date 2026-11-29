@@ -23,10 +23,11 @@ pub fn run_cli() -> u8 {
             if diagnostics.has_errors() {
                 return 1;
             }
-            let (functions, tests) = program.map_or((0, 0), |p| (p.functions.len(), p.tests.len()));
+            let (functions, records, tests) =
+                program.map_or((0, 0, 0), |p| (p.functions.len(), p.records.len(), p.tests.len()));
             println!(
-                "fi: checked {} function(s) and {} test(s) in `{}`",
-                functions, tests, path
+                "fi: checked {} function(s), {} record(s), and {} test(s) in `{}`",
+                functions, records, tests, path
             );
             0
         }
@@ -300,6 +301,12 @@ mod tests {
             run_example(include_str!("../../../examples/agent.fi")).unwrap(),
             Value::Unit
         );
+    }
+
+    #[test]
+    fn runs_structured_example() {
+        let source = "record Person { name: str, age: int, } fn main() -> unit effects agent { agent \"a\" { let p: Person = ask_as(\"profile\", schema(\"Person\")); assert p.name == \"name\", \"canonical name\"; } }";
+        assert_eq!(run_example(source).unwrap(), Value::Unit);
     }
 
     #[test]

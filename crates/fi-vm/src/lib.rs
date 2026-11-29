@@ -136,6 +136,16 @@ impl Vm<'_> {
                         (Value::Float(a), Value::Float(b)) => a == b,
                         (Value::Bool(a), Value::Bool(b)) => a == b,
                         (Value::Str(a), Value::Str(b)) => a == b,
+                        (
+                            Value::Record {
+                                name: a,
+                                fields: fields_a,
+                            },
+                            Value::Record {
+                                name: b,
+                                fields: fields_b,
+                            },
+                        ) => a == b && fields_a == fields_b,
                         (Value::Unit, Value::Unit) => true,
                         _ => {
                             return Err(runtime_error(
@@ -243,6 +253,21 @@ impl Vm<'_> {
                     if !self.pop_bool("check condition")? {
                         self.emit_trace("check_failed", &message);
                     }
+                }
+                Op::GetField(name) => {
+                    let value = self.pop()?;
+                    let fields = match value {
+                        Value::Record { fields, .. } => fields,
+                        other => return Err(self.operand_error("field access", &other)),
+                    };
+                    let field = fields
+                        .into_iter()
+                        .find(|(field_name, _)| field_name == &name)
+                        .map(|(_, value)| value)
+                        .ok_or_else(|| {
+                            runtime_error("R0012", format!("record has no field `{}`", name))
+                        })?;
+                    self.stack.push(field);
                 }
                 Op::TensorFill { dims } => {
                     let value = self.pop()?;
@@ -477,6 +502,70 @@ impl Vm<'_> {
                 self.emit_trace("ask", &format!("{} -> {}", prompt, response));
                 Ok(Value::Str(response))
             }
+            "ask_as" => {
+                expect_arity(name, args, 2)?;
+                let Value::Str(prompt) = &args[0] else {
+                    return Err(runtime_error("R0002", "`ask_as` expects a string prompt"));
+                };
+                let Value::Str(encoded) = &args[1] else {
+                    return Err(runtime_error("R0002", "`ask_as` expects a schema"));
+                };
+                let (record_name, fields) = parse_schema(encoded)?;
+                let mut values = Vec::with_capacity(fields.len());
+                for (field_name, field_type) in fields {
+                    let value = match field_type.as_str() {
+                        "int" => Value::Int(if self.options.seed == 0 {
+                            0
+                        } else {
+                            (stable_hash(self.options.seed, &format!("{}:{}", prompt, field_name))
+                                % 100) as i64
+                        }),
+                        "float" => Value::Float(if self.options.seed == 0 {
+                            0.0
+                        } else {
+                            (stable_hash(self.options.seed, &format!("{}:{}", prompt, field_name))
+                                % 1000) as f64
+                                / 1000.0
+                        }),
+                        "bool" => {
+                            if self.options.seed == 0 {
+                                Value::Bool(false)
+                            } else {
+                                Value::Bool(
+                                    stable_hash(
+                                        self.options.seed,
+                                        &format!("{}:{}", prompt, field_name),
+                                    ) % 2
+                                        == 0,
+                                )
+                            }
+                        }
+                        "str" => Value::Str(if self.options.seed == 0 {
+                            field_name.clone()
+                        } else {
+                            format!(
+                                "{}:{}",
+                                field_name,
+                                stable_hash(self.options.seed, &format!("{}:{}", prompt, field_name))
+                                    % 1000
+                            )
+                        }),
+                        _ => {
+                            return Err(runtime_error(
+                                "R0012",
+                                format!("unsupported field type `{}`", field_type),
+                            ))
+                        }
+                    };
+                    values.push((field_name, value));
+                }
+                let record = Value::Record {
+                    name: record_name,
+                    fields: values,
+                };
+                self.emit_trace("ask", &format!("{} -> {}", prompt, display_value(&record)));
+                Ok(record)
+            }
             "choices" => {
                 if args.is_empty() {
                     return Err(runtime_error(
@@ -569,6 +658,29 @@ fn expect_arity(name: &str, args: &[Value], expected: usize) -> Result<(), Diagn
     }
 }
 
+fn parse_schema(encoded: &str) -> Result<(String, Vec<(String, String)>), Diagnostic> {
+    let mut parts = encoded.splitn(2, '\u{1f}');
+    let name = parts.next().unwrap_or_default();
+    let spec = parts.next().unwrap_or_default();
+    if name.is_empty() {
+        return Err(runtime_error("R0012", "invalid schema"));
+    }
+    let mut fields = Vec::new();
+    for entry in spec.split('\u{1e}').filter(|entry| !entry.is_empty()) {
+        let mut pair = entry.splitn(2, '=');
+        let field = pair.next().unwrap_or_default();
+        let ty = pair.next().unwrap_or_default();
+        if field.is_empty() || ty.is_empty() {
+            return Err(runtime_error("R0012", "invalid schema field"));
+        }
+        fields.push((field.to_string(), ty.to_string()));
+    }
+    if fields.is_empty() {
+        return Err(runtime_error("R0012", "schema has no fields"));
+    }
+    Ok((name.to_string(), fields))
+}
+
 fn product(dims: &[usize]) -> Result<usize, Diagnostic> {
     dims.iter()
         .try_fold(1usize, |acc, dim| acc.checked_mul(*dim))
@@ -589,6 +701,14 @@ fn display_value(value: &Value) -> String {
         Value::Str(v) => v.clone(),
         Value::Unit => "()".to_string(),
         Value::Tensor { shape, data } => format!("tensor{:?}{:?}", shape, data),
+        Value::Record { name, fields } => {
+            let values = fields
+                .iter()
+                .map(|(field, value)| format!("{}: {}", field, display_value(value)))
+                .collect::<Vec<_>>()
+                .join(", ");
+            format!("{} {{ {} }}", name, values)
+        }
     }
 }
 
@@ -716,6 +836,12 @@ mod tests {
         let source = "fn main() -> unit effects agent { agent \"a\" { let answer: str = ask(\"label\", max_tokens(1)); emit(answer); } }";
         let error = run_source(source).unwrap_err();
         assert_eq!(error.code, "R0010");
+    }
+
+    #[test]
+    fn runs_typed_structured_outputs() {
+        let source = "record Person { name: str, age: int, active: bool, score: float, } fn main() -> unit effects agent { agent \"a\" { let p: Person = ask_as(\"profile\", schema(\"Person\")); assert p.name == \"name\", \"canonical name\"; assert p.age == 0, \"canonical age\"; assert p.active == false, \"canonical active\"; assert p.score == 0.0, \"canonical score\"; } }";
+        assert!(run_source(source).is_ok());
     }
 
     #[test]

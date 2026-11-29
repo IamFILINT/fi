@@ -1,8 +1,8 @@
 use fi_diagnostics::{Diagnostic, DiagnosticBag, Span};
 use fi_lexer::{Token, TokenKind};
 use fi_syntax::{
-    BinOp, Block, Effect, Expr, Function, Ident, Param, Program, Stmt, TestDecl, TypeKind, TypeRef,
-    UnOp,
+    BinOp, Block, Effect, Expr, Function, Ident, Param, Program, RecordDecl, RecordField, Stmt,
+    TestDecl, TypeKind, TypeRef, UnOp,
 };
 
 pub fn parse(tokens: Vec<Token>) -> (Program, DiagnosticBag) {
@@ -26,22 +26,29 @@ impl Parser {
     fn program(&mut self) -> (Program, DiagnosticBag) {
         let mut functions = Vec::new();
         let mut tests = Vec::new();
+        let mut records = Vec::new();
         while !self.check(&TokenKind::Eof) {
             if self.check(&TokenKind::Fn) {
                 functions.push(self.function());
             } else if self.check(&TokenKind::Test) {
                 tests.push(self.test_decl());
+            } else if self.check(&TokenKind::Record) {
+                records.push(self.record_decl());
             } else {
                 let token = self.peek().clone();
                 self.diagnostics.push(
                     Diagnostic::error("E0201", format!("unexpected {}", token.kind.display()))
-                        .label(token.span, "expected `fn` or `test` at the top level"),
+                        .label(token.span, "expected `fn`, `record`, or `test` at the top level"),
                 );
                 self.recover_top_level();
             }
         }
         (
-            Program { functions, tests },
+            Program {
+                functions,
+                tests,
+                records,
+            },
             std::mem::take(&mut self.diagnostics),
         )
     }
@@ -94,6 +101,29 @@ impl Parser {
             body,
             span,
         }
+    }
+
+    fn record_decl(&mut self) -> RecordDecl {
+        let start = self.peek().span.start;
+        self.expect(&TokenKind::Record, "`record`");
+        let name = self.ident("record name");
+        self.expect(&TokenKind::LBrace, "`{` to start a record");
+        let mut fields = Vec::new();
+        while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+            let field_name = self.ident("field name");
+            self.expect(&TokenKind::Colon, "`:` before field type");
+            let ty = self.type_ref();
+            fields.push(RecordField {
+                name: field_name,
+                ty,
+            });
+            if !self.match_token(&TokenKind::Comma) {
+                break;
+            }
+        }
+        let span = Span::new(start, self.peek().span.end);
+        self.expect(&TokenKind::RBrace, "`}` to close the record");
+        RecordDecl { name, fields, span }
     }
 
     fn params(&mut self) -> Vec<Param> {
@@ -515,22 +545,36 @@ impl Parser {
 
     fn call_expr(&mut self) -> Expr {
         let mut expr = self.primary();
-        while self.match_token(&TokenKind::LParen) {
-            let mut args = Vec::new();
-            while !self.check(&TokenKind::RParen) && !self.check(&TokenKind::Eof) {
-                args.push(self.expr());
-                if !self.match_token(&TokenKind::Comma) {
-                    break;
+        loop {
+            if self.match_token(&TokenKind::LParen) {
+                let mut args = Vec::new();
+                while !self.check(&TokenKind::RParen) && !self.check(&TokenKind::Eof) {
+                    args.push(self.expr());
+                    if !self.match_token(&TokenKind::Comma) {
+                        break;
+                    }
                 }
+                let end = self.peek().span.end;
+                self.expect(&TokenKind::RParen, "`)` after call arguments");
+                let span = expr.span().merge(Span::new(end.saturating_sub(1), end));
+                expr = Expr::Call {
+                    callee: Box::new(expr),
+                    args,
+                    span,
+                };
+                continue;
             }
-            let end = self.peek().span.end;
-            self.expect(&TokenKind::RParen, "`)` after call arguments");
-            let span = expr.span().merge(Span::new(end.saturating_sub(1), end));
-            expr = Expr::Call {
-                callee: Box::new(expr),
-                args,
-                span,
-            };
+            if self.match_token(&TokenKind::Dot) {
+                let name = self.ident("field name");
+                let span = expr.span().merge(name.span);
+                expr = Expr::FieldAccess {
+                    value: Box::new(expr),
+                    name,
+                    span,
+                };
+                continue;
+            }
+            break;
         }
         expr
     }
@@ -694,6 +738,7 @@ impl Parser {
     fn recover_top_level(&mut self) {
         while !self.check(&TokenKind::Eof)
             && !self.check(&TokenKind::Fn)
+            && !self.check(&TokenKind::Record)
             && !self.check(&TokenKind::Test)
         {
             self.pos += 1;
@@ -771,5 +816,27 @@ mod tests {
         assert!(errors.has_errors());
         assert_eq!(program.tests.len(), 1);
         assert_eq!(program.tests[0].name, "recovered");
+    }
+
+    #[test]
+    fn parses_record_declaration_and_field_access() {
+        let (program, errors) = parse_source(
+            "record Person { name: str, age: int, } fn name(p: Person) -> str { p.name }",
+        );
+        assert!(!errors.has_errors(), "{}", errors.render_all("", "t.fi"));
+        assert_eq!(program.records.len(), 1);
+        assert_eq!(program.records[0].fields.len(), 2);
+        assert!(matches!(
+            program.functions[0].body.tail.as_deref(),
+            Some(Expr::FieldAccess { .. })
+        ));
+    }
+
+    #[test]
+    fn recovers_to_next_record_declaration() {
+        let (program, errors) = parse_source("; record Person { name: str, }");
+        assert!(errors.has_errors());
+        assert_eq!(program.records.len(), 1);
+        assert_eq!(program.records[0].name.name, "Person");
     }
 }

@@ -10,7 +10,7 @@ with `;`, but a trailing expression does not.
 - Floats: digits `.` digits
 - Strings: `"..."` with `\\`, `\"`, `\n`, `\t`
 - Comments: `//` to end of line, `/* ... */`
-- Keywords: `fn`, `let`, `test`, `if`, `else`, `while`, `return`, `assert`, `check`, `agent`, `effects`, `true`, `false`
+- Keywords: `fn`, `let`, `test`, `record`, `if`, `else`, `while`, `return`, `assert`, `check`, `agent`, `effects`, `true`, `false`
 
 ## Types
 
@@ -22,6 +22,7 @@ with `;`, but a trailing expression does not.
 | `str` | UTF-8 string |
 | `unit` | no value |
 | `tensor[N, M, ...]` | fixed-shape float tensor, dimensions are integer literals |
+| `RecordName` | nominal record declared at the top level |
 
 Types are invariant. There are no implicit numeric conversions.
 
@@ -39,7 +40,8 @@ missing declarations are errors, not warnings.
 ## Expressions
 
 Literals, variables, unary `-` and `!`, binary operators (arithmetic, comparison,
-`&&`, `||`), calls, `if`/`else`, blocks, tensor literals `[1.0, 2.0]`, and agent blocks.
+`&&`, `||`), calls, `if`/`else`, blocks, tensor literals `[1.0, 2.0]`, agent blocks,
+and record field access (`value.field`).
 
 Agent blocks are typed scopes for model interaction:
 
@@ -67,6 +69,34 @@ agent "classifier" {
 - `stop_at("END")` truncates the response at the first occurrence of the phrase.
 
 Invalid constraints fail with `R0010`.
+
+## Records and typed outputs
+
+Records are nominal top-level declarations with primitive fields:
+
+```
+record Person {
+    name: str,
+    age: int,
+    active: bool,
+    score: float,
+}
+```
+
+`schema("Person")` produces a schema value for a declared record. Inside an agent
+block, `ask_as("prompt", schema("Person"))` returns a `Person` value:
+
+```
+agent "profile" {
+    let person: Person = ask_as("Describe a person", schema("Person"));
+    assert person.name == "name", "canonical name";
+}
+```
+
+Fields are read with `person.name`. Seed `0` generates canonical values (`0`,
+`false`, and the field name for strings); other seeds generate stable values from
+the prompt, field name, and seed. Records compare structurally. Invalid schemas
+fail with `R0012`.
 
 ## Validation statements
 
@@ -101,6 +131,8 @@ same deterministic VM used by `fi run`. No `main` function is required.
 | `print(x: int or float or bool or str) -> unit` | prints to stdout | `io` |
 | `emit(s: str) -> unit` | emits an agent event | `agent` |
 | `ask(prompt: str, constraints: constraint...) -> str` | deterministic model stub with validation | `agent` |
+| `schema(name: str) -> schema(Name)` | schema for a declared record | pure |
+| `ask_as(prompt: str, schema: schema(Name)) -> Name` | deterministic typed model stub | `agent` |
 | `choices(value: str...) -> constraint` | allowed-response constraint | pure |
 | `max_tokens(limit: int) -> constraint` | token budget constraint | pure |
 | `stop_at(phrase: str) -> constraint` | stop-phrase constraint | pure |
@@ -109,10 +141,11 @@ same deterministic VM used by `fi run`. No `main` function is required.
 | `tensor_sum(t) -> float` | sums all elements | pure |
 | `tensor_shape(t) -> str` | shape as a string | pure |
 
-`ask` is deliberately deterministic: it returns a stable string derived from the
-prompt so tests and CI are reproducible. A real provider can be plugged into the
-host API later without changing language semantics. `fi run --seed N` changes the
-host seed using a stable hash; seed `0` preserves the default first-choice behavior.
+`ask` and `ask_as` are deliberately deterministic: they return stable values derived
+from the prompt so tests and CI are reproducible. A real provider can be plugged into
+the host API later without changing language semantics. `fi run --seed N` changes the
+host seed using a stable hash; seed `0` preserves the default first-choice behavior and
+canonical record values.
 
 ## Tracing
 
@@ -137,7 +170,7 @@ Diagnostics use stable codes:
 - `E05xx` tensor shapes
 - `E06xx` tests
 - `R0xxx` runtime, including `R0009` assertion failure, `R0010` constraint failure,
-  and `R0011` missing test bytecode
+  `R0011` missing test bytecode, and `R0012` invalid schema or field access
 
 Every diagnostic carries a source span, a message, and where possible a fix hint.
 The compiler collects multiple errors in one pass instead of stopping at the first.

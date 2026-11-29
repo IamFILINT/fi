@@ -9,6 +9,7 @@ pub enum TokenKind {
     Fn,
     Let,
     Test,
+    Record,
     If,
     Else,
     While,
@@ -27,6 +28,7 @@ pub enum TokenKind {
     RBracket,
     Comma,
     Colon,
+    Dot,
     Semi,
     AtAt,
     Arrow,
@@ -65,6 +67,7 @@ impl TokenKind {
             Self::Fn => "fn",
             Self::Let => "let",
             Self::Test => "test",
+            Self::Record => "record",
             Self::If => "if",
             Self::Else => "else",
             Self::While => "while",
@@ -83,6 +86,7 @@ impl TokenKind {
             Self::RBracket => "]",
             Self::Comma => ",",
             Self::Colon => ":",
+            Self::Dot => ".",
             Self::Semi => ";",
             Self::AtAt => "@@",
             Self::Arrow => "->",
@@ -206,6 +210,7 @@ impl<'a> Lexer<'a> {
             "fn" => TokenKind::Fn,
             "let" => TokenKind::Let,
             "test" => TokenKind::Test,
+            "record" => TokenKind::Record,
             "if" => TokenKind::If,
             "else" => TokenKind::Else,
             "while" => TokenKind::While,
@@ -337,6 +342,7 @@ impl<'a> Lexer<'a> {
             (b']', _) => (TokenKind::RBracket, 1),
             (b',', _) => (TokenKind::Comma, 1),
             (b':', _) => (TokenKind::Colon, 1),
+            (b'.', _) => (TokenKind::Dot, 1),
             (b';', _) => (TokenKind::Semi, 1),
             (b'+', _) => (TokenKind::Plus, 1),
             (b'-', _) => (TokenKind::Minus, 1),
@@ -392,6 +398,14 @@ mod tests {
         assert!(!errors.has_errors());
         assert!(tokens.iter().any(|t| t.kind == TokenKind::Test));
         assert!(tokens.iter().any(|t| t.kind == TokenKind::AtAt));
+    }
+
+    #[test]
+    fn lexes_record_and_field_access() {
+        let (tokens, errors) = tokenize("record Person { name: str, } p.name");
+        assert!(!errors.has_errors());
+        assert_eq!(tokens[0].kind, TokenKind::Record);
+        assert!(tokens.iter().any(|t| t.kind == TokenKind::Dot));
     }
 
     #[test]

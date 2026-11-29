@@ -11,6 +11,8 @@ pub enum Ty {
     Str,
     Unit,
     Constraint,
+    Record(String),
+    Schema(String),
     Tensor(Vec<usize>),
     Func(Vec<Ty>, Box<Ty>),
     Var(usize),
@@ -26,6 +28,8 @@ impl Ty {
             Self::Str => "str".to_string(),
             Self::Unit => "unit".to_string(),
             Self::Constraint => "constraint".to_string(),
+            Self::Record(name) => name.clone(),
+            Self::Schema(name) => format!("schema({})", name),
             Self::Tensor(dims) => format!(
                 "tensor[{}]",
                 dims.iter()
@@ -64,8 +68,14 @@ struct BlockInfo {
     returns: bool,
 }
 
+#[derive(Clone)]
+struct RecordInfo {
+    fields: Vec<(String, Ty)>,
+}
+
 pub fn check(program: &Program) -> DiagnosticBag {
     let mut checker = TypeChecker::new(program);
+    checker.collect_records();
     checker.collect_signatures();
     checker.check_functions();
     checker.check_tests();
@@ -76,6 +86,7 @@ struct TypeChecker<'a> {
     program: &'a Program,
     diagnostics: DiagnosticBag,
     signatures: HashMap<String, Signature>,
+    records: HashMap<String, RecordInfo>,
     subst: HashMap<usize, Ty>,
     current_ret: Ty,
     declared_effects: HashSet<Effect>,
@@ -89,6 +100,7 @@ impl<'a> TypeChecker<'a> {
             program,
             diagnostics: DiagnosticBag::new(),
             signatures: HashMap::new(),
+            records: HashMap::new(),
             subst: HashMap::new(),
             current_ret: Ty::Unit,
             declared_effects: HashSet::new(),
@@ -104,6 +116,41 @@ impl<'a> TypeChecker<'a> {
                 .get(id)
                 .map_or_else(|| ty.clone(), |t| self.resolve(t)),
             other => other.clone(),
+        }
+    }
+
+    fn collect_records(&mut self) {
+        let records = self.program.records.clone();
+        for record in &records {
+            let name = record.name.name.clone();
+            let mut fields = Vec::new();
+            let mut field_names = HashSet::new();
+            for field in &record.fields {
+                let ty = self.convert_type(&field.ty);
+                if !matches!(&ty, Ty::Int | Ty::Float | Ty::Bool | Ty::Str) {
+                    self.diagnostics.push(
+                        Diagnostic::error("E0309", "record fields must be primitive")
+                            .label(field.ty.span, "use int, float, bool, or str"),
+                    );
+                }
+                if !field_names.insert(field.name.name.clone()) {
+                    self.diagnostics.push(
+                        Diagnostic::error(
+                            "E0307",
+                            format!("duplicate field `{}` in record `{}`", field.name.name, name),
+                        )
+                        .label(field.name.span, "this field name is already used"),
+                    );
+                }
+                fields.push((field.name.name.clone(), ty));
+            }
+            if self.records.contains_key(&name) {
+                self.diagnostics.push(
+                    Diagnostic::error("E0307", format!("duplicate record `{}`", name))
+                        .label(record.name.span, "this name is already declared"),
+                );
+            }
+            self.records.insert(name, RecordInfo { fields });
         }
     }
 
@@ -147,10 +194,11 @@ impl<'a> TypeChecker<'a> {
             TypeKind::Unit => Ty::Unit,
             TypeKind::Tensor(dims) => Ty::Tensor(dims.clone()),
             TypeKind::Named(name) if name == "?" => Ty::Error,
+            TypeKind::Named(name) if self.records.contains_key(name) => Ty::Record(name.clone()),
             TypeKind::Named(name) => {
                 self.diagnostics.push(
                     Diagnostic::error("E0308", format!("unknown type `{}`", name))
-                        .label(ty.span, "use a built-in Fi type"),
+                        .label(ty.span, "use a built-in Fi type or a declared record"),
                 );
                 Ty::Error
             }
@@ -380,6 +428,40 @@ impl<'a> TypeChecker<'a> {
                 }
                 Ty::Tensor(vec![items.len()])
             }
+            Expr::FieldAccess { value, name, .. } => {
+                let ty = self.resolve(&self.check_expr(value, env));
+                match ty {
+                    Ty::Record(record) => {
+                        let field_ty = self.records.get(&record).and_then(|info| {
+                            info.fields
+                                .iter()
+                                .find(|(field_name, _)| field_name == &name.name)
+                                .map(|(_, ty)| ty.clone())
+                        });
+                        match field_ty {
+                            Some(ty) => ty,
+                            None => {
+                                self.diagnostics.push(
+                                    Diagnostic::error(
+                                        "E0309",
+                                        format!("record `{}` has no field `{}`", record, name.name),
+                                    )
+                                    .label(name.span, "unknown field"),
+                                );
+                                Ty::Error
+                            }
+                        }
+                    }
+                    Ty::Error => Ty::Error,
+                    other => {
+                        self.diagnostics.push(
+                            Diagnostic::error("E0309", "field access requires a record")
+                                .label(value.span(), format!("found `{}`", other.display())),
+                        );
+                        Ty::Error
+                    }
+                }
+            }
             Expr::Agent { body, span, .. } => {
                 self.used_effects.insert(Effect::Agent);
                 let previous = self.in_agent;
@@ -496,6 +578,47 @@ impl<'a> TypeChecker<'a> {
                     self.unify(ty, &Ty::Constraint, args[index].span(), "ask constraint");
                 }
                 Ty::Str
+            }
+            "schema" => {
+                if arg_tys.len() != 1 {
+                    return self.arity_error(span, 1, arg_tys.len());
+                }
+                match args.first() {
+                    Some(Expr::Str(name, _)) if self.records.contains_key(name) => {
+                        Ty::Schema(name.clone())
+                    }
+                    Some(Expr::Str(name, span)) => {
+                        self.diagnostics.push(
+                            Diagnostic::error("E0308", format!("unknown type `{}`", name))
+                                .label(*span, "declare it with `record` first"),
+                        );
+                        Ty::Error
+                    }
+                    _ => {
+                        self.diagnostics.push(
+                            Diagnostic::error("E0310", "`schema` needs a record name literal")
+                                .label(span, "write e.g. `schema(\"Person\")`"),
+                        );
+                        Ty::Error
+                    }
+                }
+            }
+            "ask_as" => {
+                self.require_effect(Effect::Agent, span);
+                if arg_tys.len() != 2 {
+                    return self.arity_error(span, 2, arg_tys.len());
+                }
+                self.unify(&arg_tys[0], &Ty::Str, span, "`ask_as` prompt");
+                match self.resolve(&arg_tys[1]) {
+                    Ty::Schema(name) => Ty::Record(name),
+                    other => {
+                        self.diagnostics.push(
+                            Diagnostic::error("E0310", "`ask_as` expects a schema")
+                                .label(args[1].span(), format!("found `{}`", other.display())),
+                        );
+                        Ty::Error
+                    }
+                }
             }
             "choices" => {
                 if arg_tys.is_empty() {
@@ -636,7 +759,7 @@ impl<'a> TypeChecker<'a> {
 
     fn agent_scope_error(&mut self, span: Span) {
         self.diagnostics.push(
-            Diagnostic::error("E0403", "`ask` and `emit` require an agent block")
+            Diagnostic::error("E0403", "`ask`, `ask_as`, and `emit` require an agent block")
                 .label(span, "wrap this call in `agent \"name\" { ... }`"),
         );
     }
@@ -765,5 +888,29 @@ mod tests {
         let errors =
             check_source("test \"dup\" { @@assert true; } test \"dup\" { @@assert true; }");
         assert!(errors.render_all("", "t.fi").contains("E0601"));
+    }
+
+    #[test]
+    fn accepts_typed_structured_outputs() {
+        let errors = check_source(
+            "record Person { name: str, age: int, } fn run() -> unit effects agent { agent \"a\" { let p: Person = ask_as(\"q\", schema(\"Person\")); emit(p.name); } }",
+        );
+        assert!(!errors.has_errors(), "{}", errors.render_all("", "t.fi"));
+    }
+
+    #[test]
+    fn rejects_unknown_field() {
+        let errors = check_source(
+            "record Person { name: str, } fn run() -> str effects agent { agent \"a\" { let p: Person = ask_as(\"q\", schema(\"Person\")); p.age } }",
+        );
+        assert!(errors.render_all("", "t.fi").contains("E0309"));
+    }
+
+    #[test]
+    fn requires_agent_scope_for_ask_as() {
+        let errors = check_source(
+            "record Person { name: str, } fn run() -> unit effects agent { let p: Person = ask_as(\"q\", schema(\"Person\")); }",
+        );
+        assert!(errors.render_all("", "t.fi").contains("E0403"));
     }
 }
