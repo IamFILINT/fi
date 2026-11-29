@@ -1,0 +1,8 @@
+fn max(a: int, b: int) -> int {
+    if a > b { a } else { b }
+}
+
+fn main() -> int effects io {
+    print(max(3, 9));
+    0
+}

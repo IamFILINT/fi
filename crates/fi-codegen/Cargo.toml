@@ -1,0 +1,14 @@
+[package]
+name = "fi-codegen"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+fi-syntax.workspace = true
+fi-ir.workspace = true
+
+[dev-dependencies]
+fi-lexer.workspace = true
+fi-parser.workspace = true

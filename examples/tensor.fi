@@ -1,0 +1,10 @@
+// Tensor shapes are checked at compile time.
+
+fn main() -> float effects io {
+    let a: tensor[2, 2] = tensor_fill(2, 2, 1.0);
+    let b: tensor[2, 2] = tensor_fill(2, 2, 2.0);
+    let c: tensor[2, 2] = tensor_add(a, b);
+    let total: float = tensor_sum(c);
+    print(total);
+    0.0
+}

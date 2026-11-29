@@ -1,0 +1,16 @@
+[package]
+name = "fi-vm"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+fi-ir.workspace = true
+fi-diagnostics.workspace = true
+
+[dev-dependencies]
+fi-lexer.workspace = true
+fi-parser.workspace = true
+fi-typeck.workspace = true
+fi-codegen.workspace = true

@@ -1,0 +1,649 @@
+use std::collections::{HashMap, HashSet};
+
+use fi_diagnostics::{Diagnostic, DiagnosticBag, Span};
+use fi_syntax::{BinOp, Block, Effect, Expr, Function, Program, Stmt, TypeKind, TypeRef, UnOp};
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Ty {
+    Int,
+    Float,
+    Bool,
+    Str,
+    Unit,
+    Tensor(Vec<usize>),
+    Func(Vec<Ty>, Box<Ty>),
+    Var(usize),
+    Error,
+}
+
+impl Ty {
+    pub fn display(&self) -> String {
+        match self {
+            Self::Int => "int".to_string(),
+            Self::Float => "float".to_string(),
+            Self::Bool => "bool".to_string(),
+            Self::Str => "str".to_string(),
+            Self::Unit => "unit".to_string(),
+            Self::Tensor(dims) => format!(
+                "tensor[{}]",
+                dims.iter().map(usize::to_string).collect::<Vec<_>>().join(", ")
+            ),
+            Self::Func(params, ret) => format!(
+                "fn({}) -> {}",
+                params.iter().map(Ty::display).collect::<Vec<_>>().join(", "),
+                ret.display()
+            ),
+            Self::Var(id) => format!("?{}", id),
+            Self::Error => "<error>".to_string(),
+        }
+    }
+
+    fn is_numeric(&self) -> bool {
+        matches!(self, Self::Int | Self::Float)
+    }
+}
+
+#[derive(Clone)]
+struct Signature {
+    params: Vec<Ty>,
+    ret: Ty,
+    effects: Vec<Effect>,
+}
+
+#[derive(Default)]
+struct BlockInfo {
+    ty: Ty,
+    returns: bool,
+}
+
+pub fn check(program: &Program) -> DiagnosticBag {
+    let mut checker = TypeChecker::new(program);
+    checker.collect_signatures();
+    checker.check_functions();
+    checker.diagnostics
+}
+
+struct TypeChecker<'a> {
+    program: &'a Program,
+    diagnostics: DiagnosticBag,
+    signatures: HashMap<String, Signature>,
+    subst: HashMap<usize, Ty>,
+    next_var: usize,
+    current_ret: Ty,
+    declared_effects: HashSet<Effect>,
+    used_effects: HashSet<Effect>,
+    in_agent: bool,
+}
+
+impl<'a> TypeChecker<'a> {
+    fn new(program: &'a Program) -> Self {
+        Self {
+            program,
+            diagnostics: DiagnosticBag::new(),
+            signatures: HashMap::new(),
+            subst: HashMap::new(),
+            next_var: 0,
+            current_ret: Ty::Unit,
+            declared_effects: HashSet::new(),
+            used_effects: HashSet::new(),
+            in_agent: false,
+        }
+    }
+
+    fn fresh(&mut self) -> Ty {
+        let id = self.next_var;
+        self.next_var += 1;
+        Ty::Var(id)
+    }
+
+    fn resolve(&self, ty: &Ty) -> Ty {
+        match ty {
+            Ty::Var(id) => self.subst.get(id).map_or_else(|| ty.clone(), |t| self.resolve(t)),
+            other => other.clone(),
+        }
+    }
+
+    fn collect_signatures(&mut self) {
+        for function in &self.program.functions {
+            let params = function
+                .params
+                .iter()
+                .map(|p| self.convert_type(&p.ty))
+                .collect();
+            let ret = self.convert_type(&function.ret);
+            if self
+                .signatures
+                .insert(
+                    function.name.name.clone(),
+                    Signature {
+                        params,
+                        ret,
+                        effects: function.effects.clone(),
+                    },
+                )
+                .is_some()
+            {
+                self.diagnostics.push(
+                    Diagnostic::error("E0307", format!("duplicate function `{}`", function.name.name))
+                        .label(function.name.span, "this name is already declared"),
+                );
+            }
+        }
+    }
+
+    fn convert_type(&mut self, ty: &TypeRef) -> Ty {
+        match &ty.kind {
+            TypeKind::Int => Ty::Int,
+            TypeKind::Float => Ty::Float,
+            TypeKind::Bool => Ty::Bool,
+            TypeKind::Str => Ty::Str,
+            TypeKind::Unit => Ty::Unit,
+            TypeKind::Tensor(dims) => Ty::Tensor(dims.clone()),
+            TypeKind::Named(name) if name == "?" => Ty::Error,
+            TypeKind::Named(name) => {
+                self.diagnostics.push(
+                    Diagnostic::error("E0308", format!("unknown type `{}`", name))
+                        .label(ty.span, "use a built-in Fi type"),
+                );
+                Ty::Error
+            }
+        }
+    }
+
+    fn check_functions(&mut self) {
+        let functions = self.program.functions.clone();
+        for function in &functions {
+            self.check_function(function);
+        }
+    }
+
+    fn check_function(&mut self, function: &Function) {
+        let ret = self.convert_type(&function.ret);
+        self.current_ret = ret.clone();
+        self.declared_effects = function.effects.iter().copied().collect();
+        self.used_effects.clear();
+        self.in_agent = false;
+
+        let mut env = vec![HashMap::new()];
+        for param in &function.params {
+            let ty = self.convert_type(&param.ty);
+            self.declare(&mut env, &param.name.name, ty, param.name.span);
+        }
+
+        let info = self.check_block(&function.body, &mut env);
+        if info.ty != Ty::Unit || !info.returns {
+            self.unify(&info.ty, &ret, function.body.span, "function return type");
+        }
+        for effect in &self.used_effects {
+            if !self.declared_effects.contains(effect) {
+                self.diagnostics.push(
+                    Diagnostic::error("E0401", format!("undeclared effect `{}`", effect.as_str()))
+                        .label(function.name.span, "this function uses an undeclared effect")
+                        .help(format!(
+                            "add `effects {}` to the function signature",
+                            effect.as_str()
+                        )),
+                );
+            }
+        }
+    }
+
+    fn declare(&mut self, env: &mut Vec<HashMap<String, Ty>>, name: &str, ty: Ty, span: Span) {
+        let scope = env.last_mut().unwrap();
+        if scope.contains_key(name) {
+            self.diagnostics.push(
+                Diagnostic::error("E0307", format!("duplicate binding `{}`", name))
+                    .label(span, "this name is already declared in this scope"),
+            );
+            return;
+        }
+        scope.insert(name.to_string(), ty);
+    }
+
+    fn lookup(&self, env: &[HashMap<String, Ty>], name: &str) -> Option<Ty> {
+        env.iter().rev().find_map(|scope| scope.get(name).cloned())
+    }
+
+    fn check_block(&mut self, block: &Block, env: &mut Vec<HashMap<String, Ty>>) -> BlockInfo {
+        env.push(HashMap::new());
+        let mut returns = false;
+        for stmt in &block.stmts {
+            match stmt {
+                Stmt::Let {
+                    name, ty, value, ..
+                } => {
+                    let value_ty = self.check_expr(value, env);
+                    let binding_ty = match ty {
+                        Some(ann) => {
+                            let expected = self.convert_type(ann);
+                            self.unify(&value_ty, &expected, value.span(), "let binding");
+                            expected
+                        }
+                        None => value_ty,
+                    };
+                    self.declare(env, &name.name, binding_ty, name.span);
+                }
+                Stmt::Expr { value, .. } => {
+                    self.check_expr(value, env);
+                }
+                Stmt::Return { value, span } => {
+                    let ty = self.check_expr(value, env);
+                    let ret = self.current_ret.clone();
+                    self.unify(&ty, &ret, *span, "return value");
+                    returns = true;
+                }
+                Stmt::While { cond, body, span } => {
+                    let cond_ty = self.check_expr(cond, env);
+                    self.unify(&cond_ty, &Ty::Bool, cond.span(), "while condition");
+                    let body_info = self.check_block(body, env);
+                    self.unify(&body_info.ty, &Ty::Unit, *span, "while body");
+                }
+            }
+        }
+        let ty = match &block.tail {
+            Some(expr) => self.check_expr(expr, env),
+            None => Ty::Unit,
+        };
+        env.pop();
+        BlockInfo { ty, returns }
+    }
+
+    fn check_expr(&mut self, expr: &Expr, env: &mut Vec<HashMap<String, Ty>>) -> Ty {
+        match expr {
+            Expr::Int(_, _) => Ty::Int,
+            Expr::Float(_, _) => Ty::Float,
+            Expr::Bool(_, _) => Ty::Bool,
+            Expr::Str(_, _) => Ty::Str,
+            Expr::Unit(_) => Ty::Unit,
+            Expr::Var(id) => self.lookup(env, &id.name).unwrap_or_else(|| {
+                if self.signatures.contains_key(&id.name) {
+                    self.diagnostics.push(
+                        Diagnostic::error("E0305", format!("`{}` is a function, not a value", id.name))
+                            .label(id.span, "call it with arguments"),
+                    );
+                } else {
+                    self.diagnostics.push(
+                        Diagnostic::error("E0302", format!("unknown variable `{}`", id.name))
+                            .label(id.span, "declare it with `let` before use"),
+                    );
+                }
+                Ty::Error
+            }),
+            Expr::Unary { op, expr, span } => {
+                let ty = self.check_expr(expr, env);
+                match op {
+                    UnOp::Neg => {
+                        let resolved = self.resolve(&ty);
+                        if !resolved.is_numeric() {
+                            self.diagnostics.push(
+                                Diagnostic::error("E0301", format!("cannot negate `{}`", resolved.display()))
+                                    .label(*span, "unary `-` requires int or float"),
+                            );
+                            Ty::Error
+                        } else {
+                            resolved
+                        }
+                    }
+                    UnOp::Not => {
+                        self.unify(&ty, &Ty::Bool, *span, "unary `!` operand");
+                        Ty::Bool
+                    }
+                }
+            }
+            Expr::Binary { op, lhs, rhs, span } => {
+                let lhs_ty = self.check_expr(lhs, env);
+                let rhs_ty = self.check_expr(rhs, env);
+                self.check_binary(*op, &lhs_ty, &rhs_ty, *span)
+            }
+            Expr::Call { callee, args, span } => self.check_call(callee, args, *span, env),
+            Expr::If {
+                cond,
+                then_branch,
+                else_branch,
+                span,
+            } => {
+                let cond_ty = self.check_expr(cond, env);
+                self.unify(&cond_ty, &Ty::Bool, cond.span(), "`if` condition");
+                let then_info = self.check_block(then_branch, env);
+                match else_branch {
+                    Some(block) => {
+                        let else_info = self.check_block(block, env);
+                        self.unify(
+                            &then_info.ty,
+                            &else_info.ty,
+                            *span,
+                            "branches of `if` must have the same type",
+                        );
+                    }
+                    None => {
+                        self.unify(&then_info.ty, &Ty::Unit, *span, "`if` without `else`");
+                    }
+                }
+                then_info.ty
+            }
+            Expr::Block(block) => self.check_block(block, env).ty,
+            Expr::Tensor(items, span) => {
+                for item in items {
+                    let ty = self.check_expr(item, env);
+                    self.unify(&ty, &Ty::Float, item.span(), "tensor element");
+                }
+                if items.is_empty() {
+                    self.diagnostics.push(
+                        Diagnostic::error("E0503", "empty tensor literal")
+                            .label(*span, "a tensor literal needs at least one element"),
+                    );
+                }
+                Ty::Tensor(vec![items.len()])
+            }
+            Expr::Agent { body, span, .. } => {
+                self.used_effects.insert(Effect::Agent);
+                let previous = self.in_agent;
+                self.in_agent = true;
+                let info = self.check_block(body, env);
+                self.in_agent = previous;
+                self.unify(&info.ty, &Ty::Unit, *span, "agent block result");
+                Ty::Unit
+            }
+        }
+    }
+
+    fn check_binary(&mut self, op: BinOp, lhs: &Ty, rhs: &Ty, span: Span) -> Ty {
+        match op {
+            BinOp::Eq | BinOp::Ne => {
+                self.unify(lhs, rhs, span, "comparison operands");
+                Ty::Bool
+            }
+            BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => {
+                if !self.unify(lhs, rhs, span, "comparison operands") {
+                    return Ty::Error;
+                }
+                let resolved = self.resolve(lhs);
+                if !resolved.is_numeric() {
+                    self.diagnostics.push(
+                        Diagnostic::error("E0301", format!("cannot compare `{}` values", resolved.display()))
+                            .label(span, "comparisons require int or float operands"),
+                    );
+                    return Ty::Error;
+                }
+                Ty::Bool
+            }
+            BinOp::And | BinOp::Or => {
+                self.unify(lhs, &Ty::Bool, span, "logical operand");
+                self.unify(rhs, &Ty::Bool, span, "logical operand");
+                Ty::Bool
+            }
+            BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Mod => {
+                if !self.unify(lhs, rhs, span, "arithmetic operands") {
+                    return Ty::Error;
+                }
+                let resolved = self.resolve(lhs);
+                if !resolved.is_numeric() {
+                    self.diagnostics.push(
+                        Diagnostic::error("E0301", format!("cannot use `{}` with `{}`", op.symbol(), resolved.display()))
+                            .label(span, "arithmetic requires int or float operands"),
+                    );
+                    return Ty::Error;
+                }
+                resolved
+            }
+        }
+    }
+
+    fn check_call(
+        &mut self,
+        callee: &Expr,
+        args: &[Expr],
+        span: Span,
+        env: &mut Vec<HashMap<String, Ty>>,
+    ) -> Ty {
+        let name = match callee {
+            Expr::Var(id) => id.name.clone(),
+            _ => {
+                self.check_expr(callee, env);
+                self.diagnostics.push(
+                    Diagnostic::error("E0305", "this expression cannot be called")
+                        .label(callee.span(), "expected a function name"),
+                );
+                for arg in args {
+                    self.check_expr(arg, env);
+                }
+                return Ty::Error;
+            }
+        };
+
+        let arg_tys: Vec<Ty> = args.iter().map(|arg| self.check_expr(arg, env)).collect();
+        match name.as_str() {
+            "print" => {
+                self.require_effect(Effect::Io, span);
+                if arg_tys.len() != 1 {
+                    return self.arity_error(span, 1, arg_tys.len());
+                }
+                let ty = &arg_tys[0];
+                if !matches!(ty, Ty::Int | Ty::Float | Ty::Bool | Ty::Str) {
+                    self.diagnostics.push(
+                        Diagnostic::error("E0301", format!("cannot print `{}`", ty.display()))
+                            .label(span, "`print` accepts int, float, bool, or str"),
+                    );
+                }
+                Ty::Unit
+            }
+            "emit" => {
+                self.require_effect(Effect::Agent, span);
+                if arg_tys.len() != 1 {
+                    return self.arity_error(span, 1, arg_tys.len());
+                }
+                self.unify(&arg_tys[0], &Ty::Str, span, "`emit` argument");
+                Ty::Unit
+            }
+            "ask" => {
+                self.require_effect(Effect::Agent, span);
+                if arg_tys.len() != 1 {
+                    return self.arity_error(span, 1, arg_tys.len());
+                }
+                self.unify(&arg_tys[0], &Ty::Str, span, "`ask` argument");
+                Ty::Str
+            }
+            "tensor_fill" => {
+                if arg_tys.len() < 2 {
+                    return self.arity_error(span, 2, arg_tys.len());
+                }
+                let mut dims = Vec::new();
+                for arg in &args[..arg_tys.len() - 1] {
+                    match arg {
+                        Expr::Int(value) if *value > 0 => dims.push(*value as usize),
+                        _ => {
+                            self.diagnostics.push(
+                                Diagnostic::error("E0502", "tensor dimensions must be positive integer literals")
+                                    .label(arg.span(), "expected e.g. `2` here")
+                                    .help("dimensions are checked at compile time, so they must be literals"),
+                            );
+                            dims.push(1);
+                        }
+                    }
+                }
+                let last = arg_tys.last().unwrap();
+                self.unify(last, &Ty::Float, span, "tensor fill value");
+                Ty::Tensor(dims)
+            }
+            "tensor_add" => {
+                if arg_tys.len() != 2 {
+                    return self.arity_error(span, 2, arg_tys.len());
+                }
+                match (&arg_tys[0], &arg_tys[1]) {
+                    (Ty::Tensor(a), Ty::Tensor(b)) => {
+                        if a != b {
+                            self.diagnostics.push(
+                                Diagnostic::error(
+                                    "E0501",
+                                    format!(
+                                        "tensor shape mismatch: {} vs {}",
+                                        Ty::Tensor(a.clone()).display(),
+                                        Ty::Tensor(b.clone()).display()
+                                    ),
+                                )
+                                .label(span, "shapes must match exactly"),
+                            );
+                            Ty::Error
+                        } else {
+                            Ty::Tensor(a.clone())
+                        }
+                    }
+                    (a, b) => {
+                        self.diagnostics.push(
+                            Diagnostic::error("E0301", "tensor_add expects two tensors")
+                                .label(span, format!("found `{}` and `{}`", a.display(), b.display())),
+                        );
+                        Ty::Error
+                    }
+                }
+            }
+            "tensor_sum" | "tensor_shape" => {
+                if arg_tys.len() != 1 {
+                    return self.arity_error(span, 1, arg_tys.len());
+                }
+                match &arg_tys[0] {
+                    Ty::Tensor(_) if name == "tensor_sum" => Ty::Float,
+                    Ty::Tensor(_) => Ty::Str,
+                    other => {
+                        self.diagnostics.push(
+                            Diagnostic::error("E0301", format!("expected a tensor, found `{}`", other.display()))
+                                .label(span, "this builtin takes a tensor"),
+                        );
+                        Ty::Error
+                    }
+                }
+            }
+            _ => match self.signatures.get(&name).cloned() {
+                Some(signature) => {
+                    if signature.params.len() != arg_tys.len() {
+                        return self.arity_error(span, signature.params.len(), arg_tys.len());
+                    }
+                    for (actual, expected) in arg_tys.iter().zip(&signature.params) {
+                        self.unify(actual, expected, span, "function argument");
+                    }
+                    for effect in &signature.effects {
+                        self.require_effect(*effect, span);
+                    }
+                    signature.ret
+                }
+                None => {
+                    self.diagnostics.push(
+                        Diagnostic::error("E0303", format!("unknown function `{}`", name))
+                            .label(callee.span(), "declare it with `fn` or use a builtin"),
+                    );
+                    Ty::Error
+                }
+            },
+        }
+    }
+
+    fn arity_error(&mut self, span: Span, expected: usize, found: usize) -> Ty {
+        self.diagnostics.push(
+            Diagnostic::error("E0304", format!("expected {} argument(s), found {}", expected, found))
+                .label(span, "wrong number of arguments"),
+        );
+        Ty::Error
+    }
+
+    fn agent_scope_error(&mut self, span: Span) {
+        self.diagnostics.push(
+            Diagnostic::error("E0403", "`ask` and `emit` require an agent block")
+                .label(span, "wrap this call in `agent \"name\" { ... }`"),
+        );
+    }
+
+    fn require_effect(&mut self, effect: Effect, span: Span) {
+        self.used_effects.insert(effect);
+        if !self.in_agent && effect == Effect::Agent {
+            self.agent_scope_error(span);
+        }
+    }
+
+    fn unify(&mut self, a: &Ty, b: &Ty, span: Span, context: &str) -> bool {
+        let a = self.resolve(a);
+        let b = self.resolve(b);
+        if a == Ty::Error || b == Ty::Error {
+            return true;
+        }
+        if a == b {
+            return true;
+        }
+        match (&a, &b) {
+            (Ty::Var(id), other) | (other, Ty::Var(id)) => {
+                self.subst.insert(*id, other.clone());
+                true
+            }
+            (Ty::Tensor(x), Ty::Tensor(y)) => {
+                self.diagnostics.push(
+                    Diagnostic::error(
+                        "E0501",
+                        format!("tensor shape mismatch: {} vs {}", a.display(), b.display()),
+                    )
+                    .label(span, context),
+                );
+                let _ = (x, y);
+                false
+            }
+            _ => {
+                self.diagnostics.push(
+                    Diagnostic::error(
+                        "E0301",
+                        format!("type mismatch: expected `{}`, found `{}`", b.display(), a.display()),
+                    )
+                    .label(span, context),
+                );
+                false
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn check_source(source: &str) -> DiagnosticBag {
+        let (tokens, lex_errors) = fi_lexer::tokenize(source);
+        let (program, parse_errors) = fi_parser::parse(tokens);
+        let mut errors = lex_errors;
+        errors.extend(parse_errors);
+        if !errors.has_errors() {
+            errors.extend(check(&program));
+        }
+        errors
+    }
+
+    #[test]
+    fn accepts_valid_program() {
+        let errors = check_source("fn main() -> int { let x: int = 1 + 2; x }");
+        assert!(!errors.has_errors(), "{}", errors.render_all("", "t.fi"));
+    }
+
+    #[test]
+    fn rejects_mixed_numeric_types() {
+        let errors = check_source("fn main() -> int { 1 + 2.0 }");
+        assert!(errors.has_errors());
+        assert!(errors.render_all("", "t.fi").contains("E0301"));
+    }
+
+    #[test]
+    fn requires_effect_declaration() {
+        let errors = check_source("fn main() -> unit { print(1); }");
+        let rendered = errors.render_all("", "t.fi");
+        assert!(rendered.contains("E0401"), "{}", rendered);
+    }
+
+    #[test]
+    fn checks_tensor_shapes() {
+        let errors = check_source(
+            "fn main() -> float { let a: tensor[2, 2] = tensor_fill(2, 2, 1.0); let b: tensor[2, 3] = tensor_fill(2, 3, 2.0); tensor_sum(tensor_add(a, b)) }",
+        );
+        assert!(errors.render_all("", "t.fi").contains("E0501"));
+    }
+
+    #[test]
+    fn requires_agent_scope() {
+        let errors = check_source("fn main() -> unit effects agent { let s: str = ask(\"q\"); }");
+        assert!(errors.render_all("", "t.fi").contains("E0403"));
+    }
+}

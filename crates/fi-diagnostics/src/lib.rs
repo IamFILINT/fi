@@ -1,0 +1,255 @@
+use std::fmt;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Span {
+    pub start: usize,
+    pub end: usize,
+}
+
+impl Span {
+    pub fn new(start: usize, end: usize) -> Self {
+        Self { start, end }
+    }
+
+    pub fn merge(self, other: Self) -> Self {
+        Self {
+            start: self.start.min(other.start),
+            end: self.end.max(other.end),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Severity {
+    Error,
+    Warning,
+}
+
+impl fmt::Display for Severity {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Error => write!(f, "error"),
+            Self::Warning => write!(f, "warning"),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Label {
+    pub span: Span,
+    pub message: String,
+}
+
+impl Label {
+    pub fn new(span: Span, message: impl Into<String>) -> Self {
+        Self {
+            span,
+            message: message.into(),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Diagnostic {
+    pub code: &'static str,
+    pub severity: Severity,
+    pub message: String,
+    pub labels: Vec<Label>,
+    pub help: Option<String>,
+}
+
+impl Diagnostic {
+    pub fn error(code: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            severity: Severity::Error,
+            message: message.into(),
+            labels: Vec::new(),
+            help: None,
+        }
+    }
+
+    pub fn warning(code: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            severity: Severity::Warning,
+            message: message.into(),
+            labels: Vec::new(),
+            help: None,
+        }
+    }
+
+    pub fn label(mut self, span: Span, message: impl Into<String>) -> Self {
+        self.labels.push(Label::new(span, message));
+        self
+    }
+
+    pub fn help(mut self, message: impl Into<String>) -> Self {
+        self.help = Some(message.into());
+        self
+    }
+
+    pub fn render(&self, source: &str, file: &str) -> String {
+        let mut out = format!("{}[{}]: {}\n", self.severity, self.code, self.message);
+        out.push_str(&format!("  --> {}:{}\n", file, location(source, self.labels.first().map(|l| l.span.start).unwrap_or(0)).format()));
+        for label in &self.labels {
+            out.push_str(&render_label(source, label));
+        }
+        if let Some(help) = &self.help {
+            out.push_str(&format!("   = help: {}\n", help));
+        }
+        out
+    }
+}
+
+#[derive(Default)]
+pub struct DiagnosticBag {
+    diagnostics: Vec<Diagnostic>,
+}
+
+impl DiagnosticBag {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn push(&mut self, diagnostic: Diagnostic) {
+        self.diagnostics.push(diagnostic);
+    }
+
+    pub fn extend(&mut self, other: DiagnosticBag) {
+        self.diagnostics.extend(other.diagnostics);
+    }
+
+    pub fn has_errors(&self) -> bool {
+        self.diagnostics
+            .iter()
+            .any(|d| d.severity == Severity::Error)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.diagnostics.is_empty()
+    }
+
+    pub fn len(&self) -> usize {
+        self.diagnostics.len()
+    }
+
+    pub fn diagnostics(&self) -> &[Diagnostic] {
+        &self.diagnostics
+    }
+
+    pub fn into_diagnostics(self) -> Vec<Diagnostic> {
+        self.diagnostics
+    }
+
+    pub fn render_all(&self, source: &str, file: &str) -> String {
+        let mut out = String::new();
+        for diagnostic in &self.diagnostics {
+            out.push_str(&diagnostic.render(source, file));
+            out.push('\n');
+        }
+        out
+    }
+}
+
+struct Location {
+    line: usize,
+    column: usize,
+}
+
+impl Location {
+    fn format(&self) -> String {
+        format!("{}:{}", self.line, self.column)
+    }
+}
+
+fn location(source: &str, offset: usize) -> Location {
+    let offset = offset.min(source.len());
+    let before = &source[..offset];
+    let line = before.bytes().filter(|b| *b == b'\n').count() + 1;
+    let column = before.rsplit('\n').next().map_or(1, |s| s.len() + 1);
+    Location { line, column }
+}
+
+fn render_label(source: &str, label: &Label) -> String {
+    let start = label.span.start.min(source.len());
+    let end = label.span.end.max(start).min(source.len());
+    let loc = location(source, start);
+    let line_start = source[..start].rfind('\n').map_or(0, |i| i + 1);
+    let line_end = source[end..]
+        .find('\n')
+        .map_or(source.len(), |i| end + i);
+    let line_text = source[line_start..line_end].trim_end_matches('\r');
+    let width = source[line_start..start].chars().count().max(1);
+    let len = source[start..end].chars().count().max(1);
+    let gutter = loc.line.to_string().len();
+    let mut out = String::new();
+    out.push_str(&" ".repeat(gutter));
+    out.push_str(" |\n");
+    out.push_str(&format!("{} | {}\n", loc.line, line_text));
+    out.push_str(&" ".repeat(gutter));
+    out.push_str(" | ");
+    out.push_str(&" ".repeat(width - 1));
+    out.push_str(&"^".repeat(len));
+    out.push(' ');
+    out.push_str(&label.message);
+    out.push('\n');
+    out
+}
+
+pub fn explain(code: &str) -> Option<&'static str> {
+    Some(match code {
+        "E0101" => "Unexpected character. Fi only accepts ASCII identifiers, decimal numbers, strings, and the documented operators.",
+        "E0102" => "Unterminated string literal. Close the string with a double quote or escape the quote you meant to include.",
+        "E0103" => "Invalid string escape. Supported escapes are \\\\, \\\", \\n, \\t, and \\r.",
+        "E0201" => "Unexpected token. The parser expected a different token at this position.",
+        "E0202" => "Expected token. A required piece of syntax is missing here.",
+        "E0203" => "Unterminated block. Every opening brace must have a matching closing brace.",
+        "E0301" => "Type mismatch. Fi never converts between types implicitly; add an explicit conversion or fix the annotation.",
+        "E0302" => "Unknown variable. Declare it with `let` before use, or check the spelling.",
+        "E0303" => "Unknown function. Call a declared function or one of the documented builtins.",
+        "E0304" => "Wrong number of arguments. The call must match the declared parameter count exactly.",
+        "E0305" => "Attempted to call a non-function value.",
+        "E0306" => "Both branches of `if` must produce the same type.",
+        "E0307" => "Duplicate binding. A name can only be declared once in the same scope.",
+        "E0308" => "Unknown type name. Use int, float, bool, str, unit, or tensor[N, ...].",
+        "E0401" => "Undeclared effect. Add the effect to the function's `effects` clause.",
+        "E0402" => "Unknown effect. Fi effects are `io` and `agent`.",
+        "E0403" => "`ask` and `emit` may only be used inside an `agent` block.",
+        "E0501" => "Tensor shape mismatch. Elementwise operations require identical shapes.",
+        "E0502" => "Tensor dimensions must be integer literals so they can be checked at compile time.",
+        "E0503" => "Tensor elements must be float literals or float expressions.",
+        "R0001" => "Stack underflow inside the Fi VM. This usually indicates a compiler bug.",
+        "R0002" => "Invalid runtime operand. A value of the wrong kind reached an operation.",
+        "R0003" => "Unknown function in bytecode. Rebuild the program from source.",
+        "R0004" => "Runtime argument count mismatch. Rebuild the program from source.",
+        "R0005" => "Division by zero. Fi does not produce infinities from integer division.",
+        "R0006" => "Tensor shape mismatch at runtime. Rebuild the program so shapes are checked statically.",
+        "R0007" => "No `main` function found. Add `fn main() -> int { ... }`.",
+        "R0008" => "Instruction limit exceeded. Check loops for a condition that never becomes false.",
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn renders_span() {
+        let source = "let x: int = 1.5;\n";
+        let d = Diagnostic::error("E0301", "type mismatch")
+            .label(Span::new(14, 17), "expected `int`, found `float`")
+            .help("change the annotation to `float`");
+        let rendered = d.render(source, "test.fi");
+        assert!(rendered.contains("test.fi:1:15"));
+        assert!(rendered.contains("expected `int`, found `float`"));
+        assert!(rendered.contains("help: change the annotation"));
+    }
+
+    #[test]
+    fn catalog_covers_codes() {
+        assert!(explain("E0301").is_some());
+        assert!(explain("Z9999").is_none());
+    }
+}

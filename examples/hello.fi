@@ -1,0 +1,11 @@
+// Fi hello world: no implicit conversions, every type is written out.
+
+fn square(x: int) -> int {
+    x * x
+}
+
+fn main() -> int {
+    let answer: int = square(7);
+    print(answer);
+    answer - 7
+}

@@ -1,0 +1,8 @@
+// Agent blocks make model interaction explicit and traceable.
+
+fn main() -> unit effects agent {
+    agent "researcher" {
+        let answer: str = ask("What is Fi?");
+        emit(answer);
+    }
+}

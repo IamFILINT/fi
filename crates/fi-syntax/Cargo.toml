@@ -1,0 +1,9 @@
+[package]
+name = "fi-syntax"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+fi-diagnostics.workspace = true

@@ -1,0 +1,64 @@
+# Fi
+
+Fi is an experimental programming language built for machine-generated code.
+
+The usual approach teaches models to write human-oriented languages. Fi takes the
+opposite route: a small, regular, fully explicit language whose rules make the
+common mistakes of language models impossible to express silently.
+
+## Design rules
+
+1. **No implicit conversions.** `int` and `float` never mix without a cast.
+2. **No null, no partial functions.** Every value is total; errors are values.
+3. **Typed effects.** I/O and model calls must be declared on the function.
+4. **Shape-checked tensors.** Tensor dimensions participate in type checking.
+5. **Deterministic host API.** Model calls are reproducible; agent traces are explicit.
+6. **Machine-readable diagnostics.** Every error has a stable `E####` code,
+   a source span, and a suggested fix.
+
+## Pipeline
+
+```
+source -> lexer -> parser -> AST -> type/effect/shape check -> typed IR -> bytecode -> VM
+```
+
+## Quick start
+
+```fi
+fn square(x: int) -> int {
+    x * x
+}
+
+fn main() -> int {
+    let n: int = square(7);
+    print(n);
+    n
+}
+```
+
+```sh
+cargo run -p fi-cli -- check examples/hello.fi
+cargo run -p fi-cli -- run examples/hello.fi
+cargo run -p fi-cli -- build examples/hello.fi -o hello.fib
+cargo run -p fi-cli -- explain E0301
+```
+
+## Layout
+
+| Crate | Role |
+| --- | --- |
+| `fi-diagnostics` | error codes, rendering, `explain` catalog |
+| `fi-syntax` | spans and AST |
+| `fi-lexer` | tokens |
+| `fi-parser` | recursive-descent parser with recovery |
+| `fi-typeck` | types, effects, tensor shapes |
+| `fi-ir` | bytecode and binary codec |
+| `fi-codegen` | AST to bytecode |
+| `fi-vm` | register-free stack VM and host builtins |
+| `fi-cli` | `fi check / run / build / explain` |
+
+See [docs/spec.md](docs/spec.md) for the language reference.
+
+## License
+
+Apache-2.0. See [LICENSE](LICENSE).

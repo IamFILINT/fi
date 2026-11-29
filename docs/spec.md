@@ -1,0 +1,89 @@
+# Fi language specification (v0.1)
+
+Fi is expression-oriented. A block's value is its last expression. Statements end
+with `;`, but a trailing expression does not.
+
+## Lexical structure
+
+- Identifiers: `[A-Za-z_][A-Za-z0-9_]*`
+- Integers: decimal digits, optional leading `-` handled as unary operator
+- Floats: digits `.` digits
+- Strings: `"..."` with `\\`, `\"`, `\n`, `\t`
+- Comments: `//` to end of line, `/* ... */`
+- Keywords: `fn`, `let`, `if`, `else`, `while`, `return`, `agent`, `effects`, `true`, `false`
+
+## Types
+
+| Type | Meaning |
+| --- | --- |
+| `int` | signed 64-bit integer |
+| `float` | IEEE-754 double |
+| `bool` | boolean |
+| `str` | UTF-8 string |
+| `unit` | no value |
+| `tensor[N, M, ...]` | fixed-shape float tensor, dimensions are integer literals |
+
+Types are invariant. There are no implicit numeric conversions.
+
+## Functions
+
+```
+fn name(param: type, ...) -> type effects io, agent {
+    ...
+}
+```
+
+`effects` is optional. Declared effects must cover every effect used in the body;
+missing declarations are errors, not warnings.
+
+## Expressions
+
+Literals, variables, unary `-` and `!`, binary operators (arithmetic, comparison,
+`&&`, `||`), calls, `if`/`else`, blocks, tensor literals `[1.0, 2.0]`, and agent blocks.
+
+Agent blocks are typed scopes for model interaction:
+
+```
+agent "researcher" {
+    let answer: str = ask("Explain shape checking");
+    emit(answer);
+}
+```
+
+Inside an agent block, `ask` and `emit` are available and the enclosing function
+must declare the `agent` effect.
+
+## Builtins
+
+| Function | Signature | Effect |
+| --- | --- | --- |
+| `print(x: int or float or bool or str) -> unit` | prints to stdout | `io` |
+| `emit(s: str) -> unit` | emits an agent event | `agent` |
+| `ask(prompt: str) -> str` | deterministic model stub | `agent` |
+| `tensor_fill(dims: int..., value: float) -> tensor[...]` | creates a tensor | pure |
+| `tensor_add(a, b) -> tensor[...]` | shape-checked elementwise add | pure |
+| `tensor_sum(t) -> float` | sums all elements | pure |
+| `tensor_shape(t) -> str` | shape as a string | pure |
+
+`ask` is deliberately deterministic: it returns a stable string derived from the
+prompt so tests and CI are reproducible. A real provider can be plugged into the
+host API later without changing language semantics.
+
+## Error model
+
+Diagnostics use stable codes:
+
+- `E01xx` lexing
+- `E02xx` parsing
+- `E03xx` typing
+- `E04xx` effects
+- `E05xx` tensor shapes
+- `R0xxx` runtime
+
+Every diagnostic carries a source span, a message, and where possible a fix hint.
+The compiler collects multiple errors in one pass instead of stopping at the first.
+
+## Bytecode
+
+`fi build` writes a `FIBC` binary: little-endian, version 1, with a function table
+and a flat stack-machine instruction stream. `fi run` executes it on the Fi VM.

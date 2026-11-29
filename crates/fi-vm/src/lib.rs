@@ -1,0 +1,504 @@
+use fi_diagnostics::Diagnostic;
+use fi_ir::{Op, Program, Value};
+
+#[derive(Clone, Debug, Default)]
+pub struct VmOptions {
+    pub trace: bool,
+}
+
+#[derive(Debug)]
+struct Frame {
+    name: String,
+    base: usize,
+    ip: usize,
+}
+
+pub fn run(program: &Program, options: &VmOptions) -> Result<Value, Diagnostic> {
+    let mut vm = Vm {
+        program,
+        options,
+        stack: Vec::new(),
+        frames: Vec::new(),
+        steps: 0,
+    };
+    if !program.functions.contains_key("main") {
+        return Err(runtime_error("R0007", "no `main` function found"));
+    }
+    vm.frames.push(Frame {
+        name: "main".to_string(),
+        base: 0,
+        ip: 0,
+    });
+    vm.execute()
+}
+
+struct Vm<'a> {
+    program: &'a Program,
+    options: &'a VmOptions,
+    stack: Vec<Value>,
+    frames: Vec<Frame>,
+    steps: usize,
+}
+
+impl Vm<'_> {
+    fn execute(&mut self) -> Result<Value, Diagnostic> {
+        const LIMIT: usize = 10_000_000;
+        loop {
+            if self.steps >= LIMIT {
+                return Err(runtime_error(
+                    "R0008",
+                    "instruction limit exceeded (possible infinite loop)",
+                ));
+            }
+            self.steps += 1;
+            let (name, base, ip) = {
+                let frame = self.frames.last().unwrap();
+                (frame.name.clone(), frame.base, frame.ip)
+            };
+            let function = self
+                .program
+                .functions
+                .get(&name)
+                .ok_or_else(|| runtime_error("R0003", format!("unknown function `{}`", name)))?;
+            let op = function.code.get(ip).cloned().ok_or_else(|| {
+                runtime_error(
+                    "R0004",
+                    format!("function `{}` ran past the end of its bytecode", name),
+                )
+            })?;
+            let next_ip = ip + 1;
+
+            match op {
+                Op::Push(value) => self.stack.push(value),
+                Op::Load(slot) => {
+                    let index = base
+                        .checked_add(slot as usize)
+                        .ok_or_else(|| runtime_error("R0001", "slot index overflow"))?;
+                    let value = self.stack.get(index).cloned().ok_or_else(|| {
+                        runtime_error("R0001", format!("load from missing slot {}", slot))
+                    })?;
+                    self.stack.push(value);
+                }
+                Op::Store(slot) => {
+                    let value = self.pop()?;
+                    let index = base
+                        .checked_add(slot as usize)
+                        .ok_or_else(|| runtime_error("R0001", "slot index overflow"))?;
+                    if index >= self.stack.len() {
+                        self.stack.resize(index + 1, Value::Unit);
+                    }
+                    self.stack[index] = value;
+                }
+                Op::Pop => {
+                    self.pop()?;
+                }
+                Op::Add => self.numeric_op("+")?,
+                Op::Sub => self.numeric_op("-")?,
+                Op::Mul => self.numeric_op("*")?,
+                Op::Div => self.numeric_op("/")?,
+                Op::Mod => self.numeric_op("%")?,
+                Op::Neg => {
+                    let value = self.pop()?;
+                    match value {
+                        Value::Int(v) => self.stack.push(Value::Int(v.wrapping_neg())),
+                        Value::Float(v) => self.stack.push(Value::Float(-v)),
+                        other => return Err(self.operand_error("negation", &other)),
+                    }
+                }
+                Op::Not => {
+                    let value = self.pop_bool("`!`")?;
+                    self.stack.push(Value::Bool(!value));
+                }
+                Op::Eq | Op::Ne => {
+                    let rhs = self.pop()?;
+                    let lhs = self.pop()?;
+                    let equal = match (&lhs, &rhs) {
+                        (Value::Int(a), Value::Int(b)) => a == b,
+                        (Value::Float(a), Value::Float(b)) => a == b,
+                        (Value::Bool(a), Value::Bool(b)) => a == b,
+                        (Value::Str(a), Value::Str(b)) => a == b,
+                        (Value::Unit, Value::Unit) => true,
+                        _ => {
+                            return Err(runtime_error(
+                                "R0002",
+                                format!(
+                                    "cannot compare `{}` with `{}`",
+                                    lhs.type_name(),
+                                    rhs.type_name()
+                                ),
+                            ))
+                        }
+                    };
+                    let result = if matches!(op, Op::Eq) { equal } else { !equal };
+                    self.stack.push(Value::Bool(result));
+                }
+                Op::Lt | Op::Le | Op::Gt | Op::Ge => {
+                    let rhs = self.pop()?;
+                    let lhs = self.pop()?;
+                    let ordering = match (&lhs, &rhs) {
+                        (Value::Int(a), Value::Int(b)) => a.cmp(b),
+                        (Value::Float(a), Value::Float(b)) => {
+                            a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal)
+                        }
+                        _ => {
+                            return Err(runtime_error(
+                                "R0002",
+                                format!(
+                                    "cannot order `{}` with `{}`",
+                                    lhs.type_name(),
+                                    rhs.type_name()
+                                ),
+                            ))
+                        }
+                    };
+                    use std::cmp::Ordering::*;
+                    let result = match op {
+                        Op::Lt => ordering == Less,
+                        Op::Le => ordering != Greater,
+                        Op::Gt => ordering == Greater,
+                        Op::Ge => ordering != Less,
+                        _ => unreachable!(),
+                    };
+                    self.stack.push(Value::Bool(result));
+                }
+                Op::And | Op::Or => {
+                    let rhs = self.pop_bool("logical operation")?;
+                    let lhs = self.pop_bool("logical operation")?;
+                    let result = if matches!(op, Op::And) {
+                        lhs && rhs
+                    } else {
+                        lhs || rhs
+                    };
+                    self.stack.push(Value::Bool(result));
+                }
+                Op::Jump(target) => {
+                    self.frames.last_mut().unwrap().ip = target;
+                    continue;
+                }
+                Op::JumpIfFalse(target) => {
+                    let condition = self.pop_bool("`if` condition")?;
+                    if !condition {
+                        self.frames.last_mut().unwrap().ip = target;
+                        continue;
+                    }
+                }
+                Op::Call { name, argc } => {
+                    let call_base = self.stack.len().checked_sub(argc as usize).ok_or_else(|| {
+                        runtime_error("R0001", "not enough arguments on the stack for a call")
+                    })?;
+                    if let Some(function) = self.program.functions.get(&name).cloned() {
+                        self.stack
+                            .resize(call_base.saturating_add(function.slots as usize), Value::Unit);
+                        self.frames.last_mut().unwrap().ip = next_ip;
+                        self.frames.push(Frame {
+                            name,
+                            base: call_base,
+                            ip: 0,
+                        });
+                        continue;
+                    }
+                    let args = self.pop_args(argc)?;
+                    let result = self.builtin(&name, &args, ip)?;
+                    self.stack.push(result);
+                }
+                Op::Ret => {
+                    let value = self.pop()?;
+                    self.stack.truncate(base);
+                    self.stack.push(value);
+                    self.frames.pop();
+                    if self.frames.is_empty() {
+                        return Ok(self.stack.pop().unwrap_or(Value::Unit));
+                    }
+                    continue;
+                }
+                Op::Trace(message) => {
+                    if self.options.trace {
+                        println!("[trace] {}", message);
+                    }
+                }
+                Op::TensorFill { dims } => {
+                    let value = self.pop()?;
+                    let fill = match &value {
+                        Value::Float(fill) => *fill,
+                        other => return Err(self.operand_error("tensor fill", other)),
+                    };
+                    let count = product(&dims)?;
+                    self.stack.push(Value::Tensor {
+                        shape: dims,
+                        data: vec![fill; count],
+                    });
+                }
+                Op::TensorNew { dims } => {
+                    let count = product(&dims)?;
+                    let mut data = Vec::with_capacity(count);
+                    for _ in 0..count {
+                        data.push(self.pop()?);
+                    }
+                    data.reverse();
+                    if !data.iter().all(|v| matches!(v, Value::Float(_))) {
+                        return Err(runtime_error("R0002", "tensor elements must be floats"));
+                    }
+                    self.stack.push(Value::Tensor {
+                        shape: dims,
+                        data,
+                    });
+                }
+                Op::TensorAdd => {
+                    let rhs = self.pop_tensor("tensor_add")?;
+                    let lhs = self.pop_tensor("tensor_add")?;
+                    if lhs.shape != rhs.shape {
+                        return Err(runtime_error("R0006", "tensor shapes do not match"));
+                    }
+                    let data = lhs
+                        .data
+                        .iter()
+                        .zip(&rhs.data)
+                        .map(|(a, b)| a + b)
+                        .collect();
+                    self.stack.push(Value::Tensor {
+                        shape: lhs.shape,
+                        data,
+                    });
+                }
+                Op::TensorSum => {
+                    let tensor = self.pop_tensor("tensor_sum")?;
+                    let sum = tensor.data.iter().sum();
+                    self.stack.push(Value::Float(sum));
+                }
+                Op::TensorShape => {
+                    let tensor = self.pop_tensor("tensor_shape")?;
+                    self.stack.push(Value::Str(format!("{:?}", tensor.shape)));
+                }
+            }
+            self.frames.last_mut().unwrap().ip = next_ip;
+        }
+    }
+
+    fn pop(&mut self) -> Result<Value, Diagnostic> {
+        self.stack
+            .pop()
+            .ok_or_else(|| runtime_error("R0001", "stack underflow in Fi VM"))
+    }
+
+    fn pop_args(&mut self, argc: u16) -> Result<Vec<Value>, Diagnostic> {
+        let mut args = Vec::with_capacity(argc as usize);
+        for _ in 0..argc {
+            args.push(self.pop()?);
+        }
+        args.reverse();
+        Ok(args)
+    }
+
+    fn pop_bool(&mut self, what: &str) -> Result<bool, Diagnostic> {
+        match self.pop()? {
+            Value::Bool(value) => Ok(value),
+            other => Err(self.operand_error(what, &other)),
+        }
+    }
+
+    fn pop_tensor(&mut self, what: &str) -> Result<(Vec<usize>, Vec<f64>), Diagnostic> {
+        match self.pop()? {
+            Value::Tensor { shape, data } => Ok((shape, data)),
+            other => Err(self.operand_error(what, &other)),
+        }
+    }
+
+    fn operand_error(&self, what: &str, value: &Value) -> Diagnostic {
+        runtime_error(
+            "R0002",
+            format!("invalid operand for {}: `{}`", what, value.type_name()),
+        )
+    }
+
+    fn numeric_op(&mut self, symbol: &str) -> Result<(), Diagnostic> {
+        let rhs = self.pop()?;
+        let lhs = self.pop()?;
+        match (lhs, rhs) {
+            (Value::Int(a), Value::Int(b)) => {
+                if (symbol == "/" || symbol == "%") && b == 0 {
+                    return Err(runtime_error("R0005", "division by zero"));
+                }
+                let result = match symbol {
+                    "+" => a.wrapping_add(b),
+                    "-" => a.wrapping_sub(b),
+                    "*" => a.wrapping_mul(b),
+                    "/" => a / b,
+                    "%" => a % b,
+                    _ => unreachable!(),
+                };
+                self.stack.push(Value::Int(result));
+            }
+            (Value::Float(a), Value::Float(b)) => {
+                if (symbol == "/" || symbol == "%") && b == 0.0 {
+                    return Err(runtime_error("R0005", "division by zero"));
+                }
+                let result = match symbol {
+                    "+" => a + b,
+                    "-" => a - b,
+                    "*" => a * b,
+                    "/" => a / b,
+                    "%" => a % b,
+                    _ => unreachable!(),
+                };
+                self.stack.push(Value::Float(result));
+            }
+            (lhs, rhs) => {
+                return Err(runtime_error(
+                    "R0002",
+                    format!(
+                        "cannot use `{}` with `{}` and `{}`",
+                        symbol,
+                        lhs.type_name(),
+                        rhs.type_name()
+                    ),
+                ))
+            }
+        }
+        Ok(())
+    }
+
+    fn builtin(&self, name: &str, args: &[Value], ip: usize) -> Result<Value, Diagnostic> {
+        match name {
+            "print" => {
+                expect_arity(name, args, 1)?;
+                println!("{}", display_value(&args[0]));
+                Ok(Value::Unit)
+            }
+            "emit" => {
+                expect_arity(name, args, 1)?;
+                let Value::Str(message) = &args[0] else {
+                    return Err(runtime_error("R0002", "`emit` expects a string"));
+                };
+                println!("[agent] {}", message);
+                Ok(Value::Unit)
+            }
+            "ask" => {
+                expect_arity(name, args, 1)?;
+                let Value::Str(prompt) = &args[0] else {
+                    return Err(runtime_error("R0002", "`ask` expects a string"));
+                };
+                Ok(Value::Str(format!("[deterministic response to: {}]", prompt)))
+            }
+            "tensor_add" => {
+                expect_arity(name, args, 2)?;
+                let (Value::Tensor { shape: a, data: da }, Value::Tensor { shape: b, data: db }) =
+                    (&args[0], &args[1])
+                else {
+                    return Err(runtime_error("R0002", "`tensor_add` expects two tensors"));
+                };
+                if a != b {
+                    return Err(runtime_error("R0006", "tensor shapes do not match"));
+                }
+                Ok(Value::Tensor {
+                    shape: a.clone(),
+                    data: da.iter().zip(db).map(|(x, y)| x + y).collect(),
+                })
+            }
+            "tensor_sum" => {
+                expect_arity(name, args, 1)?;
+                let Value::Tensor { data, .. } = &args[0] else {
+                    return Err(runtime_error("R0002", "`tensor_sum` expects a tensor"));
+                };
+                Ok(Value::Float(data.iter().sum()))
+            }
+            "tensor_shape" => {
+                expect_arity(name, args, 1)?;
+                let Value::Tensor { shape, .. } = &args[0] else {
+                    return Err(runtime_error("R0002", "`tensor_shape` expects a tensor"));
+                };
+                Ok(Value::Str(format!("{:?}", shape)))
+            }
+            _ => Err(runtime_error(
+                "R0003",
+                format!("unknown function `{}` at instruction {}", name, ip),
+            )),
+        }
+    }
+}
+
+fn expect_arity(name: &str, args: &[Value], expected: usize) -> Result<(), Diagnostic> {
+    if args.len() == expected {
+        Ok(())
+    } else {
+        Err(runtime_error(
+            "R0004",
+            format!(
+                "builtin `{}` expected {} argument(s), found {}",
+                name,
+                expected,
+                args.len()
+            ),
+        ))
+    }
+}
+
+fn product(dims: &[usize]) -> Result<usize, Diagnostic> {
+    dims.iter().try_fold(1usize, |acc, dim| acc.checked_mul(*dim))
+        .ok_or_else(|| runtime_error("R0002", "tensor is too large"))
+}
+
+fn display_value(value: &Value) -> String {
+    match value {
+        Value::Int(v) => v.to_string(),
+        Value::Float(v) => {
+            if v.fract() == 0.0 {
+                format!("{:.1}", v)
+            } else {
+                v.to_string()
+            }
+        }
+        Value::Bool(v) => v.to_string(),
+        Value::Str(v) => v.clone(),
+        Value::Unit => "()".to_string(),
+        Value::Tensor { shape, data } => format!("tensor{:?}{:?}", shape, data),
+    }
+}
+
+fn runtime_error(code: &'static str, message: impl Into<String>) -> Diagnostic {
+    Diagnostic::error(code, message)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn run_source(source: &str) -> Result<Value, Diagnostic> {
+        let (tokens, errors) = fi_lexer::tokenize(source);
+        assert!(!errors.has_errors());
+        let (program, errors) = fi_parser::parse(tokens);
+        assert!(!errors.has_errors());
+        let errors = fi_typeck::check(&program);
+        assert!(!errors.has_errors(), "{}", errors.render_all("", "t.fi"));
+        let ir = fi_codegen::compile(&program);
+        run(&ir, &VmOptions::default())
+    }
+
+    #[test]
+    fn runs_arithmetic() {
+        assert_eq!(run_source("fn main() -> int { 1 + 2 * 3 }").unwrap(), Value::Int(7));
+    }
+
+    #[test]
+    fn runs_if() {
+        let source = "fn main() -> int { if 1 < 2 { 10 } else { 20 } }";
+        assert_eq!(run_source(source).unwrap(), Value::Int(10));
+    }
+
+    #[test]
+    fn runs_user_functions() {
+        let source = "fn twice(x: int) -> int { x + x } fn main() -> int { twice(21) }";
+        assert_eq!(run_source(source).unwrap(), Value::Int(42));
+    }
+
+    #[test]
+    fn runs_tensors() {
+        let source = "fn main() -> float { let a: tensor[2] = tensor_fill(2, 1.0); tensor_sum(tensor_add(a, a)) }";
+        assert_eq!(run_source(source).unwrap(), Value::Float(4.0));
+    }
+
+    #[test]
+    fn reports_missing_main() {
+        let program = Program::default();
+        assert!(run(&program, &VmOptions::default()).is_err());
+    }
+}
