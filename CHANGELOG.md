@@ -6,11 +6,18 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-29
+
 ### Added
 
 - `fi run --stream` emits deterministic chunk events for `ask` responses.
 - `optimize` blocks and `fi optimize` score prompt candidates against source-level
   test metrics, with optional `--write` source patching.
+- `E0311` diagnostics for invalid optimizer declarations.
+
+### Changed
+
+- `fi check` also reports optimize blocks.
 
 ## [0.2.0] - 2026-11-29
 

@@ -2,7 +2,7 @@
 
 Fi is an experimental programming language built for machine-generated code.
 
-Current release: `0.2.0`. See [CHANGELOG.md](CHANGELOG.md) for release notes.
+Current release: `0.3.0`. See [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 The usual approach teaches models to write human-oriented languages. Fi takes the
 opposite route: a small, regular, fully explicit language whose rules make the
