@@ -725,7 +725,7 @@ mod tests {
 
     #[test]
     fn seed_is_stable_and_default_keeps_first_choice() {
-        let source = "fn main() -> str effects agent { agent \"a\" { ask(\"label\", choices(\"yes\", \"no\")) } }";
+        let source = "fn main() -> str effects agent { agent \"a\" { let answer: str = ask(\"label\", choices(\"yes\", \"no\")); return answer; } }";
         let options = VmOptions {
             seed: 7,
             ..VmOptions::default()
