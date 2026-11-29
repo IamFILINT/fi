@@ -24,3 +24,5 @@ jobs:
         run: cargo build --workspace --release
       - name: End-to-end program
         run: cargo run --quiet --release -p fi-cli -- run examples/hello.fi
+      - name: Source-level tests
+        run: cargo run --quiet --release -p fi-cli -- test examples/tests.fi

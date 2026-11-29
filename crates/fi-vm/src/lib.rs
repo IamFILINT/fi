@@ -14,6 +14,31 @@ struct Frame {
 }
 
 pub fn run(program: &Program, options: &VmOptions) -> Result<Value, Diagnostic> {
+    if !program.functions.contains_key("main") {
+        return Err(runtime_error("R0007", "no `main` function found"));
+    }
+    run_frame(program, "main", options)
+}
+
+pub fn run_function(
+    program: &Program,
+    function: &str,
+    options: &VmOptions,
+) -> Result<Value, Diagnostic> {
+    if !program.functions.contains_key(function) {
+        return Err(runtime_error(
+            "R0011",
+            format!("function `{}` not found in bytecode", function),
+        ));
+    }
+    run_frame(program, function, options)
+}
+
+fn run_frame(
+    program: &Program,
+    function: &str,
+    options: &VmOptions,
+) -> Result<Value, Diagnostic> {
     let mut vm = Vm {
         program,
         options,
@@ -21,11 +46,8 @@ pub fn run(program: &Program, options: &VmOptions) -> Result<Value, Diagnostic> 
         frames: Vec::new(),
         steps: 0,
     };
-    if !program.functions.contains_key("main") {
-        return Err(runtime_error("R0007", "no `main` function found"));
-    }
     vm.frames.push(Frame {
-        name: "main".to_string(),
+        name: function.to_string(),
         base: 0,
         ip: 0,
     });

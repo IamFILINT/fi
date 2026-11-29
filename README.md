@@ -17,6 +17,8 @@ common mistakes of language models impossible to express silently.
    a source span, and a suggested fix.
 7. **Validated generation.** `assert`, `check`, and `ask` constraints keep model
    output inside declared bounds.
+8. **Source-level tests.** `test` blocks and `fi test` make generated programs
+   self-verifying.
 
 ## Pipeline
 
@@ -40,6 +42,7 @@ fn main() -> int {
 
 ```sh
 cargo run -p fi-cli -- check examples/hello.fi
+cargo run -p fi-cli -- test examples/tests.fi
 cargo run -p fi-cli -- run examples/hello.fi
 cargo run -p fi-cli -- build examples/hello.fi -o hello.fib
 cargo run -p fi-cli -- explain E0301
@@ -57,7 +60,7 @@ cargo run -p fi-cli -- explain E0301
 | `fi-ir` | bytecode and binary codec |
 | `fi-codegen` | AST to bytecode |
 | `fi-vm` | register-free stack VM and host builtins |
-| `fi-cli` | `fi check / run / build / explain` |
+| `fi-cli` | `fi check / test / run / build / explain` |
 
 See [docs/spec.md](docs/spec.md) for the language reference and
 [docs/ai-features.md](docs/ai-features.md) for the AI feature map.

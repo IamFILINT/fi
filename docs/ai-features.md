@@ -16,13 +16,13 @@ large surface area of provider-specific prompting syntax.
 | Stop phrase | LMQL `STOPS_AT` | `ask(prompt, stop_at("END"))` | Implemented |
 | Deterministic stub | BAML/DSPy testability | `ask` returns a stable string | Implemented |
 | Trace provenance | LMQL inference certificates | `fi run --trace` | Implemented |
+| Source-level tests | BAML `test` blocks | `test "name" { ... @@assert ... }` | Implemented |
 
 ## Planned next
 
 | Feature | Source inspiration | Proposed Fi shape |
 | --- | --- | --- |
-| Source-level tests | BAML `test` blocks | `test "name" { ... @@assert ... }` |
-| Regex constraints | LMQL/BAML validation | `ask(prompt, regex("[A-Z]+"))` |
+| Dependency-free regex subset | LMQL/BAML validation | `ask(prompt, regex("[A-Z]+"))` |
 | Declarative decoders | LMQL decoders | `ask(prompt, decoder("beam", 4))` |
 | Composable prompt functions | Guidance/DSPy modules | `prompt` declarations and `chain` blocks |
 | Metric-driven optimization | DSPy compilers | `optimize fn` with declared metrics |
@@ -32,7 +32,7 @@ large surface area of provider-specific prompting syntax.
 
 | Feature | Reason |
 | --- | --- |
-| Full regex engine and grammar/CFG constraints | Requires a new dependency or a substantial parser; conflicts with the no-dependency VM. |
+| Full regex engine and grammar/CFG constraints | A dependency-free subset is planned; full regex/grammar support needs a new dependency or a substantial parser. |
 | Provider-specific retry/fallback policies | Belongs in the host API/config layer, not the language surface. |
 | Multimodal literals | Needs a stable blob/reference type and provider protocol. |
 | Automatic prompt optimization | Needs a metric harness and provider access; kept as a future compiler pass. |

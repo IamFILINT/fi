@@ -1,0 +1,13 @@
+fn add(a: int, b: int) -> int { a + b }
+
+test "add works" {
+  @@assert add(2, 3) == 5, "two plus three";
+}
+
+test "constraints are deterministic" {
+  agent "tester" {
+    let label: str = ask("label", choices("yes", "no"), max_tokens(2));
+    @@assert label == "yes", "deterministic choice";
+    check label == "yes", "non-fatal check";
+  }
+}

@@ -3,6 +3,10 @@ use std::collections::HashMap;
 const MAGIC: [u8; 4] = *b"FIBC";
 const VERSION: u8 = 1;
 
+pub fn test_function_name(name: &str) -> String {
+    format!("$test${}", name)
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
     Int(i64),

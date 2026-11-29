@@ -225,6 +225,7 @@ pub fn explain(code: &str) -> Option<&'static str> {
         "E0501" => "Tensor shape mismatch. Elementwise operations require identical shapes.",
         "E0502" => "Tensor dimensions must be integer literals so they can be checked at compile time.",
         "E0503" => "Tensor elements must be float literals or float expressions.",
+        "E0601" => "Duplicate test. Give each `test` block a distinct string name.",
         "R0001" => "Stack underflow inside the Fi VM. This usually indicates a compiler bug.",
         "R0002" => "Invalid runtime operand. A value of the wrong kind reached an operation.",
         "R0003" => "Unknown function in bytecode. Rebuild the program from source.",
@@ -235,6 +236,7 @@ pub fn explain(code: &str) -> Option<&'static str> {
         "R0008" => "Instruction limit exceeded. Check loops for a condition that never becomes false.",
         "R0009" => "Assertion failed. The `assert` condition evaluated to false at runtime.",
         "R0010" => "Generation constraint failed. An `ask` constraint rejected the deterministic response.",
+        "R0011" => "Test function missing from bytecode. Rebuild the program and ensure the test name was preserved.",
         _ => return None,
     })
 }

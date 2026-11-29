@@ -10,7 +10,7 @@ with `;`, but a trailing expression does not.
 - Floats: digits `.` digits
 - Strings: `"..."` with `\\`, `\"`, `\n`, `\t`
 - Comments: `//` to end of line, `/* ... */`
-- Keywords: `fn`, `let`, `if`, `else`, `while`, `return`, `assert`, `check`, `agent`, `effects`, `true`, `false`
+- Keywords: `fn`, `let`, `test`, `if`, `else`, `while`, `return`, `assert`, `check`, `agent`, `effects`, `true`, `false`
 
 ## Types
 
@@ -79,6 +79,21 @@ Both statements require a `bool` condition. The optional message must be a strin
 `assert` is fatal and fails with `R0009` when the condition is false. `check` is non-fatal
 and emits a trace event when run with `fi run --trace`.
 
+## Tests
+
+```
+test "name" {
+    @@assert condition, "message";
+}
+```
+
+Test blocks live at the top level alongside functions. `@@assert` is a test-only
+assertion that fails the test with `R0009` when its `bool` condition is false.
+Test bodies may use `io` and `agent` effects without an `effects` clause.
+
+`fi test <file.fi>` typechecks the source and runs every test block against the
+same deterministic VM used by `fi run`. No `main` function is required.
+
 ## Builtins
 
 | Function | Signature | Effect |
@@ -107,7 +122,9 @@ Diagnostics use stable codes:
 - `E03xx` typing
 - `E04xx` effects
 - `E05xx` tensor shapes
-- `R0xxx` runtime, including `R0009` assertion failure and `R0010` constraint failure
+- `E06xx` tests
+- `R0xxx` runtime, including `R0009` assertion failure, `R0010` constraint failure,
+  and `R0011` missing test bytecode
 
 Every diagnostic carries a source span, a message, and where possible a fix hint.
 The compiler collects multiple errors in one pass instead of stopping at the first.
@@ -115,4 +132,6 @@ The compiler collects multiple errors in one pass instead of stopping at the fir
 ## Bytecode
 
 `fi build` writes a `FIBC` binary: little-endian, version 1, with a function table
-and a flat stack-machine instruction stream. `fi run` executes it on the Fi VM.
+and a flat stack-machine instruction stream. Function names beginning with
+`$test$` are generated from `test` blocks. `fi run` executes `main` on the Fi VM,
+while `fi test` executes each generated test function.

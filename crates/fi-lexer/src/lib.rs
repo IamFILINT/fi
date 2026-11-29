@@ -8,6 +8,7 @@ pub enum TokenKind {
     Str(String),
     Fn,
     Let,
+    Test,
     If,
     Else,
     While,
@@ -27,6 +28,7 @@ pub enum TokenKind {
     Comma,
     Colon,
     Semi,
+    AtAt,
     Arrow,
     Plus,
     Minus,
@@ -62,6 +64,7 @@ impl TokenKind {
         match self {
             Self::Fn => "fn",
             Self::Let => "let",
+            Self::Test => "test",
             Self::If => "if",
             Self::Else => "else",
             Self::While => "while",
@@ -81,6 +84,7 @@ impl TokenKind {
             Self::Comma => ",",
             Self::Colon => ":",
             Self::Semi => ";",
+            Self::AtAt => "@@",
             Self::Arrow => "->",
             Self::Plus => "+",
             Self::Minus => "-",
@@ -201,6 +205,7 @@ impl<'a> Lexer<'a> {
         let kind = match name {
             "fn" => TokenKind::Fn,
             "let" => TokenKind::Let,
+            "test" => TokenKind::Test,
             "if" => TokenKind::If,
             "else" => TokenKind::Else,
             "while" => TokenKind::While,
@@ -323,6 +328,7 @@ impl<'a> Lexer<'a> {
             (b'>', Some(b'=')) => (TokenKind::Ge, 2),
             (b'&', Some(b'&')) => (TokenKind::AndAnd, 2),
             (b'|', Some(b'|')) => (TokenKind::OrOr, 2),
+            (b'@', Some(b'@')) => (TokenKind::AtAt, 2),
             (b'(', _) => (TokenKind::LParen, 1),
             (b')', _) => (TokenKind::RParen, 1),
             (b'{', _) => (TokenKind::LBrace, 1),
@@ -378,6 +384,14 @@ mod tests {
         assert_eq!(tokens[0].kind, TokenKind::Fn);
         assert!(tokens.iter().any(|t| t.kind == TokenKind::Int(42)));
         assert_eq!(tokens.last().unwrap().kind, TokenKind::Eof);
+    }
+
+    #[test]
+    fn lexes_test_assertion() {
+        let (tokens, errors) = tokenize("test \"t\" { @@assert true; }");
+        assert!(!errors.has_errors());
+        assert!(tokens.iter().any(|t| t.kind == TokenKind::Test));
+        assert!(tokens.iter().any(|t| t.kind == TokenKind::AtAt));
     }
 
     #[test]

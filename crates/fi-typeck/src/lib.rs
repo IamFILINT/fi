@@ -68,6 +68,7 @@ pub fn check(program: &Program) -> DiagnosticBag {
     let mut checker = TypeChecker::new(program);
     checker.collect_signatures();
     checker.check_functions();
+    checker.check_tests();
     checker.diagnostics
 }
 
@@ -160,6 +161,27 @@ impl<'a> TypeChecker<'a> {
         let functions = self.program.functions.clone();
         for function in &functions {
             self.check_function(function);
+        }
+    }
+
+    fn check_tests(&mut self) {
+        let tests = self.program.tests.clone();
+        let mut names = HashSet::new();
+        for test in &tests {
+            if !names.insert(test.name.clone()) {
+                self.diagnostics.push(
+                    Diagnostic::error("E0601", format!("duplicate test `{}`", test.name))
+                        .label(test.name_span, "this test name is already used"),
+                );
+            }
+        }
+        for test in &tests {
+            self.current_ret = Ty::Unit;
+            self.declared_effects = HashSet::from([Effect::Io, Effect::Agent]);
+            self.used_effects.clear();
+            self.in_agent = false;
+            let mut env = vec![HashMap::new()];
+            self.check_block(&test.body, &mut env);
         }
     }
 
@@ -730,5 +752,18 @@ mod tests {
             "fn main() -> unit effects agent { agent \"a\" { let s: str = ask(\"q\", choices(\"yes\", \"no\"), max_tokens(2), stop_at(\".\")); emit(s); } }",
         );
         assert!(!errors.has_errors(), "{}", errors.render_all("", "t.fi"));
+    }
+
+    #[test]
+    fn accepts_test_blocks() {
+        let errors = check_source("test \"ok\" { @@assert 1 == 1, \"math\"; }");
+        assert!(!errors.has_errors(), "{}", errors.render_all("", "t.fi"));
+    }
+
+    #[test]
+    fn rejects_duplicate_test_names() {
+        let errors =
+            check_source("test \"dup\" { @@assert true; } test \"dup\" { @@assert true; }");
+        assert!(errors.render_all("", "t.fi").contains("E0601"));
     }
 }

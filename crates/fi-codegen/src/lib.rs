@@ -1,12 +1,16 @@
 use std::collections::HashMap;
 
-use fi_ir::{Function as IrFunction, Op, Program as IrProgram, Value};
-use fi_syntax::{BinOp, Block, Expr, Function, Ident, Program, Stmt, UnOp};
+use fi_ir::{test_function_name, Function as IrFunction, Op, Program as IrProgram, Value};
+use fi_syntax::{BinOp, Block, Expr, Function, Ident, Program, Stmt, TestDecl, UnOp};
 
 pub fn compile(program: &Program) -> IrProgram {
     let mut result = IrProgram::default();
     for function in &program.functions {
         let compiled = Compiler::new().function(function);
+        result.functions.insert(compiled.name.clone(), compiled);
+    }
+    for test in &program.tests {
+        let compiled = Compiler::new().test(test);
         result.functions.insert(compiled.name.clone(), compiled);
     }
     result
@@ -35,10 +39,19 @@ impl Compiler {
             let slot = self.allocate();
             self.declare(&param.name, slot);
         }
-        self.block(&function.body);
+        self.finish(function.name.name.clone(), &function.body)
+    }
+
+    fn test(mut self, test: &TestDecl) -> IrFunction {
+        self.scopes.push((HashMap::new(), 0));
+        self.finish(test_function_name(&test.name), &test.body)
+    }
+
+    fn finish(mut self, name: String, body: &Block) -> IrFunction {
+        self.block(body);
         self.emit(Op::Ret);
         IrFunction {
-            name: function.name.name.clone(),
+            name,
             slots: self.max_slots,
             code: self.code,
         }

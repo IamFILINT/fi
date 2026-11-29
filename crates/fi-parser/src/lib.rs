@@ -1,7 +1,8 @@
 use fi_diagnostics::{Diagnostic, DiagnosticBag, Span};
 use fi_lexer::{Token, TokenKind};
 use fi_syntax::{
-    BinOp, Block, Effect, Expr, Function, Ident, Param, Program, Stmt, TypeKind, TypeRef, UnOp,
+    BinOp, Block, Effect, Expr, Function, Ident, Param, Program, Stmt, TestDecl, TypeKind, TypeRef,
+    UnOp,
 };
 
 pub fn parse(tokens: Vec<Token>) -> (Program, DiagnosticBag) {
@@ -9,6 +10,7 @@ pub fn parse(tokens: Vec<Token>) -> (Program, DiagnosticBag) {
         tokens,
         pos: 0,
         diagnostics: DiagnosticBag::new(),
+        in_test: false,
     };
     parser.program()
 }
@@ -17,24 +19,31 @@ struct Parser {
     tokens: Vec<Token>,
     pos: usize,
     diagnostics: DiagnosticBag,
+    in_test: bool,
 }
 
 impl Parser {
     fn program(&mut self) -> (Program, DiagnosticBag) {
         let mut functions = Vec::new();
+        let mut tests = Vec::new();
         while !self.check(&TokenKind::Eof) {
             if self.check(&TokenKind::Fn) {
                 functions.push(self.function());
+            } else if self.check(&TokenKind::Test) {
+                tests.push(self.test_decl());
             } else {
                 let token = self.peek().clone();
                 self.diagnostics.push(
                     Diagnostic::error("E0201", format!("unexpected {}", token.kind.display()))
-                        .label(token.span, "expected `fn` at the top level"),
+                        .label(token.span, "expected `fn` or `test` at the top level"),
                 );
                 self.recover_top_level();
             }
         }
-        (Program { functions }, std::mem::take(&mut self.diagnostics))
+        (
+            Program { functions, tests },
+            std::mem::take(&mut self.diagnostics),
+        )
     }
 
     fn function(&mut self) -> Function {
@@ -52,6 +61,36 @@ impl Parser {
             params,
             ret,
             effects,
+            body,
+            span,
+        }
+    }
+
+    fn test_decl(&mut self) -> TestDecl {
+        let start = self.peek().span.start;
+        self.expect(&TokenKind::Test, "`test`");
+        let name_token = self.peek().clone();
+        let name = match &name_token.kind {
+            TokenKind::Str(name) => {
+                self.pos += 1;
+                name.clone()
+            }
+            _ => {
+                self.diagnostics.push(
+                    Diagnostic::error("E0202", "expected a string test name")
+                        .label(name_token.span, "write e.g. `test \"adds\" { ... }`"),
+                );
+                String::new()
+            }
+        };
+        let previous = self.in_test;
+        self.in_test = true;
+        let body = self.block();
+        self.in_test = previous;
+        let span = Span::new(start, body.span.end);
+        TestDecl {
+            name,
+            name_span: name_token.span,
             body,
             span,
         }
@@ -223,6 +262,10 @@ impl Parser {
                 stmts.push(self.while_stmt());
                 continue;
             }
+            if self.in_test && self.check(&TokenKind::AtAt) {
+                stmts.push(self.test_assert_stmt());
+                continue;
+            }
             if self.check(&TokenKind::Assert) || self.check(&TokenKind::Check) {
                 stmts.push(self.validation_stmt());
                 continue;
@@ -298,6 +341,21 @@ impl Parser {
         }
     }
 
+    fn test_assert_stmt(&mut self) -> Stmt {
+        let start = self.peek().span.start;
+        self.expect(&TokenKind::AtAt, "`@@`");
+        self.expect(&TokenKind::Assert, "`assert` after `@@`");
+        let cond = self.expr();
+        let message = self.validation_message();
+        self.expect(&TokenKind::Semi, "`;` after test assertion");
+        let span = Span::new(start, self.peek().span.start);
+        Stmt::Assert {
+            cond,
+            message,
+            span,
+        }
+    }
+
     fn validation_stmt(&mut self) -> Stmt {
         let start = self.peek().span.start;
         let is_assert = if self.match_token(&TokenKind::Assert) {
@@ -307,21 +365,7 @@ impl Parser {
             false
         };
         let cond = self.expr();
-        let message = if self.match_token(&TokenKind::Comma) {
-            let token = self.peek().clone();
-            if let TokenKind::Str(value) = &token.kind {
-                self.pos += 1;
-                Some(value.clone())
-            } else {
-                self.diagnostics.push(
-                    Diagnostic::error("E0202", "expected a string validation message")
-                        .label(token.span, "write `, \"message\"` here"),
-                );
-                None
-            }
-        } else {
-            None
-        };
+        let message = self.validation_message();
         self.expect(&TokenKind::Semi, "`;` after validation statement");
         let span = Span::new(start, self.peek().span.start);
         if is_assert {
@@ -336,6 +380,23 @@ impl Parser {
                 message,
                 span,
             }
+        }
+    }
+
+    fn validation_message(&mut self) -> Option<String> {
+        if !self.match_token(&TokenKind::Comma) {
+            return None;
+        }
+        let token = self.peek().clone();
+        if let TokenKind::Str(value) = &token.kind {
+            self.pos += 1;
+            Some(value.clone())
+        } else {
+            self.diagnostics.push(
+                Diagnostic::error("E0202", "expected a string validation message")
+                    .label(token.span, "write `, \"message\"` here"),
+            );
+            None
         }
     }
 
@@ -687,5 +748,17 @@ mod tests {
         let (program, errors) = parse_source("fn f() -> tensor[2, 3] { [1.0, 2.0] }");
         assert!(!errors.has_errors(), "{}", errors.render_all("", "t.fi"));
         assert_eq!(program.functions[0].ret.kind, TypeKind::Tensor(vec![2, 3]));
+    }
+
+    #[test]
+    fn parses_test_block() {
+        let (program, errors) = parse_source("test \"adds\" { @@assert 1 + 1 == 2, \"math\"; }");
+        assert!(!errors.has_errors(), "{}", errors.render_all("", "t.fi"));
+        assert_eq!(program.tests.len(), 1);
+        assert_eq!(program.tests[0].name, "adds");
+        assert!(matches!(
+            program.tests[0].body.stmts[0],
+            Stmt::Assert { .. }
+        ));
     }
 }

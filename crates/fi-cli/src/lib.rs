@@ -2,10 +2,10 @@ use std::env;
 use std::fs;
 
 use fi_diagnostics::{explain, DiagnosticBag};
-use fi_ir::{decode, disassemble, encode};
+use fi_ir::{decode, disassemble, encode, test_function_name};
 use fi_parser::parse;
 use fi_typeck::check as typecheck;
-use fi_vm::{run, VmOptions};
+use fi_vm::{run, run_function, VmOptions};
 
 pub fn run_cli() -> u8 {
     let args: Vec<String> = env::args().skip(1).collect();
@@ -23,9 +23,59 @@ pub fn run_cli() -> u8 {
             if diagnostics.has_errors() {
                 return 1;
             }
-            let count = program.map_or(0, |p| p.functions.len());
-            println!("fi: checked {} function(s) in `{}`", count, path);
+            let (functions, tests) =
+                program.map_or((0, 0), |p| (p.functions.len(), p.tests.len()));
+            println!(
+                "fi: checked {} function(s) and {} test(s) in `{}`",
+                functions, tests, path
+            );
             0
+        }
+        "test" => {
+            let Some(path) = args.get(1) else {
+                return usage("test needs a source file");
+            };
+            let Ok(source) = fs::read_to_string(path) else {
+                return fail(format!("cannot read `{}`", path));
+            };
+            let (program, diagnostics) = analyze_source(&source);
+            report(&diagnostics, &source, path);
+            if diagnostics.has_errors() {
+                return 1;
+            }
+            let Some(program) = program else {
+                return 1;
+            };
+            if program.tests.is_empty() {
+                println!("fi: no tests found in `{}`", path);
+                return 0;
+            }
+            let bytecode = fi_codegen::compile(&program);
+            let mut failed = 0;
+            for test in &program.tests {
+                match run_function(
+                    &bytecode,
+                    &test_function_name(&test.name),
+                    &VmOptions::default(),
+                ) {
+                    Ok(_) => println!("fi: test `{}` ... ok", test.name),
+                    Err(diagnostic) => {
+                        eprintln!("fi: test `{}` ... FAILED", test.name);
+                        eprintln!(
+                            "{}[{}]: {}",
+                            diagnostic.severity, diagnostic.code, diagnostic.message
+                        );
+                        failed += 1;
+                    }
+                }
+            }
+            if failed == 0 {
+                println!("fi: {} test(s) passed", program.tests.len());
+                0
+            } else {
+                eprintln!("fi: {} test(s) failed", failed);
+                1
+            }
         }
         "run" => {
             let path = match args
@@ -133,6 +183,14 @@ pub fn run_cli() -> u8 {
 }
 
 fn analyze(source: &str) -> (Option<fi_ir::Program>, DiagnosticBag) {
+    let (program, diagnostics) = analyze_source(source);
+    (
+        program.map(|program| fi_codegen::compile(&program)),
+        diagnostics,
+    )
+}
+
+fn analyze_source(source: &str) -> (Option<fi_syntax::Program>, DiagnosticBag) {
     let (tokens, mut diagnostics) = fi_lexer::tokenize(source);
     let (program, parse_errors) = parse(tokens);
     diagnostics.extend(parse_errors);
@@ -144,7 +202,7 @@ fn analyze(source: &str) -> (Option<fi_ir::Program>, DiagnosticBag) {
     if diagnostics.has_errors() {
         return (None, diagnostics);
     }
-    (Some(fi_codegen::compile(&program)), diagnostics)
+    (Some(program), diagnostics)
 }
 
 fn report(diagnostics: &DiagnosticBag, source: &str, file: &str) {
@@ -174,6 +232,7 @@ fn print_help() {
     println!("fi - a language designed for machine-generated code\n");
     println!("usage:");
     println!("  fi check <file.fi>          check types, effects, and tensor shapes");
+    println!("  fi test <file.fi>           run source-level test blocks");
     println!("  fi run <file.fi> [--trace]  compile and run a program");
     println!("  fi build <file.fi> -o out   emit FIBC bytecode");
     println!("  fi dis <out.fib>            disassemble bytecode");
@@ -224,5 +283,23 @@ mod tests {
             run_example(include_str!("../../../examples/branch.fi")).unwrap(),
             Value::Int(0)
         );
+    }
+
+    #[test]
+    fn runs_source_tests() {
+        let source = include_str!("../../../examples/tests.fi");
+        let (program, diagnostics) = analyze_source(source);
+        assert!(
+            !diagnostics.has_errors(),
+            "{}",
+            diagnostics.render_all(source, "tests.fi")
+        );
+        let program = program.unwrap();
+        let bytecode = fi_codegen::compile(&program);
+        assert!(!program.tests.is_empty());
+        for test in &program.tests {
+            run_function(&bytecode, &test_function_name(&test.name), &VmOptions::default())
+                .unwrap_or_else(|error| panic!("test `{}`: {}", test.name, error.message));
+        }
     }
 }
