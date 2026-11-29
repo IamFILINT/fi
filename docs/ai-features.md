@@ -15,6 +15,8 @@ large surface area of provider-specific prompting syntax.
 | Choice constraints | LMQL choice sets | `ask(prompt, choices("yes", "no"))` | Implemented |
 | Token budget | LMQL `max_len` | `ask(prompt, max_tokens(32))` | Implemented |
 | Stop phrase | LMQL `STOPS_AT` | `ask(prompt, stop_at("END"))` | Implemented |
+| Regex subset | LMQL/BAML validation | `ask(prompt, choices("A1"), regex("[A-Z][0-9]"))` | Implemented |
+| Declarative decoders | LMQL decoders | `ask(prompt, choices("yes", "no"), decoder("beam", 4))` | Implemented |
 | Deterministic stub | BAML/DSPy testability | `ask` returns a stable string; `ask_as` returns canonical/stable records; `--seed N` is stable | Implemented |
 | Trace provenance | LMQL inference certificates | `fi run --trace-jsonl` | Implemented |
 | Source-level tests | BAML `test` blocks | `test "name" { ... @@assert ... }` | Implemented |
@@ -23,8 +25,6 @@ large surface area of provider-specific prompting syntax.
 
 | Feature | Source inspiration | Proposed Fi shape |
 | --- | --- | --- |
-| Dependency-free regex subset | LMQL/BAML validation | `ask(prompt, regex("[A-Z]+"))` |
-| Declarative decoders | LMQL decoders | `ask(prompt, decoder("beam", 4))` |
 | Composable prompt functions | Guidance/DSPy modules | `prompt` declarations and `chain` blocks |
 | Metric-driven optimization | DSPy compilers | `optimize fn` with declared metrics |
 | Streaming events | BAML/LMQL streaming | `stream ask(...) -> stream[str]` |
@@ -33,7 +33,7 @@ large surface area of provider-specific prompting syntax.
 
 | Feature | Reason |
 | --- | --- |
-| Full regex engine and grammar/CFG constraints | A dependency-free subset is planned; full regex/grammar support needs a new dependency or a substantial parser. |
+| Full regex engine and grammar/CFG constraints | The dependency-free subset covers literals, classes, quantifiers, anchors, and escapes; full support needs a new dependency or a substantial parser. |
 | Provider-specific retry/fallback policies | Belongs in the host API/config layer, not the language surface. |
 | Multimodal literals | Needs a stable blob/reference type and provider protocol. |
 | Automatic prompt optimization | Needs a metric harness and provider access; kept as a future compiler pass. |
@@ -44,3 +44,4 @@ large surface area of provider-specific prompting syntax.
 - Effects stay explicit: `ask`, `ask_as`, and `emit` require `effects agent` and an `agent` block.
 - Validation failures are diagnostics, not exceptions: `assert` is fatal (`R0009`), `check` is trace-visible and non-fatal.
 - Constraints are values produced by pure builtins and consumed by `ask`, so they compose in one call.
+- Regex validation is dependency-free and deliberately partial; invalid patterns and failed matches are `R0010`.

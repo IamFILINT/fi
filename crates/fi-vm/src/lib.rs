@@ -436,6 +436,8 @@ impl Vm<'_> {
                 let mut choices: Vec<String> = Vec::new();
                 let mut max_tokens: Option<usize> = None;
                 let mut stop_at: Option<String> = None;
+                let mut regex_pattern: Option<String> = None;
+                let mut decoder: Option<(String, usize)> = None;
                 for arg in &args[1..] {
                     let Value::Str(encoded) = arg else {
                         return Err(runtime_error("R0002", "ask constraint is not valid"));
@@ -468,12 +470,48 @@ impl Vm<'_> {
                         Some("stop_at") => {
                             stop_at = Some(parts.next().unwrap_or_default().to_string());
                         }
+                        Some("regex") => {
+                            let pattern = parts.next().unwrap_or_default();
+                            parse_regex(pattern).map_err(|error| {
+                                runtime_error("R0010", format!("invalid `regex`: {}", error))
+                            })?;
+                            regex_pattern = Some(pattern.to_string());
+                        }
+                        Some("decoder") => {
+                            let mode = parts.next().unwrap_or_default();
+                            let width = parts.next().and_then(|value| value.parse::<usize>().ok());
+                            let Some(width) = width else {
+                                return Err(runtime_error("R0010", "invalid `decoder` constraint"));
+                            };
+                            if !matches!(mode, "greedy" | "beam" | "sample") {
+                                return Err(runtime_error(
+                                    "R0010",
+                                    "decoder mode must be greedy, beam, or sample",
+                                ));
+                            }
+                            if width == 0 {
+                                return Err(runtime_error(
+                                    "R0010",
+                                    "decoder width must be greater than zero",
+                                ));
+                            }
+                            decoder = Some((mode.to_string(), width));
+                        }
                         _ => {
                             return Err(runtime_error("R0010", "unknown ask constraint"));
                         }
                     }
                 }
-                let mut response = deterministic_ask(self.options.seed, prompt, &choices);
+                let mut candidates = choices.clone();
+                if let Some((mode, width)) = &decoder {
+                    if mode == "greedy" {
+                        candidates.truncate(1);
+                    } else {
+                        let limit = (*width).min(candidates.len());
+                        candidates.truncate(limit);
+                    }
+                }
+                let mut response = deterministic_ask(self.options.seed, prompt, &candidates);
                 if let Some(phrase) = &stop_at {
                     if !phrase.is_empty() {
                         if let Some(index) = response.find(phrase) {
@@ -499,7 +537,28 @@ impl Vm<'_> {
                         "`choices` constraint failed: response is not an allowed choice",
                     ));
                 }
-                self.emit_trace("ask", &format!("{} -> {}", prompt, response));
+                if let Some(pattern) = &regex_pattern {
+                    let matches = regex_matches(pattern, &response).map_err(|error| {
+                        runtime_error("R0010", format!("invalid `regex`: {}", error))
+                    })?;
+                    if !matches {
+                        return Err(runtime_error(
+                            "R0010",
+                            format!(
+                                "`regex` constraint failed: `{}` does not match /{}/",
+                                response, pattern
+                            ),
+                        ));
+                    }
+                }
+                let mut trace_message = format!("{} -> {}", prompt, response);
+                if let Some(pattern) = &regex_pattern {
+                    trace_message.push_str(&format!(" regex={}", pattern));
+                }
+                if let Some((mode, width)) = &decoder {
+                    trace_message.push_str(&format!(" decoder={}:{}", mode, width));
+                }
+                self.emit_trace("ask", &trace_message);
                 Ok(Value::Str(response))
             }
             "ask_as" => {
@@ -606,6 +665,41 @@ impl Vm<'_> {
                     return Err(runtime_error("R0002", "`stop_at` expects a string"));
                 };
                 Ok(Value::Str(format!("stop_at\u{1f}{}", phrase)))
+            }
+            "regex" => {
+                expect_arity(name, args, 1)?;
+                let Value::Str(pattern) = &args[0] else {
+                    return Err(runtime_error("R0002", "`regex` expects a string"));
+                };
+                parse_regex(pattern).map_err(|error| {
+                    runtime_error("R0010", format!("invalid `regex`: {}", error))
+                })?;
+                Ok(Value::Str(format!("regex\u{1f}{}", pattern)))
+            }
+            "decoder" => {
+                expect_arity(name, args, 2)?;
+                let Value::Str(mode) = &args[0] else {
+                    return Err(runtime_error("R0002", "`decoder` expects a string mode"));
+                };
+                let Value::Int(width) = args[1] else {
+                    return Err(runtime_error("R0002", "`decoder` expects an integer width"));
+                };
+                if !matches!(mode.as_str(), "greedy" | "beam" | "sample") {
+                    return Err(runtime_error(
+                        "R0010",
+                        "decoder mode must be greedy, beam, or sample",
+                    ));
+                }
+                if width <= 0 {
+                    return Err(runtime_error(
+                        "R0010",
+                        "decoder width must be greater than zero",
+                    ));
+                }
+                Ok(Value::Str(format!(
+                    "decoder\u{1f}{}\u{1f}{}",
+                    mode, width
+                )))
             }
             "tensor_add" => {
                 expect_arity(name, args, 2)?;
@@ -765,6 +859,200 @@ fn stable_hash(seed: u64, value: &str) -> u64 {
     hash
 }
 
+#[derive(Clone)]
+enum RegexAtom {
+    Literal(char),
+    Any,
+    Class(Vec<char>, bool),
+}
+
+impl RegexAtom {
+    fn matches(&self, ch: char) -> bool {
+        match self {
+            RegexAtom::Literal(expected) => *expected == ch,
+            RegexAtom::Any => true,
+            RegexAtom::Class(chars, negated) => chars.contains(&ch) != *negated,
+        }
+    }
+}
+
+struct RegexPiece {
+    atom: RegexAtom,
+    min: usize,
+    max: Option<usize>,
+}
+
+struct RegexPattern {
+    pieces: Vec<RegexPiece>,
+    start: bool,
+    end: bool,
+}
+
+fn parse_regex(pattern: &str) -> Result<RegexPattern, String> {
+    let chars: Vec<char> = pattern.chars().collect();
+    if chars.is_empty() {
+        return Err("empty pattern".to_string());
+    }
+    let mut index = 0;
+    let start = chars.first() == Some(&'^');
+    if start {
+        index += 1;
+    }
+    let mut pieces = Vec::new();
+    while index < chars.len() {
+        if chars[index] == '$' && index + 1 == chars.len() {
+            break;
+        }
+        let atom = match chars[index] {
+            '[' => {
+                index += 1;
+                let negated = chars.get(index) == Some(&'^');
+                if negated {
+                    index += 1;
+                }
+                let mut set = Vec::new();
+                while index < chars.len() && chars[index] != ']' {
+                    if index + 2 < chars.len()
+                        && chars[index + 1] == '-'
+                        && chars[index + 2] != ']'
+                    {
+                        let from = chars[index] as u32;
+                        let to = chars[index + 2] as u32;
+                        if from > to {
+                            return Err("invalid character range".to_string());
+                        }
+                        for value in from..=to {
+                            match char::from_u32(value) {
+                                Some(ch) => set.push(ch),
+                                None => return Err("invalid character range".to_string()),
+                            }
+                        }
+                        index += 3;
+                    } else {
+                        set.push(chars[index]);
+                        index += 1;
+                    }
+                }
+                if index >= chars.len() {
+                    return Err("unterminated character class".to_string());
+                }
+                index += 1;
+                RegexAtom::Class(set, negated)
+            }
+            '\\' => {
+                index += 1;
+                let Some(ch) = chars.get(index) else {
+                    return Err("trailing escape".to_string());
+                };
+                index += 1;
+                RegexAtom::Literal(*ch)
+            }
+            '.' => {
+                index += 1;
+                RegexAtom::Any
+            }
+            '+' | '*' | '?' => return Err("unexpected quantifier".to_string()),
+            other => {
+                index += 1;
+                RegexAtom::Literal(other)
+            }
+        };
+        let (min, max) = match chars.get(index) {
+            Some('+') => {
+                index += 1;
+                (1, None)
+            }
+            Some('*') => {
+                index += 1;
+                (0, None)
+            }
+            Some('?') => {
+                index += 1;
+                (0, Some(1))
+            }
+            _ => (1, Some(1)),
+        };
+        if pieces.len() >= 64 {
+            return Err("pattern is too complex".to_string());
+        }
+        pieces.push(RegexPiece { atom, min, max });
+    }
+    let end = if index < chars.len() && chars[index] == '$' && index + 1 == chars.len() {
+        true
+    } else if index < chars.len() {
+        return Err("unsupported pattern syntax".to_string());
+    } else {
+        false
+    };
+    if pieces.is_empty() {
+        return Err("empty pattern".to_string());
+    }
+    Ok(RegexPattern { pieces, start, end })
+}
+
+fn regex_matches(pattern: &str, text: &str) -> Result<bool, String> {
+    let parsed = parse_regex(pattern)?;
+    let chars: Vec<char> = text.chars().collect();
+    if chars.len() > 4096 {
+        return Ok(false);
+    }
+    let starts: Vec<usize> = if parsed.start {
+        vec![0]
+    } else {
+        (0..=chars.len()).collect()
+    };
+    for start in starts {
+        for end in match_regex_ends(&parsed.pieces, 0, &chars, start) {
+            if !parsed.end || end == chars.len() {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+
+fn match_regex_ends(
+    pieces: &[RegexPiece],
+    index: usize,
+    text: &[char],
+    position: usize,
+) -> Vec<usize> {
+    if index == pieces.len() {
+        return vec![position];
+    }
+    let piece = &pieces[index];
+    let available = text.len() - position;
+    let maximum = piece.max.unwrap_or(available).min(available);
+    if maximum < piece.min {
+        return Vec::new();
+    }
+    let mut results = Vec::new();
+    for count in (piece.min..=maximum).rev() {
+        let mut positions = vec![position];
+        for _ in 0..count {
+            let mut next = Vec::new();
+            for current in positions {
+                if let Some(ch) = text.get(current) {
+                    if piece.atom.matches(*ch) {
+                        next.push(current + 1);
+                    }
+                }
+            }
+            positions = next;
+            if positions.is_empty() {
+                break;
+            }
+        }
+        if positions.is_empty() {
+            continue;
+        }
+        for end in positions {
+            results.extend(match_regex_ends(pieces, index + 1, text, end));
+        }
+    }
+    results
+}
+
 fn runtime_error(code: &'static str, message: impl Into<String>) -> Diagnostic {
     Diagnostic::error(code, message)
 }
@@ -836,6 +1124,44 @@ mod tests {
     #[test]
     fn reports_constraint_failure() {
         let source = "fn main() -> unit effects agent { agent \"a\" { let answer: str = ask(\"label\", max_tokens(1)); emit(answer); } }";
+        let error = run_source(source).unwrap_err();
+        assert_eq!(error.code, "R0010");
+    }
+
+    #[test]
+    fn runs_regex_constraint() {
+        let source = "fn main() -> unit effects agent { agent \"a\" { let code: str = ask(\"code\", choices(\"A1\", \"B2\"), regex(\"[A-Z][0-9]\")); assert code == \"A1\", \"matching choice\"; } }";
+        assert!(run_source(source).is_ok());
+    }
+
+    #[test]
+    fn reports_regex_constraint_failure() {
+        let source = "fn main() -> unit effects agent { agent \"a\" { let code: str = ask(\"code\", choices(\"A1\", \"B2\"), regex(\"[0-9][A-Z]\")); emit(code); } }";
+        let error = run_source(source).unwrap_err();
+        assert_eq!(error.code, "R0010");
+        assert!(error.message.contains("regex"));
+    }
+
+    #[test]
+    fn regex_subset_supports_anchors_and_quantifiers() {
+        assert!(regex_matches("^v[0-9]+$", "v42").unwrap());
+        assert!(!regex_matches("^v[0-9]+$", "xv42").unwrap());
+        assert!(regex_matches("ab?c", "ac").unwrap());
+        assert!(regex_matches("a.*z", "a123z").unwrap());
+        assert!(regex_matches("^a\\.b$", "a.b").unwrap());
+        assert!(regex_matches("[^0-9]+", "abc").unwrap());
+        assert!(parse_regex("[z-a]").is_err());
+    }
+
+    #[test]
+    fn runs_decoder_constraint() {
+        let source = "fn main() -> unit effects agent { agent \"a\" { let answer: str = ask(\"label\", choices(\"yes\", \"no\"), decoder(\"greedy\", 3)); assert answer == \"yes\", \"greedy answer\"; } }";
+        assert!(run_source(source).is_ok());
+    }
+
+    #[test]
+    fn reports_invalid_decoder() {
+        let source = "fn main() -> unit effects agent { agent \"a\" { let answer: str = ask(\"label\", choices(\"yes\", \"no\"), decoder(\"magic\", 1)); emit(answer); } }";
         let error = run_source(source).unwrap_err();
         assert_eq!(error.code, "R0010");
     }

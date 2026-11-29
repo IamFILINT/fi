@@ -60,6 +60,7 @@ must declare the `agent` effect.
 ```
 agent "classifier" {
     let label: str = ask("Classify", choices("safe", "review"), max_tokens(2), stop_at("."));
+    let code: str = ask("Code", choices("A1", "B2"), regex("[A-Z][0-9]"), decoder("greedy", 2));
     emit(label);
 }
 ```
@@ -67,8 +68,13 @@ agent "classifier" {
 - `choices("a", "b", ...)` restricts the deterministic response to the given values.
 - `max_tokens(n)` requires the response to contain at most `n` whitespace-delimited tokens.
 - `stop_at("END")` truncates the response at the first occurrence of the phrase.
+- `regex(pattern)` requires the response to contain a match. The dependency-free subset supports
+  literals, `.`, character classes with ranges and negation, `+`, `*`, `?`, `^`, `$`, and escapes.
+- `decoder(mode, width)` restricts deterministic candidate choices. `greedy` uses the first
+  choice; `beam` and `sample` use the first `width` choices. Modes are `greedy`, `beam`, and
+  `sample`.
 
-Invalid constraints fail with `R0010`.
+Constraints are checked after stop-phrase truncation. Invalid constraints fail with `R0010`.
 
 ## Records and typed outputs
 
@@ -136,6 +142,8 @@ same deterministic VM used by `fi run`. No `main` function is required.
 | `choices(value: str...) -> constraint` | allowed-response constraint | pure |
 | `max_tokens(limit: int) -> constraint` | token budget constraint | pure |
 | `stop_at(phrase: str) -> constraint` | stop-phrase constraint | pure |
+| `regex(pattern: str) -> constraint` | dependency-free regex validation constraint | pure |
+| `decoder(mode: str, width: int) -> constraint` | deterministic decoder candidate constraint | pure |
 | `tensor_fill(dims: int..., value: float) -> tensor[...]` | creates a tensor | pure |
 | `tensor_add(a, b) -> tensor[...]` | shape-checked elementwise add | pure |
 | `tensor_sum(t) -> float` | sums all elements | pure |

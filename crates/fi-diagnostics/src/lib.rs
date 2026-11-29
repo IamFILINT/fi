@@ -237,7 +237,7 @@ pub fn explain(code: &str) -> Option<&'static str> {
         "R0007" => "No `main` function found. Add `fn main() -> int { ... }`.",
         "R0008" => "Instruction limit exceeded. Check loops for a condition that never becomes false.",
         "R0009" => "Assertion failed. The `assert` condition evaluated to false at runtime.",
-        "R0010" => "Generation constraint failed. An `ask` constraint rejected the deterministic response.",
+        "R0010" => "Generation constraint failed. An `ask` constraint rejected the deterministic response, or a `regex`/`decoder` constraint was invalid.",
         "R0011" => "Test function missing from bytecode. Rebuild the program and ensure the test name was preserved.",
         "R0012" => "Invalid schema or field access. Use a declared record schema and an existing field.",
         _ => return None,

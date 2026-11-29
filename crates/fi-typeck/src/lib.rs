@@ -648,6 +648,21 @@ impl<'a> TypeChecker<'a> {
                 self.unify(&arg_tys[0], &Ty::Str, span, "`stop_at` phrase");
                 Ty::Constraint
             }
+            "regex" => {
+                if arg_tys.len() != 1 {
+                    return self.arity_error(span, 1, arg_tys.len());
+                }
+                self.unify(&arg_tys[0], &Ty::Str, span, "`regex` pattern");
+                Ty::Constraint
+            }
+            "decoder" => {
+                if arg_tys.len() != 2 {
+                    return self.arity_error(span, 2, arg_tys.len());
+                }
+                self.unify(&arg_tys[0], &Ty::Str, span, "`decoder` mode");
+                self.unify(&arg_tys[1], &Ty::Int, span, "`decoder` width");
+                Ty::Constraint
+            }
             "tensor_fill" => {
                 if arg_tys.len() < 2 {
                     return self.arity_error(span, 2, arg_tys.len());
@@ -879,6 +894,20 @@ mod tests {
             "fn main() -> unit effects agent { agent \"a\" { let s: str = ask(\"q\", choices(\"yes\", \"no\"), max_tokens(2), stop_at(\".\")); emit(s); } }",
         );
         assert!(!errors.has_errors(), "{}", errors.render_all("", "t.fi"));
+    }
+
+    #[test]
+    fn checks_regex_and_decoder_constraints() {
+        let errors = check_source(
+            "fn main() -> unit effects agent { agent \"a\" { let code: str = ask(\"code\", choices(\"A1\", \"B2\"), regex(\"[A-Z][0-9]\"), decoder(\"beam\", 2)); emit(code); } }",
+        );
+        assert!(!errors.has_errors(), "{}", errors.render_all("", "t.fi"));
+    }
+
+    #[test]
+    fn rejects_non_constraint_ask_argument() {
+        let errors = check_source("fn main() -> unit effects agent { agent \"a\" { let s: str = ask(\"q\", 42); emit(s); } }");
+        assert!(errors.render_all("", "t.fi").contains("E0301"));
     }
 
     #[test]
