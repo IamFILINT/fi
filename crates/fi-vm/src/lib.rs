@@ -457,7 +457,10 @@ impl Vm<'_> {
             }
             "choices" => {
                 if args.is_empty() {
-                    return Err(runtime_error("R0004", "`choices` expects at least one value"));
+                    return Err(runtime_error(
+                        "R0004",
+                        "`choices` expects at least one value",
+                    ));
                 }
                 let mut values = Vec::with_capacity(args.len());
                 for arg in args {

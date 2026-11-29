@@ -110,9 +110,7 @@ impl Compiler {
                     self.emit(Op::Jump(start));
                     self.patch(exit, self.code.len());
                 }
-                Stmt::Assert {
-                    cond, message, ..
-                } => {
+                Stmt::Assert { cond, message, .. } => {
                     self.expr(cond);
                     self.emit(Op::Assert {
                         message: message
@@ -120,12 +118,12 @@ impl Compiler {
                             .unwrap_or_else(|| "assertion failed".to_string()),
                     });
                 }
-                Stmt::Check {
-                    cond, message, ..
-                } => {
+                Stmt::Check { cond, message, .. } => {
                     self.expr(cond);
                     self.emit(Op::Check {
-                        message: message.clone().unwrap_or_else(|| "check failed".to_string()),
+                        message: message
+                            .clone()
+                            .unwrap_or_else(|| "check failed".to_string()),
                     });
                 }
             }
