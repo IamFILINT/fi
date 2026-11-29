@@ -416,7 +416,8 @@ mod tests {
 
     #[test]
     fn lexes_prompt_and_chain() {
-        let (tokens, errors) = tokenize("prompt Greet(name: str) -> str { name } chain \"flow\" { }");
+        let (tokens, errors) =
+            tokenize("prompt Greet(name: str) -> str { name } chain \"flow\" { }");
         assert!(!errors.has_errors());
         assert_eq!(tokens[0].kind, TokenKind::Prompt);
         assert!(tokens.iter().any(|t| t.kind == TokenKind::Chain));

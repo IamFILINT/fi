@@ -185,7 +185,11 @@ impl<'a> TypeChecker<'a> {
             }
         }
         for prompt in &self.program.prompts {
-            let params = prompt.params.iter().map(|p| self.convert_type(&p.ty)).collect();
+            let params = prompt
+                .params
+                .iter()
+                .map(|p| self.convert_type(&p.ty))
+                .collect();
             let ret = self.convert_type(&prompt.ret);
             if self
                 .signatures

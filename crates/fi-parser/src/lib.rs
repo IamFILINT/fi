@@ -888,10 +888,7 @@ mod tests {
         let Some(Expr::Agent { body, .. }) = program.functions[0].body.tail.as_deref() else {
             panic!("expected agent expression");
         };
-        assert!(matches!(
-            body.tail.as_deref(),
-            Some(Expr::Chain { .. })
-        ));
+        assert!(matches!(body.tail.as_deref(), Some(Expr::Chain { .. })));
     }
 
     #[test]

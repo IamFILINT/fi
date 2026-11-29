@@ -367,7 +367,11 @@ fn substitute_expr(expr: &Expr, params: &[String], args: &[Expr]) -> Expr {
             rhs: Box::new(substitute_expr(rhs, params, args)),
             span: *span,
         },
-        Expr::Call { callee, args: call_args, span } => Expr::Call {
+        Expr::Call {
+            callee,
+            args: call_args,
+            span,
+        } => Expr::Call {
             callee: Box::new(substitute_expr(callee, params, args)),
             args: call_args
                 .iter()
