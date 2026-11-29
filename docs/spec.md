@@ -187,6 +187,11 @@ one JSON object per event instead:
 Events include `trace`, `check_failed`, `agent_emit`, and `ask`. The `step` is the
 VM instruction count, which makes traces reproducible for a fixed program and seed.
 
+`fi run --stream` emits deterministic chunk events for `ask` responses. Human-readable
+output uses `[stream] <chunk>` lines; with `--trace-jsonl`, events use the kinds
+`stream_start`, `stream_chunk`, and `stream_end`. Chunks are the whitespace-separated
+tokens of the response in order, so streaming never introduces nondeterminism.
+
 ## Error model
 
 Diagnostics use stable codes:

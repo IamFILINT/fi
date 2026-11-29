@@ -112,6 +112,7 @@ pub fn run_cli() -> u8 {
             };
             let trace = args.iter().any(|arg| arg == "--trace");
             let trace_jsonl = args.iter().any(|arg| arg == "--trace-jsonl");
+            let stream = args.iter().any(|arg| arg == "--stream");
             let Ok(source) = fs::read_to_string(&path) else {
                 return fail(format!("cannot read `{}`", path));
             };
@@ -126,6 +127,7 @@ pub fn run_cli() -> u8 {
             let options = VmOptions {
                 trace,
                 trace_jsonl,
+                stream,
                 seed,
             };
             match run(&program, &options) {
@@ -268,7 +270,7 @@ fn print_help() {
     println!("usage:");
     println!("  fi check <file.fi>          check types, effects, and tensor shapes");
     println!("  fi test <file.fi>           run source-level test blocks");
-    println!("  fi run <file.fi> [--trace] [--trace-jsonl] [--seed N]");
+    println!("  fi run <file.fi> [--trace] [--trace-jsonl] [--stream] [--seed N]");
     println!("                             compile and run a program");
     println!("  fi build <file.fi> -o out   emit FIBC bytecode");
     println!("  fi dis <out.fib>            disassemble bytecode");

@@ -5,6 +5,7 @@ use fi_ir::{Op, Program, Value};
 pub struct VmOptions {
     pub trace: bool,
     pub trace_jsonl: bool,
+    pub stream: bool,
     pub seed: u64,
 }
 
@@ -414,6 +415,29 @@ impl Vm<'_> {
         }
     }
 
+    fn emit_stream(&self, label: &str, response: &str) {
+        if !self.options.stream && !self.options.trace && !self.options.trace_jsonl {
+            return;
+        }
+        if self.options.trace_jsonl {
+            println!(
+                "{}",
+                format_trace_event(self.steps, "stream_start", label)
+            );
+            for chunk in stream_chunks(response) {
+                println!("{}", format_trace_event(self.steps, "stream_chunk", &chunk));
+            }
+            println!(
+                "{}",
+                format_trace_event(self.steps, "stream_end", label)
+            );
+            return;
+        }
+        for chunk in stream_chunks(response) {
+            println!("[stream] {}", chunk);
+        }
+    }
+
     fn builtin(&self, name: &str, args: &[Value], ip: usize) -> Result<Value, Diagnostic> {
         match name {
             "print" => {
@@ -562,6 +586,7 @@ impl Vm<'_> {
                 if let Some((mode, width)) = &decoder {
                     trace_message.push_str(&format!(" decoder={}:{}", mode, width));
                 }
+                self.emit_stream(prompt, &response);
                 self.emit_trace("ask", &trace_message);
                 Ok(Value::Str(response))
             }
@@ -807,6 +832,13 @@ fn display_value(value: &Value) -> String {
             format!("{} {{ {} }}", name, values)
         }
     }
+}
+
+pub fn stream_chunks(response: &str) -> Vec<String> {
+    response
+        .split_whitespace()
+        .map(str::to_string)
+        .collect()
 }
 
 pub fn format_trace_event(step: usize, kind: &str, message: &str) -> String {
@@ -1175,6 +1207,25 @@ mod tests {
     fn runs_prompt_calls_and_chain_blocks() {
         let source = "prompt Greet(name: str) -> str { \"Hello, \" + name } fn main() -> unit effects agent { agent \"a\" { let message: str = Greet(\"Fi\"); assert message == \"Hello, Fi\", \"greeting\"; let answer: str = chain \"flow\" { ask(\"q\", choices(\"yes\")) }; assert answer == \"yes\", \"chained answer\"; } }";
         assert!(run_source(source).is_ok());
+    }
+
+    #[test]
+    fn stream_chunks_split_responses_deterministically() {
+        assert_eq!(
+            stream_chunks(" one  two\nthree "),
+            vec!["one", "two", "three"]
+        );
+        assert!(stream_chunks("").is_empty());
+    }
+
+    #[test]
+    fn streams_ask_output() {
+        let source = "fn main() -> unit effects agent { agent \"a\" { let answer: str = ask(\"label\", choices(\"yes\", \"no\")); assert answer == \"yes\", \"streamed answer\"; } }";
+        let options = VmOptions {
+            stream: true,
+            ..VmOptions::default()
+        };
+        assert!(run_source_with_options(source, &options).is_ok());
     }
 
     #[test]

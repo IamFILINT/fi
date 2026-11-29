@@ -21,6 +21,7 @@ large surface area of provider-specific prompting syntax.
 | Workflow chains | Guidance chain-of-thought | `chain "name" { ask(...); ... }` | Implemented |
 | Deterministic stub | BAML/DSPy testability | `ask` returns a stable string; `ask_as` returns canonical/stable records; `--seed N` is stable | Implemented |
 | Trace provenance | LMQL inference certificates | `fi run --trace-jsonl` | Implemented |
+| Streaming events | BAML/LMQL streaming | `fi run --stream` with deterministic chunk events | Implemented |
 | Source-level tests | BAML `test` blocks | `test "name" { ... @@assert ... }` | Implemented |
 
 ## Planned next
@@ -28,7 +29,6 @@ large surface area of provider-specific prompting syntax.
 | Feature | Source inspiration | Proposed Fi shape |
 | --- | --- | --- |
 | Metric-driven optimization | DSPy compilers | `optimize fn` with declared metrics |
-| Streaming events | BAML/LMQL streaming | `stream ask(...) -> stream[str]` |
 
 ## Deferred
 

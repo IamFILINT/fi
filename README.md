@@ -51,6 +51,7 @@ cargo run -p fi-cli -- check examples/hello.fi
 cargo run -p fi-cli -- test examples/tests.fi
 cargo run -p fi-cli -- run examples/hello.fi
 cargo run -p fi-cli -- run examples/validation.fi --trace-jsonl --seed 0
+cargo run -p fi-cli -- run examples/validation.fi --stream --seed 0
 cargo run -p fi-cli -- build examples/hello.fi -o hello.fib
 cargo run -p fi-cli -- explain E0301
 cargo run -p fi-cli -- --version
