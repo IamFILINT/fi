@@ -420,17 +420,11 @@ impl Vm<'_> {
             return;
         }
         if self.options.trace_jsonl {
-            println!(
-                "{}",
-                format_trace_event(self.steps, "stream_start", label)
-            );
+            println!("{}", format_trace_event(self.steps, "stream_start", label));
             for chunk in stream_chunks(response) {
                 println!("{}", format_trace_event(self.steps, "stream_chunk", &chunk));
             }
-            println!(
-                "{}",
-                format_trace_event(self.steps, "stream_end", label)
-            );
+            println!("{}", format_trace_event(self.steps, "stream_end", label));
             return;
         }
         for chunk in stream_chunks(response) {
@@ -835,10 +829,7 @@ fn display_value(value: &Value) -> String {
 }
 
 pub fn stream_chunks(response: &str) -> Vec<String> {
-    response
-        .split_whitespace()
-        .map(str::to_string)
-        .collect()
+    response.split_whitespace().map(str::to_string).collect()
 }
 
 pub fn format_trace_event(step: usize, kind: &str, message: &str) -> String {
