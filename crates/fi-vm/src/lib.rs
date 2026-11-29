@@ -448,21 +448,7 @@ impl Vm<'_> {
                         }
                     }
                 }
-                let mut response = if let Some(first) = choices.first() {
-                    if self.options.seed == 0 {
-                        first.clone()
-                    } else {
-                        let index = stable_hash(self.options.seed, prompt) as usize % choices.len();
-                        choices[index].clone()
-                    }
-                } else if self.options.seed == 0 {
-                    format!("[deterministic response to: {}]", prompt)
-                } else {
-                    format!(
-                        "[deterministic response seed {} to: {}]",
-                        self.options.seed, prompt
-                    )
-                };
+                let mut response = deterministic_ask(self.options.seed, prompt, &choices);
                 if let Some(phrase) = &stop_at {
                     if !phrase.is_empty() {
                         if let Some(index) = response.find(phrase) {
@@ -615,6 +601,21 @@ pub fn format_trace_event(step: usize, kind: &str, message: &str) -> String {
     )
 }
 
+pub fn deterministic_ask(seed: u64, prompt: &str, choices: &[String]) -> String {
+    if let Some(first) = choices.first() {
+        if seed == 0 {
+            first.clone()
+        } else {
+            let index = stable_hash(seed, prompt) as usize % choices.len();
+            choices[index].clone()
+        }
+    } else if seed == 0 {
+        format!("[deterministic response to: {}]", prompt)
+    } else {
+        format!("[deterministic response seed {} to: {}]", seed, prompt)
+    }
+}
+
 fn json_escape(value: &str) -> String {
     let mut escaped = String::new();
     for ch in value.chars() {
@@ -724,16 +725,16 @@ mod tests {
     }
 
     #[test]
-    fn seed_is_stable_and_default_keeps_first_choice() {
-        let source = "fn main() -> str effects agent { agent \"a\" { let answer: str = ask(\"label\", choices(\"yes\", \"no\")); return answer; } }";
-        let options = VmOptions {
-            seed: 7,
-            ..VmOptions::default()
-        };
-        let seeded = run_source_with_options(source, &options).unwrap();
-        assert!(matches!(&seeded, Value::Str(value) if value == "yes" || value == "no"));
-        assert_eq!(seeded, run_source_with_options(source, &options).unwrap());
-        assert_eq!(run_source(source).unwrap(), Value::Str("yes".to_string()));
+    fn deterministic_ask_is_stable_and_default_keeps_first_choice() {
+        let choices = vec!["yes".to_string(), "no".to_string()];
+        let seeded = deterministic_ask(7, "label", &choices);
+        assert_eq!(seeded, deterministic_ask(7, "label", &choices));
+        assert!(seeded == "yes" || seeded == "no");
+        assert_eq!(deterministic_ask(0, "label", &choices), "yes");
+        assert!(deterministic_ask(7, "label", &[]).contains("seed 7"));
+
+        let source = "fn main() -> unit effects agent { agent \"a\" { let answer: str = ask(\"label\", choices(\"yes\", \"no\")); assert answer == \"yes\", \"default answer\"; } }";
+        assert!(run_source(source).is_ok());
     }
 
     #[test]
