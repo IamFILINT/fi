@@ -2,6 +2,8 @@
 
 Fi is an experimental programming language built for machine-generated code.
 
+Current release: `0.2.0`. See [CHANGELOG.md](CHANGELOG.md) for release notes.
+
 The usual approach teaches models to write human-oriented languages. Fi takes the
 opposite route: a small, regular, fully explicit language whose rules make the
 common mistakes of language models impossible to express silently.
@@ -21,6 +23,8 @@ common mistakes of language models impossible to express silently.
     self-verifying.
  9. **Typed structured outputs.** `record`, `schema`, and `ask_as` make model
     results nominal records instead of unchecked strings.
+10. **Composable prompts.** Pure `prompt` declarations and traced `chain` blocks
+    make prompt workflows explicit and reproducible.
 
 ## Pipeline
 
@@ -49,6 +53,7 @@ cargo run -p fi-cli -- run examples/hello.fi
 cargo run -p fi-cli -- run examples/validation.fi --trace-jsonl --seed 0
 cargo run -p fi-cli -- build examples/hello.fi -o hello.fib
 cargo run -p fi-cli -- explain E0301
+cargo run -p fi-cli -- --version
 ```
 
 ## Layout

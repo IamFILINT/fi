@@ -1,0 +1,15 @@
+prompt Greet(name: str) -> str {
+    "Hello, " + name
+}
+
+fn main() -> int effects agent {
+    agent "workflow" {
+        let message: str = Greet("Fi");
+        let label: str = chain "classify" {
+            ask(message, choices("safe", "review"))
+        };
+        emit(message + ": " + label);
+    };
+
+    0
+}

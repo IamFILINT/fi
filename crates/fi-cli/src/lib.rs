@@ -205,6 +205,10 @@ pub fn run_cli() -> u8 {
             print_help();
             0
         }
+        "--version" | "-V" => {
+            println!("fi {}", env!("CARGO_PKG_VERSION"));
+            0
+        }
         other => {
             eprintln!("fi: unknown command `{}`", other);
             print_help();
@@ -269,6 +273,7 @@ fn print_help() {
     println!("  fi build <file.fi> -o out   emit FIBC bytecode");
     println!("  fi dis <out.fib>            disassemble bytecode");
     println!("  fi explain <E0301>          explain a diagnostic code");
+    println!("  fi --version                print the Fi version");
 }
 
 #[cfg(test)]
@@ -313,6 +318,14 @@ mod tests {
     fn runs_structured_example() {
         let source = "record Person { name: str, age: int, } fn main() -> unit effects agent { agent \"a\" { let p: Person = ask_as(\"profile\", schema(\"Person\")); assert p.name == \"name\", \"canonical name\"; } }";
         assert_eq!(run_example(source).unwrap(), Value::Unit);
+    }
+
+    #[test]
+    fn runs_prompt_workflow_example() {
+        assert_eq!(
+            run_example(include_str!("../../../examples/prompts.fi")).unwrap(),
+            Value::Int(0)
+        );
     }
 
     #[test]

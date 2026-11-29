@@ -1,0 +1,36 @@
+# Changelog
+
+All notable changes to Fi are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
+Semantic Versioning.
+
+## [0.2.0] - 2026-11-29
+
+### Added
+
+- Typed structured outputs with `record`, `schema("Name")`, `ask_as`, nominal
+  record values, and field access.
+- Validation statements `assert` and `check`.
+- Generation constraints `choices`, `max_tokens`, `stop_at`, `regex`, and
+  `decoder`, with deterministic `R0010` failures.
+- Source-level `test` blocks and the `fi test` command.
+- Hardened FIBC decoding, explicit format versioning, stable traces,
+  `--trace-jsonl`, and `--seed N`.
+- Composable `prompt` declarations and trace-visible `chain` workflow blocks.
+- String concatenation with `+`, including prompt bodies.
+- `fi --version` for release identification.
+
+### Changed
+
+- `Value::Record` and `Op::GetField` are part of the bytecode format;
+  `FORMAT_VERSION` is now `2`.
+- `fi check` reports functions, records, prompts, and tests.
+
+## [0.1.0] - 2026-11-29
+
+### Added
+
+- Initial compiler pipeline: source, lexer, parser, AST, type/effect/shape
+  checking, IR, FIBC bytecode, and stack VM.
+- CLI commands `check`, `run`, `build`, `dis`, and `explain`.
+- Typed effects, tensor shapes, stable diagnostics, and deterministic `ask`.

@@ -22,8 +22,12 @@ jobs:
         run: cargo test --workspace
       - name: Release build
         run: cargo build --workspace --release
+      - name: Version
+        run: cargo run --quiet --release -p fi-cli -- --version
       - name: End-to-end program
         run: cargo run --quiet --release -p fi-cli -- run examples/hello.fi
+      - name: Prompt workflow
+        run: cargo run --quiet --release -p fi-cli -- run examples/prompts.fi
       - name: Source-level tests
         run: cargo run --quiet --release -p fi-cli -- test examples/tests.fi
       - name: Structured trace
