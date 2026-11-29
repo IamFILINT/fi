@@ -1168,6 +1168,12 @@ mod tests {
     }
 
     #[test]
+    fn runs_prompt_calls_and_chain_blocks() {
+        let source = "prompt Greet(name: str) -> str { \"Hello, \" + name } fn main() -> unit effects agent { agent \"a\" { let message: str = Greet(\"Fi\"); assert message == \"Hello, Fi\", \"greeting\"; let answer: str = chain \"flow\" { ask(\"q\", choices(\"yes\")) }; assert answer == \"yes\", \"chained answer\"; } }";
+        assert!(run_source(source).is_ok());
+    }
+
+    #[test]
     fn reports_missing_main() {
         let program = Program::default();
         assert!(run(&program, &VmOptions::default()).is_err());

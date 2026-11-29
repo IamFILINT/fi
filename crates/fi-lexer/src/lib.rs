@@ -10,6 +10,8 @@ pub enum TokenKind {
     Let,
     Test,
     Record,
+    Prompt,
+    Chain,
     If,
     Else,
     While,
@@ -68,6 +70,8 @@ impl TokenKind {
             Self::Let => "let",
             Self::Test => "test",
             Self::Record => "record",
+            Self::Prompt => "prompt",
+            Self::Chain => "chain",
             Self::If => "if",
             Self::Else => "else",
             Self::While => "while",
@@ -211,6 +215,8 @@ impl<'a> Lexer<'a> {
             "let" => TokenKind::Let,
             "test" => TokenKind::Test,
             "record" => TokenKind::Record,
+            "prompt" => TokenKind::Prompt,
+            "chain" => TokenKind::Chain,
             "if" => TokenKind::If,
             "else" => TokenKind::Else,
             "while" => TokenKind::While,
@@ -406,6 +412,14 @@ mod tests {
         assert!(!errors.has_errors());
         assert_eq!(tokens[0].kind, TokenKind::Record);
         assert!(tokens.iter().any(|t| t.kind == TokenKind::Dot));
+    }
+
+    #[test]
+    fn lexes_prompt_and_chain() {
+        let (tokens, errors) = tokenize("prompt Greet(name: str) -> str { name } chain \"flow\" { }");
+        assert!(!errors.has_errors());
+        assert_eq!(tokens[0].kind, TokenKind::Prompt);
+        assert!(tokens.iter().any(|t| t.kind == TokenKind::Chain));
     }
 
     #[test]

@@ -10,7 +10,7 @@ with `;`, but a trailing expression does not.
 - Floats: digits `.` digits
 - Strings: `"..."` with `\\`, `\"`, `\n`, `\t`
 - Comments: `//` to end of line, `/* ... */`
-- Keywords: `fn`, `let`, `test`, `record`, `if`, `else`, `while`, `return`, `assert`, `check`, `agent`, `effects`, `true`, `false`
+- Keywords: `fn`, `let`, `test`, `record`, `prompt`, `chain`, `if`, `else`, `while`, `return`, `assert`, `check`, `agent`, `effects`, `true`, `false`
 
 ## Types
 
@@ -104,6 +104,25 @@ Fields are read with `person.name`. Seed `0` generates canonical values (`0`,
 the prompt, field name, and seed. Records compare structurally. Invalid schemas
 fail with `R0012`.
 
+## Prompt composition
+
+Top-level `prompt` declarations are pure string templates that can be called like
+functions. `chain` blocks group a sequence of steps in an agent workflow:
+
+```
+prompt Greeting(name: str) -> str { "Hello, " + name }
+
+agent "workflow" {
+    let message: str = Greeting("Fi");
+    let label: str = chain "classify" { ask(message, choices("safe", "review")) };
+    emit(label);
+}
+```
+
+Prompt bodies cannot use `ask`, `ask_as`, or `emit`; they are inlined at call sites.
+`chain` blocks require the `agent` effect and produce their tail expression's value.
+Trace events include `chain:start:<name>` and `chain:end:<name>`.
+
 ## Validation statements
 
 ```
@@ -174,7 +193,7 @@ Diagnostics use stable codes:
 - `E01xx` lexing
 - `E02xx` parsing
 - `E03xx` typing
-- `E04xx` effects
+- `E04xx` effects, including `E0403` agent scope and `E0406` impure prompt bodies
 - `E05xx` tensor shapes
 - `E06xx` tests
 - `R0xxx` runtime, including `R0009` assertion failure, `R0010` constraint failure,

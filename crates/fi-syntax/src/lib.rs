@@ -5,6 +5,7 @@ pub struct Program {
     pub functions: Vec<Function>,
     pub tests: Vec<TestDecl>,
     pub records: Vec<RecordDecl>,
+    pub prompts: Vec<PromptDecl>,
 }
 
 #[derive(Clone, Debug)]
@@ -17,6 +18,15 @@ pub struct RecordField {
 pub struct RecordDecl {
     pub name: Ident,
     pub fields: Vec<RecordField>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug)]
+pub struct PromptDecl {
+    pub name: Ident,
+    pub params: Vec<Param>,
+    pub ret: TypeRef,
+    pub body: Box<Expr>,
     pub span: Span,
 }
 
@@ -243,6 +253,11 @@ pub enum Expr {
         body: Block,
         span: Span,
     },
+    Chain {
+        name: String,
+        body: Block,
+        span: Span,
+    },
     FieldAccess {
         value: Box<Expr>,
         name: Ident,
@@ -264,6 +279,7 @@ impl Expr {
             | Self::If { span: s, .. }
             | Self::Tensor(_, s)
             | Self::Agent { span: s, .. }
+            | Self::Chain { span: s, .. }
             | Self::FieldAccess { span: s, .. } => *s,
             Self::Var(id) => id.span,
             Self::Block(block) => block.span,

@@ -77,6 +77,7 @@ pub fn check(program: &Program) -> DiagnosticBag {
     let mut checker = TypeChecker::new(program);
     checker.collect_records();
     checker.collect_signatures();
+    checker.check_prompts();
     checker.check_functions();
     checker.check_tests();
     checker.diagnostics
@@ -183,6 +184,30 @@ impl<'a> TypeChecker<'a> {
                 );
             }
         }
+        for prompt in &self.program.prompts {
+            let params = prompt.params.iter().map(|p| self.convert_type(&p.ty)).collect();
+            let ret = self.convert_type(&prompt.ret);
+            if self
+                .signatures
+                .insert(
+                    prompt.name.name.clone(),
+                    Signature {
+                        params,
+                        ret,
+                        effects: Vec::new(),
+                    },
+                )
+                .is_some()
+            {
+                self.diagnostics.push(
+                    Diagnostic::error(
+                        "E0307",
+                        format!("duplicate declaration `{}`", prompt.name.name),
+                    )
+                    .label(prompt.name.span, "this name is already declared"),
+                );
+            }
+        }
     }
 
     fn convert_type(&mut self, ty: &TypeRef) -> Ty {
@@ -209,6 +234,30 @@ impl<'a> TypeChecker<'a> {
         let functions = self.program.functions.clone();
         for function in &functions {
             self.check_function(function);
+        }
+    }
+
+    fn check_prompts(&mut self) {
+        let prompts = self.program.prompts.clone();
+        for prompt in &prompts {
+            self.current_ret = Ty::Unit;
+            self.declared_effects = HashSet::new();
+            self.used_effects.clear();
+            self.in_agent = false;
+            let mut env = vec![HashMap::new()];
+            for param in &prompt.params {
+                let ty = self.convert_type(&param.ty);
+                self.declare(&mut env, &param.name.name, ty, param.name.span);
+            }
+            let ty = self.check_expr(&prompt.body, &mut env);
+            let ret = self.convert_type(&prompt.ret);
+            self.unify(&ty, &ret, prompt.body.span(), "prompt return type");
+            if !self.used_effects.is_empty() {
+                self.diagnostics.push(
+                    Diagnostic::error("E0406", "prompt bodies must be pure")
+                        .label(prompt.span, "remove agent or io calls from this prompt"),
+                );
+            }
         }
     }
 
@@ -471,6 +520,14 @@ impl<'a> TypeChecker<'a> {
                 self.in_agent = previous;
                 self.unify(&info.ty, &Ty::Unit, *span, "agent block result");
                 Ty::Unit
+            }
+            Expr::Chain { body, span, .. } => {
+                self.require_effect(Effect::Agent, *span);
+                let previous = self.in_agent;
+                self.in_agent = true;
+                let info = self.check_block(body, env);
+                self.in_agent = previous;
+                info.ty
             }
         }
     }
@@ -908,6 +965,13 @@ mod tests {
     fn rejects_non_constraint_ask_argument() {
         let errors = check_source("fn main() -> unit effects agent { agent \"a\" { let s: str = ask(\"q\", 42); emit(s); } }");
         assert!(errors.render_all("", "t.fi").contains("E0301"));
+    }
+
+    #[test]
+    fn checks_prompt_declaration_and_chain() {
+        let source = "prompt Greet(name: str) -> str { \"Hello, \" + name } fn main() -> unit effects agent { agent \"a\" { let message: str = Greet(\"Fi\"); let answer: str = chain \"flow\" { ask(\"q\", choices(\"yes\")) }; emit(message); emit(answer); } }";
+        let errors = check_source(source);
+        assert!(!errors.has_errors(), "{}", errors.render_all("", "t.fi"));
     }
 
     #[test]

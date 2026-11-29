@@ -1,8 +1,8 @@
 use fi_diagnostics::{Diagnostic, DiagnosticBag, Span};
 use fi_lexer::{Token, TokenKind};
 use fi_syntax::{
-    BinOp, Block, Effect, Expr, Function, Ident, Param, Program, RecordDecl, RecordField, Stmt,
-    TestDecl, TypeKind, TypeRef, UnOp,
+    BinOp, Block, Effect, Expr, Function, Ident, Param, Program, PromptDecl, RecordDecl,
+    RecordField, Stmt, TestDecl, TypeKind, TypeRef, UnOp,
 };
 
 pub fn parse(tokens: Vec<Token>) -> (Program, DiagnosticBag) {
@@ -27,6 +27,7 @@ impl Parser {
         let mut functions = Vec::new();
         let mut tests = Vec::new();
         let mut records = Vec::new();
+        let mut prompts = Vec::new();
         while !self.check(&TokenKind::Eof) {
             if self.check(&TokenKind::Fn) {
                 functions.push(self.function());
@@ -34,13 +35,15 @@ impl Parser {
                 tests.push(self.test_decl());
             } else if self.check(&TokenKind::Record) {
                 records.push(self.record_decl());
+            } else if self.check(&TokenKind::Prompt) {
+                prompts.push(self.prompt_decl());
             } else {
                 let token = self.peek().clone();
                 self.diagnostics.push(
                     Diagnostic::error("E0201", format!("unexpected {}", token.kind.display()))
                         .label(
                             token.span,
-                            "expected `fn`, `record`, or `test` at the top level",
+                            "expected `fn`, `record`, `prompt`, or `test` at the top level",
                         ),
                 );
                 self.recover_top_level();
@@ -51,6 +54,7 @@ impl Parser {
                 functions,
                 tests,
                 records,
+                prompts,
             },
             std::mem::take(&mut self.diagnostics),
         )
@@ -127,6 +131,26 @@ impl Parser {
         let span = Span::new(start, self.peek().span.end);
         self.expect(&TokenKind::RBrace, "`}` to close the record");
         RecordDecl { name, fields, span }
+    }
+
+    fn prompt_decl(&mut self) -> PromptDecl {
+        let start = self.peek().span.start;
+        self.expect(&TokenKind::Prompt, "`prompt`");
+        let name = self.ident("prompt name");
+        let params = self.params();
+        self.expect(&TokenKind::Arrow, "`->` before the prompt return type");
+        let ret = self.type_ref();
+        self.expect(&TokenKind::LBrace, "`{` to start the prompt body");
+        let body = self.expr();
+        let span = Span::new(start, self.peek().span.end);
+        self.expect(&TokenKind::RBrace, "`}` to close the prompt body");
+        PromptDecl {
+            name,
+            params,
+            ret,
+            body: Box::new(body),
+            span,
+        }
     }
 
     fn params(&mut self) -> Vec<Param> {
@@ -677,6 +701,25 @@ impl Parser {
                 let span = token.span.merge(body.span);
                 Expr::Agent { name, body, span }
             }
+            TokenKind::Chain => {
+                self.pos += 1;
+                let name = match self.peek().kind.clone() {
+                    TokenKind::Str(name) => {
+                        self.pos += 1;
+                        name
+                    }
+                    _ => {
+                        self.diagnostics.push(
+                            Diagnostic::error("E0202", "expected a string chain name")
+                                .label(self.peek().span, "write `chain \"name\" { ... }`"),
+                        );
+                        String::new()
+                    }
+                };
+                let body = self.block();
+                let span = token.span.merge(body.span);
+                Expr::Chain { name, body, span }
+            }
             TokenKind::Eof => {
                 self.diagnostics.push(
                     Diagnostic::error("E0203", "unexpected end of file")
@@ -832,6 +875,22 @@ mod tests {
         assert!(matches!(
             program.functions[0].body.tail.as_deref(),
             Some(Expr::FieldAccess { .. })
+        ));
+    }
+
+    #[test]
+    fn parses_prompt_declaration_and_chain_expression() {
+        let (program, errors) = parse_source(
+            "prompt Greet(name: str) -> str { \"Hello, \" + name } fn run() -> str effects agent { agent \"a\" { chain \"flow\" { ask(\"q\", choices(\"yes\")) } } }",
+        );
+        assert!(!errors.has_errors(), "{}", errors.render_all("", "t.fi"));
+        assert_eq!(program.prompts.len(), 1);
+        let Some(Expr::Agent { body, .. }) = program.functions[0].body.tail.as_deref() else {
+            panic!("expected agent expression");
+        };
+        assert!(matches!(
+            body.tail.as_deref(),
+            Some(Expr::Chain { .. })
         ));
     }
 

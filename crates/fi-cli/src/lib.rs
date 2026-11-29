@@ -23,12 +23,17 @@ pub fn run_cli() -> u8 {
             if diagnostics.has_errors() {
                 return 1;
             }
-            let (functions, records, tests) = program.map_or((0, 0, 0), |p| {
-                (p.functions.len(), p.records.len(), p.tests.len())
+            let (functions, records, prompts, tests) = program.map_or((0, 0, 0, 0), |p| {
+                (
+                    p.functions.len(),
+                    p.records.len(),
+                    p.prompts.len(),
+                    p.tests.len(),
+                )
             });
             println!(
-                "fi: checked {} function(s), {} record(s), and {} test(s) in `{}`",
-                functions, records, tests, path
+                "fi: checked {} function(s), {} record(s), {} prompt(s), and {} test(s) in `{}`",
+                functions, records, prompts, tests, path
             );
             0
         }

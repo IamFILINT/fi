@@ -11,13 +11,22 @@ pub fn compile(program: &Program) -> IrProgram {
     for record in &program.records {
         schemas.insert(record.name.name.clone(), encode_schema(record));
     }
+    let mut prompts = HashMap::new();
+    for prompt in &program.prompts {
+        let params = prompt
+            .params
+            .iter()
+            .map(|param| param.name.name.clone())
+            .collect();
+        prompts.insert(prompt.name.name.clone(), (params, (*prompt.body).clone()));
+    }
     let mut result = IrProgram::default();
     for function in &program.functions {
-        let compiled = Compiler::new(&schemas).function(function);
+        let compiled = Compiler::new(&schemas, &prompts).function(function);
         result.functions.insert(compiled.name.clone(), compiled);
     }
     for test in &program.tests {
-        let compiled = Compiler::new(&schemas).test(test);
+        let compiled = Compiler::new(&schemas, &prompts).test(test);
         result.functions.insert(compiled.name.clone(), compiled);
     }
     result
@@ -49,16 +58,21 @@ fn encode_type(ty: &TypeRef) -> &'static str {
 struct Compiler<'a> {
     code: Vec<Op>,
     schemas: &'a HashMap<String, String>,
+    prompts: &'a HashMap<String, (Vec<String>, Expr)>,
     scopes: Vec<(HashMap<String, u16>, u16)>,
     next_slot: u16,
     max_slots: u16,
 }
 
 impl<'a> Compiler<'a> {
-    fn new(schemas: &'a HashMap<String, String>) -> Self {
+    fn new(
+        schemas: &'a HashMap<String, String>,
+        prompts: &'a HashMap<String, (Vec<String>, Expr)>,
+    ) -> Self {
         Self {
             code: Vec::new(),
             schemas,
+            prompts,
             scopes: Vec::new(),
             next_slot: 0,
             max_slots: 0,
@@ -107,6 +121,20 @@ impl<'a> Compiler<'a> {
             .iter()
             .rev()
             .find_map(|(scope, _)| scope.get(name).copied())
+    }
+
+    fn prompt_call(&mut self, params: &[String], args: &[Expr], body: &Expr) {
+        let mut substitutions = Vec::with_capacity(args.len());
+        for arg in args {
+            self.expr(arg);
+            let slot = self.allocate();
+            let name = format!("$prompt_arg_{}", slot);
+            self.emit(Op::Store(slot));
+            self.declare(&Ident::new(name.clone(), arg.span()), slot);
+            substitutions.push(Expr::Var(Ident::new(name, arg.span())));
+        }
+        let substituted = substitute_expr(body, params, &substitutions);
+        self.expr(&substituted);
     }
 
     fn emit(&mut self, op: Op) {
@@ -224,6 +252,15 @@ impl<'a> Compiler<'a> {
             }
             Expr::Call { callee, args, .. } => {
                 if let Expr::Var(id) = &**callee {
+                    let prompt = self.prompts.get(&id.name).cloned();
+                    if let Some((params, body)) = prompt {
+                        if params.len() == args.len() {
+                            self.prompt_call(&params, args, &body);
+                            return;
+                        }
+                    }
+                }
+                if let Expr::Var(id) = &**callee {
                     if id.name == "tensor_fill" && args.len() >= 2 {
                         let dims: Vec<usize> = args[..args.len() - 1]
                             .iter()
@@ -304,7 +341,140 @@ impl<'a> Compiler<'a> {
                 self.emit(Op::Trace(format!("agent:end:{}", name)));
                 self.emit(Op::Push(Value::Unit));
             }
+            Expr::Chain { name, body, .. } => {
+                self.emit(Op::Trace(format!("chain:start:{}", name)));
+                self.block(body);
+                self.emit(Op::Trace(format!("chain:end:{}", name)));
+            }
         }
+    }
+}
+
+fn substitute_expr(expr: &Expr, params: &[String], args: &[Expr]) -> Expr {
+    match expr {
+        Expr::Var(id) => match params.iter().position(|param| param == &id.name) {
+            Some(index) => args[index].clone(),
+            None => expr.clone(),
+        },
+        Expr::Unary { op, expr, span } => Expr::Unary {
+            op: *op,
+            expr: Box::new(substitute_expr(expr, params, args)),
+            span: *span,
+        },
+        Expr::Binary { op, lhs, rhs, span } => Expr::Binary {
+            op: *op,
+            lhs: Box::new(substitute_expr(lhs, params, args)),
+            rhs: Box::new(substitute_expr(rhs, params, args)),
+            span: *span,
+        },
+        Expr::Call { callee, args: call_args, span } => Expr::Call {
+            callee: Box::new(substitute_expr(callee, params, args)),
+            args: call_args
+                .iter()
+                .map(|arg| substitute_expr(arg, params, args))
+                .collect(),
+            span: *span,
+        },
+        Expr::If {
+            cond,
+            then_branch,
+            else_branch,
+            span,
+        } => Expr::If {
+            cond: Box::new(substitute_expr(cond, params, args)),
+            then_branch: substitute_block(then_branch, params, args),
+            else_branch: else_branch
+                .as_ref()
+                .map(|block| substitute_block(block, params, args)),
+            span: *span,
+        },
+        Expr::Block(block) => Expr::Block(substitute_block(block, params, args)),
+        Expr::Tensor(items, span) => Expr::Tensor(
+            items
+                .iter()
+                .map(|item| substitute_expr(item, params, args))
+                .collect(),
+            *span,
+        ),
+        Expr::Agent { name, body, span } => Expr::Agent {
+            name: name.clone(),
+            body: substitute_block(body, params, args),
+            span: *span,
+        },
+        Expr::Chain { name, body, span } => Expr::Chain {
+            name: name.clone(),
+            body: substitute_block(body, params, args),
+            span: *span,
+        },
+        Expr::FieldAccess { value, name, span } => Expr::FieldAccess {
+            value: Box::new(substitute_expr(value, params, args)),
+            name: name.clone(),
+            span: *span,
+        },
+        Expr::Int(_, _)
+        | Expr::Float(_, _)
+        | Expr::Bool(_, _)
+        | Expr::Str(_, _)
+        | Expr::Unit(_) => expr.clone(),
+    }
+}
+
+fn substitute_block(block: &Block, params: &[String], args: &[Expr]) -> Block {
+    let stmts = block
+        .stmts
+        .iter()
+        .map(|stmt| match stmt {
+            Stmt::Let {
+                name,
+                ty,
+                value,
+                span,
+            } => Stmt::Let {
+                name: name.clone(),
+                ty: ty.clone(),
+                value: substitute_expr(value, params, args),
+                span: *span,
+            },
+            Stmt::Expr { value, span } => Stmt::Expr {
+                value: substitute_expr(value, params, args),
+                span: *span,
+            },
+            Stmt::Return { value, span } => Stmt::Return {
+                value: substitute_expr(value, params, args),
+                span: *span,
+            },
+            Stmt::While { cond, body, span } => Stmt::While {
+                cond: substitute_expr(cond, params, args),
+                body: substitute_block(body, params, args),
+                span: *span,
+            },
+            Stmt::Assert {
+                cond,
+                message,
+                span,
+            } => Stmt::Assert {
+                cond: substitute_expr(cond, params, args),
+                message: message.clone(),
+                span: *span,
+            },
+            Stmt::Check {
+                cond,
+                message,
+                span,
+            } => Stmt::Check {
+                cond: substitute_expr(cond, params, args),
+                message: message.clone(),
+                span: *span,
+            },
+        })
+        .collect();
+    Block {
+        stmts,
+        tail: block
+            .tail
+            .as_ref()
+            .map(|expr| Box::new(substitute_expr(expr, params, args))),
+        span: block.span,
     }
 }
 
@@ -334,6 +504,27 @@ mod tests {
         let ops = &ir.functions["main"].code;
         assert!(ops.iter().any(|op| matches!(op, Op::TensorFill { .. })));
         assert!(!ops.contains(&Op::Push(Value::Int(2))));
+    }
+
+    #[test]
+    fn compiles_prompt_calls_and_chain() {
+        let source = "prompt Greet(name: str) -> str { \"Hello, \" + name } fn main() -> unit effects agent { agent \"a\" { let message: str = Greet(\"Fi\"); let answer: str = chain \"flow\" { ask(\"q\", choices(\"yes\")) }; emit(message); emit(answer); } }";
+        let (tokens, errors) = fi_lexer::tokenize(source);
+        assert!(!errors.has_errors());
+        let (program, errors) = fi_parser::parse(tokens);
+        assert!(!errors.has_errors());
+        let ir = compile(&program);
+        let ops = &ir.functions["main"].code;
+        assert!(ops
+            .iter()
+            .any(|op| matches!(op, Op::Trace(value) if value == "chain:start:flow")));
+        assert!(ops
+            .iter()
+            .any(|op| matches!(op, Op::Push(Value::Str(value)) if value == "Hello, ")));
+        assert!(!ops.iter().any(|op| matches!(
+            op,
+            Op::Call { name, .. } if name == "Greet"
+        )));
     }
 
     #[test]

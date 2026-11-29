@@ -224,6 +224,7 @@ pub fn explain(code: &str) -> Option<&'static str> {
         "E0401" => "Undeclared effect. Add the effect to the function's `effects` clause.",
         "E0402" => "Unknown effect. Fi effects are `io` and `agent`.",
         "E0403" => "`ask`, `ask_as`, and `emit` may only be used inside an `agent` block.",
+        "E0406" => "Impure prompt. Prompt declaration bodies must be pure expressions.",
         "E0501" => "Tensor shape mismatch. Elementwise operations require identical shapes.",
         "E0502" => "Tensor dimensions must be integer literals so they can be checked at compile time.",
         "E0503" => "Tensor elements must be float literals or float expressions.",

@@ -17,6 +17,8 @@ large surface area of provider-specific prompting syntax.
 | Stop phrase | LMQL `STOPS_AT` | `ask(prompt, stop_at("END"))` | Implemented |
 | Regex subset | LMQL/BAML validation | `ask(prompt, choices("A1"), regex("[A-Z][0-9]"))` | Implemented |
 | Declarative decoders | LMQL decoders | `ask(prompt, choices("yes", "no"), decoder("beam", 4))` | Implemented |
+| Composable prompt templates | Guidance/DSPy modules | `prompt Greet(name: str) -> str { "Hello, " + name }` | Implemented |
+| Workflow chains | Guidance chain-of-thought | `chain "name" { ask(...); ... }` | Implemented |
 | Deterministic stub | BAML/DSPy testability | `ask` returns a stable string; `ask_as` returns canonical/stable records; `--seed N` is stable | Implemented |
 | Trace provenance | LMQL inference certificates | `fi run --trace-jsonl` | Implemented |
 | Source-level tests | BAML `test` blocks | `test "name" { ... @@assert ... }` | Implemented |
@@ -25,7 +27,6 @@ large surface area of provider-specific prompting syntax.
 
 | Feature | Source inspiration | Proposed Fi shape |
 | --- | --- | --- |
-| Composable prompt functions | Guidance/DSPy modules | `prompt` declarations and `chain` blocks |
 | Metric-driven optimization | DSPy compilers | `optimize fn` with declared metrics |
 | Streaming events | BAML/LMQL streaming | `stream ask(...) -> stream[str]` |
 
