@@ -454,11 +454,7 @@ fn first_expr_string_span(expr: &Expr) -> Option<Span> {
             ..
         } => first_expr_string_span(cond)
             .or_else(|| first_block_string_span(then_branch))
-            .or_else(|| {
-                else_branch
-                    .as_ref()
-                    .and_then(|block| first_block_string_span(block))
-            }),
+            .or_else(|| else_branch.as_ref().and_then(first_block_string_span)),
         Expr::Block(block) => first_block_string_span(block),
         Expr::Tensor(items, _) => items.iter().find_map(first_expr_string_span),
         Expr::Agent { body, .. } | Expr::Chain { body, .. } => first_block_string_span(body),
