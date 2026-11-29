@@ -233,7 +233,7 @@ impl Vm<'_> {
                     }
                     continue;
                 }
-                Op::Trace(message) => self.emit_trace("trace", message),
+                Op::Trace(message) => self.emit_trace("trace", &message),
                 Op::Assert { message } => {
                     if !self.pop_bool("assert condition")? {
                         return Err(runtime_error("R0009", message));
@@ -241,7 +241,7 @@ impl Vm<'_> {
                 }
                 Op::Check { message } => {
                     if !self.pop_bool("check condition")? {
-                        self.emit_trace("check_failed", message);
+                        self.emit_trace("check_failed", &message);
                     }
                 }
                 Op::TensorFill { dims } => {
