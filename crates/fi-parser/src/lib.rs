@@ -1,8 +1,8 @@
 use fi_diagnostics::{Diagnostic, DiagnosticBag, Span};
 use fi_lexer::{Token, TokenKind};
 use fi_syntax::{
-    BinOp, Block, Effect, Expr, Function, Ident, Param, Program, PromptDecl, RecordDecl,
-    RecordField, Stmt, TestDecl, TypeKind, TypeRef, UnOp,
+    BinOp, Block, Effect, Expr, Function, Ident, OptimizeDecl, Param, Program, PromptDecl,
+    RecordDecl, RecordField, Stmt, TestDecl, TypeKind, TypeRef, UnOp,
 };
 
 pub fn parse(tokens: Vec<Token>) -> (Program, DiagnosticBag) {
@@ -28,6 +28,7 @@ impl Parser {
         let mut tests = Vec::new();
         let mut records = Vec::new();
         let mut prompts = Vec::new();
+        let mut optimizes = Vec::new();
         while !self.check(&TokenKind::Eof) {
             if self.check(&TokenKind::Fn) {
                 functions.push(self.function());
@@ -37,13 +38,15 @@ impl Parser {
                 records.push(self.record_decl());
             } else if self.check(&TokenKind::Prompt) {
                 prompts.push(self.prompt_decl());
+            } else if self.check(&TokenKind::Optimize) {
+                optimizes.push(self.optimize_decl());
             } else {
                 let token = self.peek().clone();
                 self.diagnostics.push(
                     Diagnostic::error("E0201", format!("unexpected {}", token.kind.display()))
                         .label(
                             token.span,
-                            "expected `fn`, `record`, `prompt`, or `test` at the top level",
+                            "expected `fn`, `record`, `prompt`, `optimize`, or `test` at the top level",
                         ),
                 );
                 self.recover_top_level();
@@ -55,6 +58,7 @@ impl Parser {
                 tests,
                 records,
                 prompts,
+                optimizes,
             },
             std::mem::take(&mut self.diagnostics),
         )
@@ -151,6 +155,68 @@ impl Parser {
             body: Box::new(body),
             span,
         }
+    }
+
+    fn optimize_decl(&mut self) -> OptimizeDecl {
+        let start = self.peek().span.start;
+        self.expect(&TokenKind::Optimize, "`optimize`");
+        let name_token = self.peek().clone();
+        let name = match &name_token.kind {
+            TokenKind::Str(name) => {
+                self.pos += 1;
+                name.clone()
+            }
+            _ => {
+                self.diagnostics.push(
+                    Diagnostic::error("E0202", "expected a string optimize name")
+                        .label(name_token.span, "write e.g. `optimize \"best\" { ... }`"),
+                );
+                String::new()
+            }
+        };
+        self.expect(&TokenKind::LBrace, "`{` to start an optimize block");
+        self.expect(&TokenKind::Prompt, "`prompt` in optimize block");
+        let prompt = self.ident("prompt name");
+        self.expect(&TokenKind::Semi, "`;` after optimize prompt");
+        self.expect(&TokenKind::Candidates, "`candidates` in optimize block");
+        let candidates = self.string_list("candidate");
+        self.expect(&TokenKind::Semi, "`;` after candidates");
+        self.expect(&TokenKind::Metrics, "`metrics` in optimize block");
+        let metrics = self.string_list("metric");
+        self.expect(&TokenKind::Semi, "`;` after metrics");
+        let end = self.peek().span.end;
+        self.expect(&TokenKind::RBrace, "`}` to close the optimize block");
+        OptimizeDecl {
+            name,
+            prompt,
+            candidates,
+            metrics,
+            span: Span::new(start, end),
+        }
+    }
+
+    fn string_list(&mut self, item: &str) -> Vec<String> {
+        let mut values = Vec::new();
+        loop {
+            let token = self.peek().clone();
+            match &token.kind {
+                TokenKind::Str(value) => {
+                    self.pos += 1;
+                    values.push(value.clone());
+                }
+                _ => {
+                    self.diagnostics.push(
+                        Diagnostic::error("E0202", format!("expected a string {}", item))
+                            .label(token.span, format!("write e.g. \"{}\"", item)),
+                    );
+                    break;
+                }
+            }
+            if !self.match_token(&TokenKind::Comma) {
+                break;
+            }
+        }
+        values
     }
 
     fn params(&mut self) -> Vec<Param> {
@@ -889,6 +955,19 @@ mod tests {
             panic!("expected agent expression");
         };
         assert!(matches!(body.tail.as_deref(), Some(Expr::Chain { .. })));
+    }
+
+    #[test]
+    fn parses_optimize_block() {
+        let (program, errors) = parse_source(
+            "optimize \"best\" { prompt Greet; candidates \"Hello, \", \"Hi, \"; metrics \"greeting\"; }",
+        );
+        assert!(!errors.has_errors(), "{}", errors.render_all("", "t.fi"));
+        assert_eq!(program.optimizes.len(), 1);
+        assert_eq!(program.optimizes[0].name, "best");
+        assert_eq!(program.optimizes[0].prompt.name, "Greet");
+        assert_eq!(program.optimizes[0].candidates.len(), 2);
+        assert_eq!(program.optimizes[0].metrics, vec!["greeting"]);
     }
 
     #[test]

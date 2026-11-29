@@ -4,8 +4,18 @@ use std::fs;
 use fi_diagnostics::{explain, DiagnosticBag};
 use fi_ir::{decode, disassemble, encode, test_function_name};
 use fi_parser::parse;
+use fi_syntax::{Block, Expr, Program as SyntaxProgram, Span, Stmt};
 use fi_typeck::check as typecheck;
 use fi_vm::{run, run_function, VmOptions};
+
+#[derive(Debug, PartialEq)]
+struct OptimizationResult {
+    name: String,
+    prompt: String,
+    candidate: String,
+    passed: usize,
+    total: usize,
+}
 
 pub fn run_cli() -> u8 {
     let args: Vec<String> = env::args().skip(1).collect();
@@ -23,17 +33,19 @@ pub fn run_cli() -> u8 {
             if diagnostics.has_errors() {
                 return 1;
             }
-            let (functions, records, prompts, tests) = program.map_or((0, 0, 0, 0), |p| {
-                (
-                    p.functions.len(),
-                    p.records.len(),
-                    p.prompts.len(),
-                    p.tests.len(),
-                )
-            });
+            let (functions, records, prompts, tests, optimizes) =
+                program.map_or((0, 0, 0, 0, 0), |p| {
+                    (
+                        p.functions.len(),
+                        p.records.len(),
+                        p.prompts.len(),
+                        p.tests.len(),
+                        p.optimizes.len(),
+                    )
+                });
             println!(
-                "fi: checked {} function(s), {} record(s), {} prompt(s), and {} test(s) in `{}`",
-                functions, records, prompts, tests, path
+                "fi: checked {} function(s), {} record(s), {} prompt(s), {} test(s), and {} optimize block(s) in `{}`",
+                functions, records, prompts, tests, optimizes, path
             );
             0
         }
@@ -81,6 +93,50 @@ pub fn run_cli() -> u8 {
             } else {
                 eprintln!("fi: {} test(s) failed", failed);
                 1
+            }
+        }
+        "optimize" => {
+            let Some(path) = args
+                .iter()
+                .find(|arg| !arg.starts_with('-') && arg.as_str() != "optimize")
+                .cloned()
+            else {
+                return usage("optimize needs a source file");
+            };
+            let write = args.iter().any(|arg| arg == "--write");
+            let Ok(source) = fs::read_to_string(&path) else {
+                return fail(format!("cannot read `{}`", path));
+            };
+            let (program, diagnostics) = analyze_source(&source);
+            report(&diagnostics, &source, &path);
+            if diagnostics.has_errors() {
+                return 1;
+            }
+            let Some(program) = program else {
+                return 1;
+            };
+            let results = match optimize_program(&program) {
+                Ok(results) => results,
+                Err(message) => return fail(message),
+            };
+            for result in &results {
+                println!(
+                    "fi: optimize `{}` selected {:?} for `{}` ({}/{} metric test(s) passed)",
+                    result.name, result.candidate, result.prompt, result.passed, result.total
+                );
+            }
+            if !write {
+                return 0;
+            }
+            match apply_optimizations_to_source(&source, &program, &results) {
+                Ok(optimized) => match fs::write(&path, optimized) {
+                    Ok(()) => {
+                        println!("fi: wrote optimized source to `{}`", path);
+                        0
+                    }
+                    Err(error) => fail(format!("cannot write `{}`: {}", path, error)),
+                },
+                Err(message) => fail(message),
             }
         }
         "run" => {
@@ -242,6 +298,238 @@ fn analyze_source(source: &str) -> (Option<fi_syntax::Program>, DiagnosticBag) {
     (Some(program), diagnostics)
 }
 
+fn optimize_program(program: &SyntaxProgram) -> Result<Vec<OptimizationResult>, String> {
+    let mut results = Vec::new();
+    for optimize in &program.optimizes {
+        let mut best: Option<(String, usize)> = None;
+        for candidate in &optimize.candidates {
+            let mut candidate_program = program.clone();
+            if !replace_first_prompt_string(
+                &mut candidate_program,
+                &optimize.prompt.name,
+                candidate,
+            ) {
+                return Err(format!(
+                    "prompt `{}` has no string literal to optimize",
+                    optimize.prompt.name
+                ));
+            }
+            if typecheck(&candidate_program).has_errors() {
+                continue;
+            }
+            let bytecode = fi_codegen::compile(&candidate_program);
+            let mut passed = 0;
+            for metric in &optimize.metrics {
+                if run_function(
+                    &bytecode,
+                    &test_function_name(metric),
+                    &VmOptions::default(),
+                )
+                .is_ok()
+                {
+                    passed += 1;
+                }
+            }
+            let should_replace = match &best {
+                Some((_, best_passed)) => passed > *best_passed,
+                None => true,
+            };
+            if should_replace {
+                best = Some((candidate.clone(), passed));
+            }
+        }
+        let Some((candidate, passed)) = best else {
+            return Err(format!("optimize `{}` has no candidates", optimize.name));
+        };
+        results.push(OptimizationResult {
+            name: optimize.name.clone(),
+            prompt: optimize.prompt.name.clone(),
+            candidate,
+            passed,
+            total: optimize.metrics.len(),
+        });
+    }
+    Ok(results)
+}
+
+fn replace_first_prompt_string(
+    program: &mut SyntaxProgram,
+    prompt_name: &str,
+    value: &str,
+) -> bool {
+    let Some(prompt) = program
+        .prompts
+        .iter_mut()
+        .find(|prompt| prompt.name.name == prompt_name)
+    else {
+        return false;
+    };
+    replace_first_expr_string(prompt.body.as_mut(), value)
+}
+
+fn replace_first_expr_string(expr: &mut Expr, value: &str) -> bool {
+    match expr {
+        Expr::Str(old, _) => {
+            *old = value.to_string();
+            true
+        }
+        Expr::Unary { expr, .. } => replace_first_expr_string(expr, value),
+        Expr::Binary { lhs, rhs, .. } => {
+            replace_first_expr_string(lhs, value) || replace_first_expr_string(rhs, value)
+        }
+        Expr::Call { callee, args, .. } => {
+            replace_first_expr_string(callee, value)
+                || args
+                    .iter_mut()
+                    .any(|arg| replace_first_expr_string(arg, value))
+        }
+        Expr::If {
+            cond,
+            then_branch,
+            else_branch,
+            ..
+        } => {
+            replace_first_expr_string(cond, value)
+                || replace_first_block_string(then_branch, value)
+                || else_branch
+                    .as_mut()
+                    .is_some_and(|block| replace_first_block_string(block, value))
+        }
+        Expr::Block(block) => replace_first_block_string(block, value),
+        Expr::Tensor(items, _) => items
+            .iter_mut()
+            .any(|item| replace_first_expr_string(item, value)),
+        Expr::Agent { body, .. } | Expr::Chain { body, .. } => {
+            replace_first_block_string(body, value)
+        }
+        Expr::FieldAccess { value: inner, .. } => replace_first_expr_string(inner, value),
+        _ => false,
+    }
+}
+
+fn replace_first_block_string(block: &mut Block, value: &str) -> bool {
+    for stmt in &mut block.stmts {
+        if replace_first_stmt_string(stmt, value) {
+            return true;
+        }
+    }
+    block
+        .tail
+        .as_mut()
+        .is_some_and(|tail| replace_first_expr_string(tail, value))
+}
+
+fn replace_first_stmt_string(stmt: &mut Stmt, value: &str) -> bool {
+    match stmt {
+        Stmt::Let { value: expr, .. }
+        | Stmt::Expr { value: expr, .. }
+        | Stmt::Return { value: expr, .. } => replace_first_expr_string(expr, value),
+        Stmt::While { body, .. } => replace_first_block_string(body, value),
+        Stmt::Assert { .. } | Stmt::Check { .. } => false,
+    }
+}
+
+fn first_prompt_string_span(program: &SyntaxProgram, prompt_name: &str) -> Option<Span> {
+    let prompt = program
+        .prompts
+        .iter()
+        .find(|prompt| prompt.name.name == prompt_name)?;
+    first_expr_string_span(&prompt.body)
+}
+
+fn first_expr_string_span(expr: &Expr) -> Option<Span> {
+    match expr {
+        Expr::Str(_, span) => Some(*span),
+        Expr::Unary { expr, .. } => first_expr_string_span(expr),
+        Expr::Binary { lhs, rhs, .. } => {
+            first_expr_string_span(lhs).or_else(|| first_expr_string_span(rhs))
+        }
+        Expr::Call { callee, args, .. } => first_expr_string_span(callee)
+            .or_else(|| args.iter().find_map(first_expr_string_span)),
+        Expr::If {
+            cond,
+            then_branch,
+            else_branch,
+            ..
+        } => first_expr_string_span(cond)
+            .or_else(|| first_block_string_span(then_branch))
+            .or_else(|| {
+                else_branch
+                    .as_ref()
+                    .and_then(|block| first_block_string_span(block))
+            }),
+        Expr::Block(block) => first_block_string_span(block),
+        Expr::Tensor(items, _) => items.iter().find_map(first_expr_string_span),
+        Expr::Agent { body, .. } | Expr::Chain { body, .. } => first_block_string_span(body),
+        Expr::FieldAccess { value, .. } => first_expr_string_span(value),
+        _ => None,
+    }
+}
+
+fn first_block_string_span(block: &Block) -> Option<Span> {
+    block
+        .stmts
+        .iter()
+        .find_map(first_stmt_string_span)
+        .or_else(|| {
+            block
+                .tail
+                .as_ref()
+                .and_then(|tail| first_expr_string_span(tail))
+        })
+}
+
+fn first_stmt_string_span(stmt: &Stmt) -> Option<Span> {
+    match stmt {
+        Stmt::Let { value, .. }
+        | Stmt::Expr { value, .. }
+        | Stmt::Return { value, .. } => first_expr_string_span(value),
+        Stmt::While { body, .. } => first_block_string_span(body),
+        Stmt::Assert { .. } | Stmt::Check { .. } => None,
+    }
+}
+
+fn apply_optimizations_to_source(
+    source: &str,
+    program: &SyntaxProgram,
+    results: &[OptimizationResult],
+) -> Result<String, String> {
+    let mut patches = Vec::new();
+    for result in results {
+        let span = first_prompt_string_span(program, &result.prompt).ok_or_else(|| {
+            format!(
+                "prompt `{}` has no string literal to optimize",
+                result.prompt
+            )
+        })?;
+        patches.push((span, format!("\"{}\"", escape_source_string(&result.candidate))));
+    }
+    patches.sort_by_key(|(span, _)| std::cmp::Reverse(span.start));
+    let mut optimized = source.to_string();
+    for (span, replacement) in patches {
+        if span.start > span.end || span.end > optimized.len() {
+            return Err("invalid source span while writing optimized source".to_string());
+        }
+        optimized.replace_range(span.start..span.end, &replacement);
+    }
+    Ok(optimized)
+}
+
+fn escape_source_string(value: &str) -> String {
+    let mut escaped = String::new();
+    for ch in value.chars() {
+        match ch {
+            '\\' => escaped.push_str("\\\\"),
+            '"' => escaped.push_str("\\\""),
+            '\n' => escaped.push_str("\\n"),
+            '\t' => escaped.push_str("\\t"),
+            '\r' => escaped.push_str("\\r"),
+            _ => escaped.push(ch),
+        }
+    }
+    escaped
+}
+
 fn report(diagnostics: &DiagnosticBag, source: &str, file: &str) {
     if diagnostics.is_empty() {
         return;
@@ -270,6 +558,8 @@ fn print_help() {
     println!("usage:");
     println!("  fi check <file.fi>          check types, effects, and tensor shapes");
     println!("  fi test <file.fi>           run source-level test blocks");
+    println!("  fi optimize <file.fi> [--write]");
+    println!("                             score prompt candidates against test metrics");
     println!("  fi run <file.fi> [--trace] [--trace-jsonl] [--stream] [--seed N]");
     println!("                             compile and run a program");
     println!("  fi build <file.fi> -o out   emit FIBC bytecode");
@@ -336,6 +626,31 @@ mod tests {
             run_example(include_str!("../../../examples/branch.fi")).unwrap(),
             Value::Int(0)
         );
+    }
+
+    #[test]
+    fn optimizer_selects_metric_passing_candidate() {
+        let source = "prompt Greet(name: str) -> str { \"Hello, \" + name } test \"greeting\" { @@assert Greet(\"Fi\") == \"Hello, Fi\", \"greeting\"; } optimize \"best\" { prompt Greet; candidates \"Hi, \", \"Hello, \"; metrics \"greeting\"; }";
+        let (program, diagnostics) = analyze_source(source);
+        assert!(
+            !diagnostics.has_errors(),
+            "{}",
+            diagnostics.render_all(source, "optimize.fi")
+        );
+        let program = program.unwrap();
+        let results = optimize_program(&program).unwrap();
+        assert_eq!(
+            results,
+            vec![OptimizationResult {
+                name: "best".to_string(),
+                prompt: "Greet".to_string(),
+                candidate: "Hello, ".to_string(),
+                passed: 1,
+                total: 1,
+            }]
+        );
+        let optimized = apply_optimizations_to_source(source, &program, &results).unwrap();
+        assert!(optimized.contains("\"Hello, \" + name"));
     }
 
     #[test]

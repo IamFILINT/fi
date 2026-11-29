@@ -221,6 +221,7 @@ pub fn explain(code: &str) -> Option<&'static str> {
         "E0308" => "Unknown type name. Use a built-in type or a declared record.",
         "E0309" => "Invalid record field. Declare the field on the record before accessing it.",
         "E0310" => "Invalid schema. Use `schema(\"RecordName\")` with a declared record.",
+        "E0311" => "Invalid optimizer. An `optimize` block must name a declared prompt, provide at least one candidate, and use existing tests as metrics.",
         "E0401" => "Undeclared effect. Add the effect to the function's `effects` clause.",
         "E0402" => "Unknown effect. Fi effects are `io` and `agent`.",
         "E0403" => "`ask`, `ask_as`, and `emit` may only be used inside an `agent` block.",

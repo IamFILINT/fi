@@ -12,6 +12,9 @@ pub enum TokenKind {
     Record,
     Prompt,
     Chain,
+    Optimize,
+    Candidates,
+    Metrics,
     If,
     Else,
     While,
@@ -72,6 +75,9 @@ impl TokenKind {
             Self::Record => "record",
             Self::Prompt => "prompt",
             Self::Chain => "chain",
+            Self::Optimize => "optimize",
+            Self::Candidates => "candidates",
+            Self::Metrics => "metrics",
             Self::If => "if",
             Self::Else => "else",
             Self::While => "while",
@@ -217,6 +223,9 @@ impl<'a> Lexer<'a> {
             "record" => TokenKind::Record,
             "prompt" => TokenKind::Prompt,
             "chain" => TokenKind::Chain,
+            "optimize" => TokenKind::Optimize,
+            "candidates" => TokenKind::Candidates,
+            "metrics" => TokenKind::Metrics,
             "if" => TokenKind::If,
             "else" => TokenKind::Else,
             "while" => TokenKind::While,
@@ -421,6 +430,16 @@ mod tests {
         assert!(!errors.has_errors());
         assert_eq!(tokens[0].kind, TokenKind::Prompt);
         assert!(tokens.iter().any(|t| t.kind == TokenKind::Chain));
+    }
+
+    #[test]
+    fn lexes_optimize_keywords() {
+        let (tokens, errors) =
+            tokenize("optimize \"best\" { candidates \"a\"; metrics \"m\"; }");
+        assert!(!errors.has_errors());
+        assert_eq!(tokens[0].kind, TokenKind::Optimize);
+        assert!(tokens.iter().any(|t| t.kind == TokenKind::Candidates));
+        assert!(tokens.iter().any(|t| t.kind == TokenKind::Metrics));
     }
 
     #[test]

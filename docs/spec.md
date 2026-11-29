@@ -10,7 +10,7 @@ with `;`, but a trailing expression does not.
 - Floats: digits `.` digits
 - Strings: `"..."` with `\\`, `\"`, `\n`, `\t`
 - Comments: `//` to end of line, `/* ... */`
-- Keywords: `fn`, `let`, `test`, `record`, `prompt`, `chain`, `if`, `else`, `while`, `return`, `assert`, `check`, `agent`, `effects`, `true`, `false`
+- Keywords: `fn`, `let`, `test`, `record`, `prompt`, `chain`, `optimize`, `candidates`, `metrics`, `if`, `else`, `while`, `return`, `assert`, `check`, `agent`, `effects`, `true`, `false`
 
 ## Types
 
@@ -150,6 +150,32 @@ Test bodies may use `io` and `agent` effects without an `effects` clause.
 `fi test <file.fi>` typechecks the source and runs every test block against the
 same deterministic VM used by `fi run`. No `main` function is required.
 
+## Optimization
+
+Top-level `optimize` blocks score candidate strings for a prompt using test blocks
+as metrics:
+
+```
+prompt Greeting(name: str) -> str { "Hello, " + name }
+
+test "greeting" {
+    @@assert Greeting("Fi") == "Hello, Fi", "canonical greeting";
+}
+
+optimize "greeting" {
+    prompt Greeting;
+    candidates "Hi, ", "Hello, ";
+    metrics "greeting";
+}
+```
+
+`fi optimize <file.fi>` replaces the first string literal in the target prompt body
+with each candidate, compiles the result, and runs each named test. The candidate
+passing the most metric tests wins; ties keep the earlier candidate. Each prompt may
+be optimized once. `fi optimize <file.fi> --write` patches the winning string literal
+into the source file. Invalid targets, empty candidate or metric lists, unknown tests,
+and duplicate prompt targets fail with `E0311`.
+
 ## Builtins
 
 | Function | Signature | Effect |
@@ -198,7 +224,7 @@ Diagnostics use stable codes:
 
 - `E01xx` lexing
 - `E02xx` parsing
-- `E03xx` typing
+- `E03xx` typing, including `E0311` invalid `optimize` blocks
 - `E04xx` effects, including `E0403` agent scope and `E0406` impure prompt bodies
 - `E05xx` tensor shapes
 - `E06xx` tests

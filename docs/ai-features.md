@@ -23,12 +23,7 @@ large surface area of provider-specific prompting syntax.
 | Trace provenance | LMQL inference certificates | `fi run --trace-jsonl` | Implemented |
 | Streaming events | BAML/LMQL streaming | `fi run --stream` with deterministic chunk events | Implemented |
 | Source-level tests | BAML `test` blocks | `test "name" { ... @@assert ... }` | Implemented |
-
-## Planned next
-
-| Feature | Source inspiration | Proposed Fi shape |
-| --- | --- | --- |
-| Metric-driven optimization | DSPy compilers | `optimize fn` with declared metrics |
+| Metric-driven optimization | DSPy compilers | `optimize "name" { prompt Greet; candidates "..."; metrics "test"; }` | Implemented |
 
 ## Deferred
 
@@ -37,7 +32,7 @@ large surface area of provider-specific prompting syntax.
 | Full regex engine and grammar/CFG constraints | The dependency-free subset covers literals, classes, quantifiers, anchors, and escapes; full support needs a new dependency or a substantial parser. |
 | Provider-specific retry/fallback policies | Belongs in the host API/config layer, not the language surface. |
 | Multimodal literals | Needs a stable blob/reference type and provider protocol. |
-| Automatic prompt optimization | Needs a metric harness and provider access; kept as a future compiler pass. |
+| Provider-backed prompt optimization | The deterministic source-test harness is implemented; live provider scoring remains a host/API concern. |
 
 ## Design rules
 
@@ -46,3 +41,4 @@ large surface area of provider-specific prompting syntax.
 - Validation failures are diagnostics, not exceptions: `assert` is fatal (`R0009`), `check` is trace-visible and non-fatal.
 - Constraints are values produced by pure builtins and consumed by `ask`, so they compose in one call.
 - Regex validation is dependency-free and deliberately partial; invalid patterns and failed matches are `R0010`.
+- Optimization stays deterministic: candidate scoring uses source tests and the same VM as `fi test`; ties keep earlier candidates.

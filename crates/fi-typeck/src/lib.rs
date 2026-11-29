@@ -80,6 +80,7 @@ pub fn check(program: &Program) -> DiagnosticBag {
     checker.check_prompts();
     checker.check_functions();
     checker.check_tests();
+    checker.check_optimizations();
     checker.diagnostics
 }
 
@@ -283,6 +284,59 @@ impl<'a> TypeChecker<'a> {
             self.in_agent = false;
             let mut env = vec![HashMap::new()];
             self.check_block(&test.body, &mut env);
+        }
+    }
+
+    fn check_optimizations(&mut self) {
+        let optimizes = self.program.optimizes.clone();
+        let mut targets = HashSet::new();
+        for optimize in &optimizes {
+            if !self
+                .program
+                .prompts
+                .iter()
+                .any(|prompt| prompt.name.name == optimize.prompt.name)
+            {
+                self.diagnostics.push(
+                    Diagnostic::error(
+                        "E0311",
+                        format!("unknown prompt `{}` in optimize block", optimize.prompt.name),
+                    )
+                    .label(optimize.prompt.span, "declare this prompt first"),
+                );
+            }
+            if !targets.insert(optimize.prompt.name.clone()) {
+                self.diagnostics.push(
+                    Diagnostic::error(
+                        "E0311",
+                        format!("duplicate optimize target `{}`", optimize.prompt.name),
+                    )
+                    .label(optimize.span, "optimize each prompt at most once"),
+                );
+            }
+            if optimize.candidates.is_empty() {
+                self.diagnostics.push(
+                    Diagnostic::error("E0311", "optimize block needs at least one candidate")
+                        .label(optimize.span, "add one or more candidate strings"),
+                );
+            }
+            if optimize.metrics.is_empty() {
+                self.diagnostics.push(
+                    Diagnostic::error("E0311", "optimize block needs at least one metric")
+                        .label(optimize.span, "name one or more existing tests"),
+                );
+            }
+            for metric in &optimize.metrics {
+                if !self.program.tests.iter().any(|test| test.name == *metric) {
+                    self.diagnostics.push(
+                        Diagnostic::error(
+                            "E0311",
+                            format!("unknown metric test `{}`", metric),
+                        )
+                        .label(optimize.span, "declare a test with this name"),
+                    );
+                }
+            }
         }
     }
 
@@ -999,6 +1053,20 @@ mod tests {
     fn accepts_test_blocks() {
         let errors = check_source("test \"ok\" { @@assert 1 == 1, \"math\"; }");
         assert!(!errors.has_errors(), "{}", errors.render_all("", "t.fi"));
+    }
+
+    #[test]
+    fn accepts_optimize_blocks() {
+        let source = "prompt Greet(name: str) -> str { \"Hello, \" + name } test \"greeting\" { @@assert Greet(\"Fi\") == \"Hello, Fi\", \"greeting\"; } optimize \"best\" { prompt Greet; candidates \"Hello, \", \"Hi, \"; metrics \"greeting\"; }";
+        let errors = check_source(source);
+        assert!(!errors.has_errors(), "{}", errors.render_all("", "t.fi"));
+    }
+
+    #[test]
+    fn rejects_unknown_optimize_metric() {
+        let source = "prompt Greet(name: str) -> str { \"Hello\" } optimize \"best\" { prompt Greet; candidates \"Hello\"; metrics \"missing\"; }";
+        let errors = check_source(source);
+        assert!(errors.render_all("", "t.fi").contains("E0311"));
     }
 
     #[test]

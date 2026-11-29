@@ -1,0 +1,13 @@
+prompt Greet(name: str) -> str { "Hello, " + name }
+
+test "greeting" {
+  @@assert Greet("Fi") == "Hello, Fi", "canonical greeting";
+}
+
+optimize "greeting" {
+  prompt Greet;
+  candidates "Hi, ", "Hello, ";
+  metrics "greeting";
+}
+
+fn main() -> int { 0 }

@@ -30,6 +30,8 @@ jobs:
         run: cargo run --quiet --release -p fi-cli -- run examples/prompts.fi
       - name: Source-level tests
         run: cargo run --quiet --release -p fi-cli -- test examples/tests.fi
+      - name: Optimize prompts
+        run: cargo run --quiet --release -p fi-cli -- optimize examples/optimize.fi
       - name: Structured trace
         run: cargo run --quiet --release -p fi-cli -- run examples/validation.fi --trace-jsonl --seed 0
       - name: Streaming trace

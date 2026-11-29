@@ -9,6 +9,8 @@ Semantic Versioning.
 ### Added
 
 - `fi run --stream` emits deterministic chunk events for `ask` responses.
+- `optimize` blocks and `fi optimize` score prompt candidates against source-level
+  test metrics, with optional `--write` source patching.
 
 ## [0.2.0] - 2026-11-29
 
