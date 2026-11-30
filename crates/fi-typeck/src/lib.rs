@@ -104,9 +104,7 @@ fn expr_always_returns(expr: &Expr) -> bool {
             ..
         } => {
             block_always_returns(then_branch)
-                && else_branch
-                    .as_ref()
-                    .is_some_and(|block| block_always_returns(block))
+                && else_branch.as_ref().is_some_and(block_always_returns)
         }
         Expr::Unary { expr, .. } | Expr::FieldAccess { value: expr, .. } => {
             expr_always_returns(expr)
@@ -157,9 +155,7 @@ fn expr_has_str_literal(expr: &Expr) -> bool {
         } => {
             expr_has_str_literal(cond)
                 || block_has_str_literal(then_branch)
-                || else_branch
-                    .as_ref()
-                    .is_some_and(|block| block_has_str_literal(block))
+                || else_branch.as_ref().is_some_and(block_has_str_literal)
         }
         Expr::Unary { expr, .. } | Expr::FieldAccess { value: expr, .. } => {
             expr_has_str_literal(expr)

@@ -4,8 +4,8 @@ use fi_ir::{
     test_function_name, tool_function_name, Function as IrFunction, Op, Program as IrProgram, Value,
 };
 use fi_syntax::{
-    BinOp, Block, Expr, Function, Ident, Program, RecordDecl, Span, Stmt, TestDecl, ToolDecl,
-    TypeKind, TypeRef, UnOp,
+    BinOp, Block, Expr, Function, Ident, Program, RecordDecl, Stmt, TestDecl, ToolDecl, TypeKind,
+    TypeRef, UnOp,
 };
 
 pub fn compile(program: &Program) -> IrProgram {
@@ -426,7 +426,7 @@ fn substitute_expr(expr: &Expr, params: &[String], args: &[Expr]) -> Expr {
             span,
         } => Expr::Call {
             callee: Box::new(match &**callee {
-                Expr::Var(id) if params.iter().any(|param| param == &id.name) => (*callee).clone(),
+                Expr::Var(id) if params.iter().any(|param| param == &id.name) => (**callee).clone(),
                 _ => substitute_expr(callee, params, args),
             }),
             args: call_args
@@ -541,6 +541,7 @@ fn substitute_block(block: &Block, params: &[String], args: &[Expr]) -> Block {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use fi_syntax::Span;
 
     #[test]
     fn compiles_arithmetic() {
