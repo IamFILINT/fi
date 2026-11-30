@@ -3,6 +3,29 @@ use std::collections::{HashMap, HashSet};
 use fi_diagnostics::{Diagnostic, DiagnosticBag, Span};
 use fi_syntax::{BinOp, Block, Effect, Expr, Function, Program, Stmt, TypeKind, TypeRef, UnOp};
 
+const BUILTINS: &[&str] = &[
+    "print",
+    "emit",
+    "ask",
+    "ask_as",
+    "schema",
+    "tools",
+    "ask_tool",
+    "choices",
+    "max_tokens",
+    "stop_at",
+    "regex",
+    "decoder",
+    "tensor_fill",
+    "tensor_add",
+    "tensor_sum",
+    "tensor_shape",
+];
+
+fn is_builtin(name: &str) -> bool {
+    BUILTINS.contains(&name)
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Ty {
     Int,
@@ -68,6 +91,104 @@ struct Signature {
 struct BlockInfo {
     ty: Ty,
     returns: bool,
+}
+
+fn expr_always_returns(expr: &Expr) -> bool {
+    match expr {
+        Expr::Block(block) | Expr::Agent { body: block, .. } | Expr::Chain { body: block, .. } => {
+            block_always_returns(block)
+        }
+        Expr::If {
+            then_branch,
+            else_branch,
+            ..
+        } => {
+            block_always_returns(then_branch)
+                && else_branch
+                    .as_ref()
+                    .is_some_and(|block| block_always_returns(block))
+        }
+        Expr::Unary { expr, .. } | Expr::FieldAccess { value: expr, .. } => {
+            expr_always_returns(expr)
+        }
+        Expr::Binary { lhs, rhs, .. } => expr_always_returns(lhs) || expr_always_returns(rhs),
+        Expr::Call { callee, args, .. } => {
+            expr_always_returns(callee) || args.iter().any(expr_always_returns)
+        }
+        Expr::Tensor(items, _) => items.iter().any(expr_always_returns),
+        Expr::Int(_, _)
+        | Expr::Float(_, _)
+        | Expr::Bool(_, _)
+        | Expr::Str(_, _)
+        | Expr::Unit(_)
+        | Expr::Var(_) => false,
+    }
+}
+
+fn block_always_returns(block: &Block) -> bool {
+    if block.stmts.iter().any(|stmt| match stmt {
+        Stmt::Return { .. } => true,
+        Stmt::Let { value, .. } | Stmt::Expr { value, .. } => expr_always_returns(value),
+        Stmt::While { .. } | Stmt::Assert { .. } | Stmt::Check { .. } => false,
+    }) {
+        return true;
+    }
+    block
+        .tail
+        .as_deref()
+        .is_some_and(expr_always_returns)
+}
+
+fn expr_has_str_literal(expr: &Expr) -> bool {
+    match expr {
+        Expr::Str(_, _) => true,
+        Expr::Block(block) | Expr::Agent { body: block, .. } | Expr::Chain { body: block, .. } => {
+            block.stmts.iter().any(|stmt| match stmt {
+                Stmt::Let { value, .. } | Stmt::Expr { value, .. } => expr_has_str_literal(value),
+                Stmt::Assert { cond, .. } | Stmt::Check { cond, .. } => expr_has_str_literal(cond),
+                Stmt::Return { value, .. } => expr_has_str_literal(value),
+                Stmt::While { cond, body, .. } => {
+                    expr_has_str_literal(cond) || block_has_str_literal(body)
+                }
+            }) || block.tail.as_deref().is_some_and(expr_has_str_literal)
+        }
+        Expr::If {
+            cond,
+            then_branch,
+            else_branch,
+            ..
+        } => {
+            expr_has_str_literal(cond)
+                || block_has_str_literal(then_branch)
+                || else_branch
+                    .as_ref()
+                    .is_some_and(|block| block_has_str_literal(block))
+        }
+        Expr::Unary { expr, .. } | Expr::FieldAccess { value: expr, .. } => {
+            expr_has_str_literal(expr)
+        }
+        Expr::Binary { lhs, rhs, .. } => {
+            expr_has_str_literal(lhs) || expr_has_str_literal(rhs)
+        }
+        Expr::Call { callee, args, .. } => {
+            expr_has_str_literal(callee) || args.iter().any(expr_has_str_literal)
+        }
+        Expr::Tensor(items, _) => items.iter().any(expr_has_str_literal),
+        Expr::Int(_, _) | Expr::Float(_, _) | Expr::Bool(_, _) | Expr::Unit(_) | Expr::Var(_) => {
+            false
+        }
+    }
+}
+
+fn block_has_str_literal(block: &Block) -> bool {
+    block.stmts.iter().any(|stmt| match stmt {
+        Stmt::Let { value, .. } | Stmt::Expr { value, .. } => expr_has_str_literal(value),
+        Stmt::Return { value, .. } => expr_has_str_literal(value),
+        Stmt::Assert { cond, .. } | Stmt::Check { cond, .. } => expr_has_str_literal(cond),
+        Stmt::While { cond, body, .. } => {
+            expr_has_str_literal(cond) || block_has_str_literal(body)
+        }
+    }) || block.tail.as_deref().is_some_and(expr_has_str_literal)
 }
 
 #[derive(Clone)]
@@ -152,7 +273,15 @@ impl<'a> TypeChecker<'a> {
                 }
                 fields.push((field.name.name.clone(), ty));
             }
-            if self.records.contains_key(&name) {
+            if is_builtin(&name) {
+                self.diagnostics.push(
+                    Diagnostic::error(
+                        "E0307",
+                        format!("`{}` is a builtin and cannot be redeclared", name),
+                    )
+                    .label(record.name.span, "choose a different record name"),
+                );
+            } else if self.records.contains_key(&name) {
                 self.diagnostics.push(
                     Diagnostic::error("E0307", format!("duplicate record `{}`", name))
                         .label(record.name.span, "this name is already declared"),
@@ -164,60 +293,57 @@ impl<'a> TypeChecker<'a> {
 
     fn collect_signatures(&mut self) {
         for function in &self.program.functions {
+            let name = function.name.name.clone();
             let params = function
                 .params
                 .iter()
                 .map(|p| self.convert_type(&p.ty))
                 .collect();
             let ret = self.convert_type(&function.ret);
-            if self
-                .signatures
-                .insert(
-                    function.name.name.clone(),
-                    Signature {
-                        params,
-                        ret,
-                        effects: function.effects.clone(),
-                    },
-                )
-                .is_some()
-            {
-                self.diagnostics.push(
-                    Diagnostic::error(
-                        "E0307",
-                        format!("duplicate function `{}`", function.name.name),
-                    )
-                    .label(function.name.span, "this name is already declared"),
-                );
-            }
+            self.report_declaration_conflict(&name, function.name.span);
+            self.signatures.insert(
+                name,
+                Signature {
+                    params,
+                    ret,
+                    effects: function.effects.clone(),
+                },
+            );
         }
         for prompt in &self.program.prompts {
+            let name = prompt.name.name.clone();
             let params = prompt
                 .params
                 .iter()
                 .map(|p| self.convert_type(&p.ty))
                 .collect();
             let ret = self.convert_type(&prompt.ret);
-            if self
-                .signatures
-                .insert(
-                    prompt.name.name.clone(),
-                    Signature {
-                        params,
-                        ret,
-                        effects: Vec::new(),
-                    },
+            self.report_declaration_conflict(&name, prompt.name.span);
+            self.signatures.insert(
+                name,
+                Signature {
+                    params,
+                    ret,
+                    effects: Vec::new(),
+                },
+            );
+        }
+    }
+
+    fn report_declaration_conflict(&mut self, name: &str, span: Span) {
+        if is_builtin(name) {
+            self.diagnostics.push(
+                Diagnostic::error(
+                    "E0307",
+                    format!("`{}` is a builtin and cannot be redeclared", name),
                 )
-                .is_some()
-            {
-                self.diagnostics.push(
-                    Diagnostic::error(
-                        "E0307",
-                        format!("duplicate declaration `{}`", prompt.name.name),
-                    )
-                    .label(prompt.name.span, "this name is already declared"),
-                );
-            }
+                .label(span, "choose a different declaration name"),
+            );
+        } else if self.signatures.contains_key(name) || self.records.contains_key(name) {
+            self.diagnostics.push(
+                Diagnostic::error("E0307", format!("duplicate declaration `{}`", name))
+                    .label(span, "this name is already declared"),
+            );
         }
     }
 
@@ -255,7 +381,15 @@ impl<'a> TypeChecker<'a> {
                 params.push(ty);
             }
             let ret = self.convert_type(&tool.ret);
-            if self.signatures.contains_key(&tool.name.name)
+            if is_builtin(&tool.name.name) {
+                self.diagnostics.push(
+                    Diagnostic::error(
+                        "E0307",
+                        format!("`{}` is a builtin and cannot be redeclared", tool.name.name),
+                    )
+                    .label(tool.name.span, "choose a different tool name"),
+                );
+            } else if self.signatures.contains_key(&tool.name.name)
                 || self.tool_signatures.contains_key(&tool.name.name)
                 || self.records.contains_key(&tool.name.name)
             {
@@ -337,17 +471,19 @@ impl<'a> TypeChecker<'a> {
     fn check_prompts(&mut self) {
         let prompts = self.program.prompts.clone();
         for prompt in &prompts {
+            let Some(signature) = self.signatures.get(&prompt.name.name).cloned() else {
+                continue;
+            };
             self.current_ret = Ty::Unit;
             self.declared_effects = HashSet::new();
             self.used_effects.clear();
             self.in_agent = false;
             let mut env = vec![HashMap::new()];
-            for param in &prompt.params {
-                let ty = self.convert_type(&param.ty);
-                self.declare(&mut env, &param.name.name, ty, param.name.span);
+            for (param, ty) in prompt.params.iter().zip(&signature.params) {
+                self.declare(&mut env, &param.name.name, ty.clone(), param.name.span);
             }
             let ty = self.check_expr(&prompt.body, &mut env);
-            let ret = self.convert_type(&prompt.ret);
+            let ret = signature.ret;
             self.unify(&ty, &ret, prompt.body.span(), "prompt return type");
             if !self.used_effects.is_empty() {
                 self.diagnostics.push(
@@ -400,6 +536,20 @@ impl<'a> TypeChecker<'a> {
                     .label(optimize.prompt.span, "declare this prompt first"),
                 );
             }
+            if self.program.prompts.iter().any(|prompt| {
+                prompt.name.name == optimize.prompt.name && !expr_has_str_literal(&prompt.body)
+            }) {
+                self.diagnostics.push(
+                    Diagnostic::error(
+                        "E0311",
+                        format!(
+                            "prompt `{}` has no string literal to optimize",
+                            optimize.prompt.name
+                        ),
+                    )
+                    .label(optimize.prompt.span, "add a string literal to this prompt"),
+                );
+            }
             if !targets.insert(optimize.prompt.name.clone()) {
                 self.diagnostics.push(
                     Diagnostic::error(
@@ -433,16 +583,18 @@ impl<'a> TypeChecker<'a> {
     }
 
     fn check_function(&mut self, function: &Function) {
-        let ret = self.convert_type(&function.ret);
+        let Some(signature) = self.signatures.get(&function.name.name).cloned() else {
+            return;
+        };
+        let ret = signature.ret;
         self.current_ret = ret.clone();
         self.declared_effects = function.effects.iter().copied().collect();
         self.used_effects.clear();
         self.in_agent = false;
 
         let mut env = vec![HashMap::new()];
-        for param in &function.params {
-            let ty = self.convert_type(&param.ty);
-            self.declare(&mut env, &param.name.name, ty, param.name.span);
+        for (param, ty) in function.params.iter().zip(&signature.params) {
+            self.declare(&mut env, &param.name.name, ty.clone(), param.name.span);
         }
 
         let info = self.check_block(&function.body, &mut env);
@@ -484,7 +636,6 @@ impl<'a> TypeChecker<'a> {
 
     fn check_block(&mut self, block: &Block, env: &mut Vec<HashMap<String, Ty>>) -> BlockInfo {
         env.push(HashMap::new());
-        let mut returns = false;
         for stmt in &block.stmts {
             match stmt {
                 Stmt::Let {
@@ -508,7 +659,6 @@ impl<'a> TypeChecker<'a> {
                     let ty = self.check_expr(value, env);
                     let ret = self.current_ret.clone();
                     self.unify(&ty, &ret, *span, "return value");
-                    returns = true;
                 }
                 Stmt::While { cond, body, span } => {
                     let cond_ty = self.check_expr(cond, env);
@@ -531,7 +681,10 @@ impl<'a> TypeChecker<'a> {
             None => Ty::Unit,
         };
         env.pop();
-        BlockInfo { ty, returns }
+        BlockInfo {
+            ty,
+            returns: block_always_returns(block),
+        }
     }
 
     fn check_expr(&mut self, expr: &Expr, env: &mut Vec<HashMap<String, Ty>>) -> Ty {
@@ -769,6 +922,17 @@ impl<'a> TypeChecker<'a> {
             }
         };
 
+        if self.lookup(env, &name).is_some() {
+            for arg in args {
+                self.check_expr(arg, env);
+            }
+            self.diagnostics.push(
+                Diagnostic::error("E0305", format!("`{}` is not callable", name))
+                    .label(callee.span(), "this call resolves to a local binding"),
+            );
+            return Ty::Error;
+        }
+
         if name == "tools" {
             if args.is_empty() {
                 self.diagnostics.push(
@@ -822,6 +986,9 @@ impl<'a> TypeChecker<'a> {
             }
             "emit" => {
                 self.require_effect(Effect::Agent, span);
+                if !self.in_agent {
+                    self.agent_scope_error(span);
+                }
                 if arg_tys.len() != 1 {
                     return self.arity_error(span, 1, arg_tys.len());
                 }
@@ -830,6 +997,9 @@ impl<'a> TypeChecker<'a> {
             }
             "ask" => {
                 self.require_effect(Effect::Agent, span);
+                if !self.in_agent {
+                    self.agent_scope_error(span);
+                }
                 if arg_tys.is_empty() {
                     return self.arity_error(span, 1, 0);
                 }
@@ -849,7 +1019,7 @@ impl<'a> TypeChecker<'a> {
                     }
                     Some(Expr::Str(name, span)) => {
                         self.diagnostics.push(
-                            Diagnostic::error("E0308", format!("unknown type `{}`", name))
+                            Diagnostic::error("E0310", format!("unknown schema `{}`", name))
                                 .label(*span, "declare it with `record` first"),
                         );
                         Ty::Error
@@ -865,6 +1035,9 @@ impl<'a> TypeChecker<'a> {
             }
             "ask_as" => {
                 self.require_effect(Effect::Agent, span);
+                if !self.in_agent {
+                    self.agent_scope_error(span);
+                }
                 if arg_tys.len() != 2 {
                     return self.arity_error(span, 2, arg_tys.len());
                 }
@@ -882,6 +1055,9 @@ impl<'a> TypeChecker<'a> {
             }
             "ask_tool" => {
                 self.require_effect(Effect::Agent, span);
+                if !self.in_agent {
+                    self.agent_scope_error(span);
+                }
                 if arg_tys.len() != 2 {
                     return self.arity_error(span, 2, arg_tys.len());
                 }
@@ -1094,11 +1270,8 @@ impl<'a> TypeChecker<'a> {
         );
     }
 
-    fn require_effect(&mut self, effect: Effect, span: Span) {
+    fn require_effect(&mut self, effect: Effect, _span: Span) {
         self.used_effects.insert(effect);
-        if !self.in_agent && effect == Effect::Agent {
-            self.agent_scope_error(span);
-        }
     }
 
     fn unify(&mut self, a: &Ty, b: &Ty, span: Span, context: &str) -> bool {
@@ -1324,5 +1497,67 @@ mod tests {
         let source = "tool Search(query: str) -> str { query } fn run() -> unit effects agent { agent \"a\" { let answer: str = ask_tool(\"q\", tools(Search, Search)); } }";
         let errors = check_source(source);
         assert!(errors.render_all("", "t.fi").contains("E0312"));
+    }
+
+    #[test]
+    fn rejects_local_binding_used_as_call() {
+        let errors = check_source("fn main() -> int { let foo = 1; foo() }");
+        assert!(errors.render_all("", "t.fi").contains("E0305"));
+    }
+
+    #[test]
+    fn rejects_builtin_redeclaration() {
+        let errors = check_source("fn print(value: str) -> int { 1 }");
+        assert!(errors.render_all("", "t.fi").contains("E0307"));
+    }
+
+    #[test]
+    fn rejects_builtin_record_name() {
+        let errors = check_source("record print { x: int }");
+        assert!(errors.render_all("", "t.fi").contains("E0307"));
+    }
+
+    #[test]
+    fn rejects_record_function_name_collision() {
+        let errors = check_source("record R { x: int } fn R() -> int { 1 }");
+        assert!(errors.render_all("", "t.fi").contains("E0307"));
+    }
+
+    #[test]
+    fn accepts_agent_effect_function_call_outside_agent_block() {
+        let errors = check_source("fn helper() -> int effects agent { 1 } fn main() -> int effects agent { helper() }");
+        assert!(!errors.has_errors(), "{}", errors.render_all("", "t.fi"));
+    }
+
+    #[test]
+    fn accepts_chain_outside_agent_block() {
+        let errors = check_source("fn main() -> int effects agent { chain \"flow\" { 1 } }");
+        assert!(!errors.has_errors(), "{}", errors.render_all("", "t.fi"));
+    }
+
+    #[test]
+    fn accepts_nested_returns_in_all_branches() {
+        let errors = check_source("fn f() -> int { if true { return 1; } else { return 2; } }");
+        assert!(!errors.has_errors(), "{}", errors.render_all("", "t.fi"));
+    }
+
+    #[test]
+    fn reports_invalid_schema_name_with_e0310() {
+        let errors = check_source("fn f() -> unit { let s = schema(\"Missing\"); }");
+        assert!(errors.render_all("", "t.fi").contains("E0310"));
+    }
+
+    #[test]
+    fn reports_unknown_signature_type_once() {
+        let errors = check_source("fn f(x: Missing) -> Missing { 1 }");
+        let rendered = errors.render_all("", "t.fi");
+        assert_eq!(rendered.matches("E0308").count(), 2);
+    }
+
+    #[test]
+    fn rejects_optimize_target_without_string_literal() {
+        let source = "prompt P() -> int { 1 } test \"t\" { @@assert true; } optimize \"o\" { prompt P; candidates \"2\"; metrics \"t\"; }";
+        let errors = check_source(source);
+        assert!(errors.render_all("", "t.fi").contains("E0311"));
     }
 }

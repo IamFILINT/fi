@@ -22,14 +22,17 @@ pub fn run_cli() -> u8 {
     let command = args.first().map(String::as_str).unwrap_or("help");
     match command {
         "check" => {
-            let Some(path) = args.get(1) else {
+            if let Err(code) = validate_flags(&args, &[], &[]) {
+                return code;
+            }
+            let Some(path) = positional_args(&args, "check", &[]).first().cloned() else {
                 return usage("check needs a source file");
             };
-            let Ok(source) = fs::read_to_string(path) else {
+            let Ok(source) = fs::read_to_string(&path) else {
                 return fail(format!("cannot read `{}`", path));
             };
             let (program, diagnostics) = analyze_source(&source);
-            report(&diagnostics, &source, path);
+            report(&diagnostics, &source, &path);
             if diagnostics.has_errors() {
                 return 1;
             }
@@ -51,14 +54,17 @@ pub fn run_cli() -> u8 {
             0
         }
         "test" => {
-            let Some(path) = args.get(1) else {
+            if let Err(code) = validate_flags(&args, &[], &[]) {
+                return code;
+            }
+            let Some(path) = positional_args(&args, "test", &[]).first().cloned() else {
                 return usage("test needs a source file");
             };
-            let Ok(source) = fs::read_to_string(path) else {
+            let Ok(source) = fs::read_to_string(&path) else {
                 return fail(format!("cannot read `{}`", path));
             };
             let (program, diagnostics) = analyze_source(&source);
-            report(&diagnostics, &source, path);
+            report(&diagnostics, &source, &path);
             if diagnostics.has_errors() {
                 return 1;
             }
@@ -97,11 +103,10 @@ pub fn run_cli() -> u8 {
             }
         }
         "optimize" => {
-            let Some(path) = args
-                .iter()
-                .find(|arg| !arg.starts_with('-') && arg.as_str() != "optimize")
-                .cloned()
-            else {
+            if let Err(code) = validate_flags(&args, &["--write"], &[]) {
+                return code;
+            }
+            let Some(path) = positional_args(&args, "optimize", &[]).first().cloned() else {
                 return usage("optimize needs a source file");
             };
             let write = args.iter().any(|arg| arg == "--write");
@@ -141,6 +146,13 @@ pub fn run_cli() -> u8 {
             }
         }
         "run" => {
+            if let Err(code) = validate_flags(
+                &args,
+                &["--trace", "--trace-jsonl", "--stream", "--seed"],
+                &["--seed"],
+            ) {
+                return code;
+            }
             let seed_value_index = args.iter().position(|arg| arg == "--seed").map(|i| i + 1);
             let seed = match seed_value_index {
                 Some(index) => match args.get(index).and_then(|value| value.parse::<u64>().ok()) {
@@ -149,23 +161,11 @@ pub fn run_cli() -> u8 {
                 },
                 None => 0,
             };
-            let path = args
-                .iter()
-                .enumerate()
-                .find_map(|(index, arg)| {
-                    if !arg.starts_with('-')
-                        && arg.as_str() != "run"
-                        && Some(index) != seed_value_index
-                    {
-                        Some(arg.clone())
-                    } else {
-                        None
-                    }
-                })
-                .ok_or_else(|| usage("run needs a source file"));
-            let path = match path {
-                Ok(path) => path,
-                Err(code) => return code,
+            let Some(path) = positional_args(&args, "run", &["--seed"])
+                .first()
+                .cloned()
+            else {
+                return usage("run needs a source file");
             };
             let trace = args.iter().any(|arg| arg == "--trace");
             let trace_jsonl = args.iter().any(|arg| arg == "--trace-jsonl");
@@ -199,12 +199,14 @@ pub fn run_cli() -> u8 {
             }
         }
         "build" => {
-            let path = match args
-                .iter()
-                .find(|arg| !arg.starts_with('-') && arg.as_str() != "build")
-            {
-                Some(path) => path.clone(),
-                None => return usage("build needs a source file"),
+            if let Err(code) = validate_flags(&args, &["-o"], &["-o"]) {
+                return code;
+            }
+            let Some(path) = positional_args(&args, "build", &["-o"])
+                .first()
+                .cloned()
+            else {
+                return usage("build needs a source file");
             };
             let output = args
                 .iter()
@@ -234,10 +236,13 @@ pub fn run_cli() -> u8 {
             }
         }
         "dis" => {
-            let Some(path) = args.get(1) else {
+            if let Err(code) = validate_flags(&args, &[], &[]) {
+                return code;
+            }
+            let Some(path) = positional_args(&args, "dis", &[]).first().cloned() else {
                 return usage("dis needs a bytecode file");
             };
-            match fs::read(path) {
+            match fs::read(&path) {
                 Ok(bytes) => match decode(&bytes) {
                     Ok(program) => {
                         print!("{}", disassemble(&program));
@@ -249,10 +254,13 @@ pub fn run_cli() -> u8 {
             }
         }
         "explain" => {
-            let Some(code) = args.get(1) else {
+            if let Err(code) = validate_flags(&args, &[], &[]) {
+                return code;
+            }
+            let Some(code) = positional_args(&args, "explain", &[]).first().cloned() else {
                 return usage("explain needs an error code");
             };
-            match explain(code) {
+            match explain(&code) {
                 Some(text) => {
                     println!("{}: {}", code, text);
                     0
@@ -554,6 +562,43 @@ fn fail(message: String) -> u8 {
     1
 }
 
+fn positional_args(args: &[String], command: &str, value_flags: &[&str]) -> Vec<String> {
+    let mut values = Vec::new();
+    let mut skip_value = false;
+    for arg in args.iter().skip(1) {
+        if skip_value {
+            skip_value = false;
+            continue;
+        }
+        if value_flags.contains(&arg.as_str()) {
+            skip_value = true;
+            continue;
+        }
+        if !arg.starts_with('-') && arg != command {
+            values.push(arg.clone());
+        }
+    }
+    values
+}
+
+fn validate_flags(args: &[String], allowed: &[&str], value_flags: &[&str]) -> Result<(), u8> {
+    let mut skip_value = false;
+    for arg in args.iter().skip(1) {
+        if skip_value {
+            skip_value = false;
+            continue;
+        }
+        if value_flags.contains(&arg.as_str()) {
+            skip_value = true;
+            continue;
+        }
+        if arg.starts_with('-') && !allowed.contains(&arg.as_str()) {
+            return Err(usage(&format!("unknown option `{}`", arg)));
+        }
+    }
+    Ok(())
+}
+
 fn print_help() {
     println!("fi - a language designed for machine-generated code\n");
     println!("usage:");
@@ -682,5 +727,34 @@ mod tests {
             )
             .unwrap_or_else(|error| panic!("test `{}`: {}", test.name, error.message));
         }
+    }
+
+    #[test]
+    fn positional_args_skip_option_values() {
+        let args = vec![
+            "build".to_string(),
+            "-o".to_string(),
+            "out.fib".to_string(),
+            "examples/hello.fi".to_string(),
+        ];
+        assert_eq!(
+            positional_args(&args, "build", &["-o"]),
+            vec!["examples/hello.fi".to_string()]
+        );
+    }
+
+    #[test]
+    fn validate_flags_rejects_unknown_options() {
+        let args = vec![
+            "run".to_string(),
+            "examples/hello.fi".to_string(),
+            "--trace-json".to_string(),
+        ];
+        assert!(validate_flags(
+            &args,
+            &["--trace", "--trace-jsonl", "--stream", "--seed"],
+            &["--seed"]
+        )
+        .is_err());
     }
 }

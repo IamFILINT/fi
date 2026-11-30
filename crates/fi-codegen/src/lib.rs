@@ -4,8 +4,8 @@ use fi_ir::{
     test_function_name, tool_function_name, Function as IrFunction, Op, Program as IrProgram, Value,
 };
 use fi_syntax::{
-    BinOp, Block, Expr, Function, Ident, Program, RecordDecl, Stmt, TestDecl, ToolDecl, TypeKind,
-    TypeRef, UnOp,
+    BinOp, Block, Expr, Function, Ident, Program, RecordDecl, Span, Stmt, TestDecl, ToolDecl,
+    TypeKind, TypeRef, UnOp,
 };
 
 pub fn compile(program: &Program) -> IrProgram {
@@ -369,7 +369,6 @@ impl<'a> Compiler<'a> {
                 match else_branch {
                     Some(block) => self.block(block),
                     None => {
-                        self.emit(Op::Pop);
                         self.emit(Op::Push(Value::Unit));
                     }
                 }
@@ -426,7 +425,12 @@ fn substitute_expr(expr: &Expr, params: &[String], args: &[Expr]) -> Expr {
             args: call_args,
             span,
         } => Expr::Call {
-            callee: Box::new(substitute_expr(callee, params, args)),
+            callee: Box::new(match &**callee {
+                Expr::Var(id) if params.iter().any(|param| param == &id.name) => {
+                    (*callee).clone()
+                }
+                _ => substitute_expr(callee, params, args),
+            }),
             args: call_args
                 .iter()
                 .map(|arg| substitute_expr(arg, params, args))
@@ -615,5 +619,45 @@ mod tests {
             op,
             Op::Push(Value::Str(value)) if value == "tools\u{1f}Search\u{1f}str\u{1f}query:str"
         )));
+    }
+
+    #[test]
+    fn compiles_if_without_else_without_balancing_pop() {
+        let source = "fn main() -> int { if false { 1 }; 42 }";
+        let (tokens, errors) = fi_lexer::tokenize(source);
+        assert!(!errors.has_errors());
+        let (program, errors) = fi_parser::parse(tokens);
+        assert!(!errors.has_errors(), "{}", errors.render_all("", "t.fi"));
+        let ir = compile(&program);
+        let ops = &ir.functions["main"].code;
+        let jump = ops
+            .iter()
+            .position(|op| matches!(op, Op::JumpIfFalse(_)))
+            .unwrap();
+        assert!(!matches!(ops.get(jump + 1), Some(Op::Pop)));
+    }
+
+    #[test]
+    fn prompt_substitution_preserves_call_callee_names() {
+        let span = Span::new(0, 1);
+        let expr = Expr::Call {
+            callee: Box::new(Expr::Var(Ident::new("helper".to_string(), span))),
+            args: vec![Expr::Var(Ident::new("name".to_string(), span))],
+            span,
+        };
+        let substitutions = vec![
+            Expr::Str("argument".to_string(), span),
+            Expr::Str("shadow".to_string(), span),
+        ];
+        let substituted = substitute_expr(
+            &expr,
+            &["name".to_string(), "helper".to_string()],
+            &substitutions,
+        );
+        let Expr::Call { callee, args, .. } = substituted else {
+            panic!("expected a call");
+        };
+        assert!(matches!(&*callee, Expr::Var(id) if id.name == "helper"));
+        assert!(matches!(&args[0], Expr::Str(value, _) if value == "argument"));
     }
 }

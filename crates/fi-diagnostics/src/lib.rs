@@ -215,7 +215,7 @@ pub fn explain(code: &str) -> Option<&'static str> {
         "E0302" => "Unknown variable. Declare it with `let` before use, or check the spelling.",
         "E0303" => "Unknown function. Call a declared function or one of the documented builtins.",
         "E0304" => "Wrong number of arguments. The call must match the declared parameter count exactly.",
-        "E0305" => "Attempted to call a non-function value.",
+        "E0305" => "Invalid call target. Call a declared function or builtin by name; local bindings are not callable.",
         "E0306" => "Both branches of `if` must produce the same type.",
         "E0307" => "Duplicate binding. A name can only be declared once in the same scope.",
         "E0308" => "Unknown type name. Use a built-in type or a declared record.",
@@ -244,6 +244,7 @@ pub fn explain(code: &str) -> Option<&'static str> {
         "R0011" => "Test function missing from bytecode. Rebuild the program and ensure the test name was preserved.",
         "R0012" => "Invalid schema or field access. Use a declared record schema and an existing field.",
         "R0013" => "Invalid tool call. `ask_tool` expects a valid tool set from `tools(...)`, which must name compiled tool declarations.",
+        "R0014" => "Integer overflow. Fi reports overflow from division and remainder instead of wrapping.",
         _ => return None,
     })
 }
@@ -269,6 +270,7 @@ mod tests {
         assert!(explain("E0301").is_some());
         assert!(explain("E0312").is_some());
         assert!(explain("R0013").is_some());
+        assert!(explain("R0014").is_some());
         assert!(explain("Z9999").is_none());
     }
 }

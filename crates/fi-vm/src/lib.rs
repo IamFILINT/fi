@@ -179,6 +179,16 @@ impl Vm<'_> {
                                 fields: fields_b,
                             },
                         ) => a == b && fields_a == fields_b,
+                        (
+                            Value::Tensor {
+                                shape: a,
+                                data: data_a,
+                            },
+                            Value::Tensor {
+                                shape: b,
+                                data: data_b,
+                            },
+                        ) => a == b && data_a == data_b,
                         (Value::Unit, Value::Unit) => true,
                         _ => {
                             return Err(runtime_error(
@@ -404,8 +414,12 @@ impl Vm<'_> {
                     "+" => a.wrapping_add(b),
                     "-" => a.wrapping_sub(b),
                     "*" => a.wrapping_mul(b),
-                    "/" => a / b,
-                    "%" => a % b,
+                    "/" => a
+                        .checked_div(b)
+                        .ok_or_else(|| runtime_error("R0014", "integer division overflow"))?,
+                    "%" => a
+                        .checked_rem(b)
+                        .ok_or_else(|| runtime_error("R0014", "integer remainder overflow"))?,
                     _ => unreachable!(),
                 };
                 self.stack.push(Value::Int(result));
@@ -448,7 +462,7 @@ impl Vm<'_> {
     }
 
     fn emit_stream(&self, label: &str, response: &str) {
-        if !self.options.stream && !self.options.trace && !self.options.trace_jsonl {
+        if !self.options.stream {
             return;
         }
         if self.options.trace_jsonl {
@@ -1453,5 +1467,18 @@ mod tests {
             event,
             "{\"step\":3,\"kind\":\"check_failed\",\"message\":\"bad \\\"quote\\\"\\nline\"}"
         );
+    }
+
+    #[test]
+    fn compares_tensors_by_shape_and_data() {
+        let source = "fn main() -> bool { let a: tensor[2] = tensor_fill(2, 1.0); let b: tensor[2] = tensor_fill(2, 1.0); a == b }";
+        assert_eq!(run_source(source).unwrap(), Value::Bool(true));
+    }
+
+    #[test]
+    fn reports_integer_division_overflow() {
+        let source = "fn main() -> int { let min: int = -9223372036854775807 - 1; min / -1 }";
+        let error = run_source(source).unwrap_err();
+        assert_eq!(error.code, "R0014");
     }
 }

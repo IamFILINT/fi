@@ -337,7 +337,7 @@ impl Parser {
                         TokenKind::Int(_) => {
                             self.pos += 1;
                             self.diagnostics.push(
-                                Diagnostic::error("E0502", "tensor dimensions must be positive")
+                                Diagnostic::error("E0202", "tensor dimensions must be positive")
                                     .label(dim.span, "this dimension is not positive"),
                             );
                             dims.push(1);
@@ -345,15 +345,12 @@ impl Parser {
                         _ => {
                             self.diagnostics.push(
                                 Diagnostic::error(
-                                    "E0502",
+                                    "E0202",
                                     "tensor dimensions must be integer literals",
                                 )
                                 .label(dim.span, "expected a positive integer literal"),
                             );
                             dims.push(1);
-                            if !self.check(&TokenKind::RBracket) {
-                                self.pos += 1;
-                            }
                         }
                     }
                     if !self.match_token(&TokenKind::Comma) {
@@ -363,7 +360,7 @@ impl Parser {
                 self.expect(&TokenKind::RBracket, "`]` after tensor dimensions");
                 if dims.is_empty() {
                     self.diagnostics.push(
-                        Diagnostic::error("E0502", "tensor needs at least one dimension")
+                        Diagnostic::error("E0202", "tensor needs at least one dimension")
                             .label(token.span, "write e.g. `tensor[3, 2]`"),
                     );
                     dims.push(1);
@@ -378,9 +375,8 @@ impl Parser {
                 (TypeKind::Named(name.clone()), token.span)
             }
             _ => {
-                self.pos += 1;
                 self.diagnostics.push(
-                    Diagnostic::error("E0308", "expected a type")
+                    Diagnostic::error("E0202", "expected a type")
                         .label(token.span, "expected a type name here"),
                 );
                 (TypeKind::Named("?".to_string()), token.span)
@@ -391,7 +387,14 @@ impl Parser {
 
     fn block(&mut self) -> Block {
         let start = self.peek().span.start;
-        self.expect(&TokenKind::LBrace, "`{` to start a block");
+        if !self.match_token(&TokenKind::LBrace) {
+            self.expect(&TokenKind::LBrace, "`{` to start a block");
+            return Block {
+                stmts: Vec::new(),
+                tail: None,
+                span: Span::new(start, start),
+            };
+        }
         let mut stmts = Vec::new();
         let mut tail = None;
         while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
@@ -1012,5 +1015,23 @@ mod tests {
         assert!(errors.has_errors());
         assert_eq!(program.records.len(), 1);
         assert_eq!(program.records[0].name.name, "Person");
+    }
+
+    #[test]
+    fn recovers_next_function_after_missing_return_type() {
+        let (program, errors) = parse_source("fn a()\nfn b() -> int { 1 }");
+        assert!(errors.has_errors());
+        assert!(
+            program
+                .functions
+                .iter()
+                .any(|function| function.name.name == "b")
+        );
+    }
+
+    #[test]
+    fn reports_tensor_dimension_syntax_errors_as_parser_errors() {
+        let (_, errors) = parse_source("fn f() -> tensor[0] { [1.0] }");
+        assert!(errors.render_all("", "t.fi").contains("E0202"));
     }
 }

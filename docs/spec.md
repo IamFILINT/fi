@@ -1,4 +1,4 @@
-# Fi language specification (v0.1)
+# Fi language specification
 
 Fi is expression-oriented. A block's value is its last expression. Statements end
 with `;`, but a trailing expression does not.
@@ -259,8 +259,8 @@ Diagnostics use stable codes:
 - `E05xx` tensor shapes
 - `E06xx` tests
 - `R0xxx` runtime, including `R0009` assertion failure, `R0010` constraint failure,
-  `R0011` missing test bytecode, `R0012` invalid schema or field access, and `R0013`
-  invalid tool calls
+  `R0011` missing test bytecode, `R0012` invalid schema or field access, `R0013`
+  invalid tool calls, and `R0014` integer overflow
 
 Every diagnostic carries a source span, a message, and where possible a fix hint.
 The compiler collects multiple errors in one pass instead of stopping at the first.

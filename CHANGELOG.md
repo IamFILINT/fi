@@ -18,6 +18,17 @@ Semantic Versioning.
 
 - `fi check` also reports tool declarations.
 
+### Fixed
+
+- `if` without `else` no longer unbalances the VM stack on the false path.
+- Local bindings can no longer silently shadow callable function or builtin names.
+- Declarations can no longer shadow builtins, and duplicate record/function/prompt names are rejected.
+- `chain` calls and calls to functions declaring the `agent` effect no longer require an enclosing `agent` block.
+- Returns nested in `if` branches are recognized when checking function return types.
+- Tensor equality, integer division overflow, and prompt callee substitution now behave consistently.
+- Parser errors for missing types or malformed tensor dimensions no longer swallow the next declaration.
+- Streaming events now require `--stream`, and CLI flags are validated instead of silently ignored.
+
 ## [0.3.0] - 2026-11-29
 
 ### Added
