@@ -133,10 +133,7 @@ fn block_always_returns(block: &Block) -> bool {
     }) {
         return true;
     }
-    block
-        .tail
-        .as_deref()
-        .is_some_and(expr_always_returns)
+    block.tail.as_deref().is_some_and(expr_always_returns)
 }
 
 fn expr_has_str_literal(expr: &Expr) -> bool {
@@ -167,9 +164,7 @@ fn expr_has_str_literal(expr: &Expr) -> bool {
         Expr::Unary { expr, .. } | Expr::FieldAccess { value: expr, .. } => {
             expr_has_str_literal(expr)
         }
-        Expr::Binary { lhs, rhs, .. } => {
-            expr_has_str_literal(lhs) || expr_has_str_literal(rhs)
-        }
+        Expr::Binary { lhs, rhs, .. } => expr_has_str_literal(lhs) || expr_has_str_literal(rhs),
         Expr::Call { callee, args, .. } => {
             expr_has_str_literal(callee) || args.iter().any(expr_has_str_literal)
         }
@@ -185,9 +180,7 @@ fn block_has_str_literal(block: &Block) -> bool {
         Stmt::Let { value, .. } | Stmt::Expr { value, .. } => expr_has_str_literal(value),
         Stmt::Return { value, .. } => expr_has_str_literal(value),
         Stmt::Assert { cond, .. } | Stmt::Check { cond, .. } => expr_has_str_literal(cond),
-        Stmt::While { cond, body, .. } => {
-            expr_has_str_literal(cond) || block_has_str_literal(body)
-        }
+        Stmt::While { cond, body, .. } => expr_has_str_literal(cond) || block_has_str_literal(body),
     }) || block.tail.as_deref().is_some_and(expr_has_str_literal)
 }
 
@@ -1525,7 +1518,9 @@ mod tests {
 
     #[test]
     fn accepts_agent_effect_function_call_outside_agent_block() {
-        let errors = check_source("fn helper() -> int effects agent { 1 } fn main() -> int effects agent { helper() }");
+        let errors = check_source(
+            "fn helper() -> int effects agent { 1 } fn main() -> int effects agent { helper() }",
+        );
         assert!(!errors.has_errors(), "{}", errors.render_all("", "t.fi"));
     }
 

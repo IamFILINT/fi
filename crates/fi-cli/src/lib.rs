@@ -161,10 +161,7 @@ pub fn run_cli() -> u8 {
                 },
                 None => 0,
             };
-            let Some(path) = positional_args(&args, "run", &["--seed"])
-                .first()
-                .cloned()
-            else {
+            let Some(path) = positional_args(&args, "run", &["--seed"]).first().cloned() else {
                 return usage("run needs a source file");
             };
             let trace = args.iter().any(|arg| arg == "--trace");
@@ -202,10 +199,7 @@ pub fn run_cli() -> u8 {
             if let Err(code) = validate_flags(&args, &["-o"], &["-o"]) {
                 return code;
             }
-            let Some(path) = positional_args(&args, "build", &["-o"])
-                .first()
-                .cloned()
-            else {
+            let Some(path) = positional_args(&args, "build", &["-o"]).first().cloned() else {
                 return usage("build needs a source file");
             };
             let output = args

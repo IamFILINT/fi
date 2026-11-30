@@ -426,9 +426,7 @@ fn substitute_expr(expr: &Expr, params: &[String], args: &[Expr]) -> Expr {
             span,
         } => Expr::Call {
             callee: Box::new(match &**callee {
-                Expr::Var(id) if params.iter().any(|param| param == &id.name) => {
-                    (*callee).clone()
-                }
+                Expr::Var(id) if params.iter().any(|param| param == &id.name) => (*callee).clone(),
                 _ => substitute_expr(callee, params, args),
             }),
             args: call_args

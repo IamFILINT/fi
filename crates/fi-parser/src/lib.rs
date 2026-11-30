@@ -1021,12 +1021,10 @@ mod tests {
     fn recovers_next_function_after_missing_return_type() {
         let (program, errors) = parse_source("fn a()\nfn b() -> int { 1 }");
         assert!(errors.has_errors());
-        assert!(
-            program
-                .functions
-                .iter()
-                .any(|function| function.name.name == "b")
-        );
+        assert!(program
+            .functions
+            .iter()
+            .any(|function| function.name.name == "b"));
     }
 
     #[test]
