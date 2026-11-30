@@ -2,7 +2,7 @@ use fi_diagnostics::{Diagnostic, DiagnosticBag, Span};
 use fi_lexer::{Token, TokenKind};
 use fi_syntax::{
     BinOp, Block, Effect, Expr, Function, Ident, OptimizeDecl, Param, Program, PromptDecl,
-    RecordDecl, RecordField, Stmt, TestDecl, TypeKind, TypeRef, UnOp,
+    RecordDecl, RecordField, Stmt, TestDecl, ToolDecl, TypeKind, TypeRef, UnOp,
 };
 
 pub fn parse(tokens: Vec<Token>) -> (Program, DiagnosticBag) {
@@ -29,6 +29,7 @@ impl Parser {
         let mut records = Vec::new();
         let mut prompts = Vec::new();
         let mut optimizes = Vec::new();
+        let mut tools = Vec::new();
         while !self.check(&TokenKind::Eof) {
             if self.check(&TokenKind::Fn) {
                 functions.push(self.function());
@@ -40,14 +41,16 @@ impl Parser {
                 prompts.push(self.prompt_decl());
             } else if self.check(&TokenKind::Optimize) {
                 optimizes.push(self.optimize_decl());
+            } else if self.check(&TokenKind::Tool) {
+                tools.push(self.tool_decl());
             } else {
                 let token = self.peek().clone();
                 self.diagnostics.push(
                     Diagnostic::error("E0201", format!("unexpected {}", token.kind.display()))
                         .label(
-                        token.span,
-                        "expected `fn`, `record`, `prompt`, `optimize`, or `test` at the top level",
-                    ),
+                            token.span,
+                            "expected `fn`, `record`, `prompt`, `optimize`, `tool`, or `test` at the top level",
+                        ),
                 );
                 self.recover_top_level();
             }
@@ -59,6 +62,7 @@ impl Parser {
                 records,
                 prompts,
                 optimizes,
+                tools,
             },
             std::mem::take(&mut self.diagnostics),
         )
@@ -192,6 +196,24 @@ impl Parser {
             candidates,
             metrics,
             span: Span::new(start, end),
+        }
+    }
+
+    fn tool_decl(&mut self) -> ToolDecl {
+        let start = self.peek().span.start;
+        self.expect(&TokenKind::Tool, "`tool`");
+        let name = self.ident("tool name");
+        let params = self.params();
+        self.expect(&TokenKind::Arrow, "`->` before the tool return type");
+        let ret = self.type_ref();
+        let body = self.block();
+        let span = Span::new(start, body.span.end);
+        ToolDecl {
+            name,
+            params,
+            ret,
+            body,
+            span,
         }
     }
 
@@ -851,6 +873,9 @@ impl Parser {
         while !self.check(&TokenKind::Eof)
             && !self.check(&TokenKind::Fn)
             && !self.check(&TokenKind::Record)
+            && !self.check(&TokenKind::Prompt)
+            && !self.check(&TokenKind::Optimize)
+            && !self.check(&TokenKind::Tool)
             && !self.check(&TokenKind::Test)
         {
             self.pos += 1;
@@ -968,6 +993,17 @@ mod tests {
         assert_eq!(program.optimizes[0].prompt.name, "Greet");
         assert_eq!(program.optimizes[0].candidates.len(), 2);
         assert_eq!(program.optimizes[0].metrics, vec!["greeting"]);
+    }
+
+    #[test]
+    fn parses_tool_declaration_and_tools_call() {
+        let (program, errors) = parse_source(
+            "tool Search(query: str) -> str { \"result \" + query } fn main() -> unit effects agent { agent \"a\" { let answer: str = ask_tool(\"q\", tools(Search)); } }",
+        );
+        assert!(!errors.has_errors(), "{}", errors.render_all("", "t.fi"));
+        assert_eq!(program.tools.len(), 1);
+        assert_eq!(program.tools[0].name.name, "Search");
+        assert_eq!(program.tools[0].params.len(), 1);
     }
 
     #[test]

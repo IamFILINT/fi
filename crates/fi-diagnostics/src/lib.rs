@@ -222,10 +222,11 @@ pub fn explain(code: &str) -> Option<&'static str> {
         "E0309" => "Invalid record field. Declare the field on the record before accessing it.",
         "E0310" => "Invalid schema. Use `schema(\"RecordName\")` with a declared record.",
         "E0311" => "Invalid optimizer. An `optimize` block must name a declared prompt, provide at least one candidate, and use existing tests as metrics.",
+        "E0312" => "Invalid tool call. Declare tools with `tool`, pass existing names to `tools(...)`, and give every listed tool the same return type.",
         "E0401" => "Undeclared effect. Add the effect to the function's `effects` clause.",
         "E0402" => "Unknown effect. Fi effects are `io` and `agent`.",
-        "E0403" => "`ask`, `ask_as`, and `emit` may only be used inside an `agent` block.",
-        "E0406" => "Impure prompt. Prompt declaration bodies must be pure expressions.",
+        "E0403" => "`ask`, `ask_as`, `ask_tool`, and `emit` may only be used inside an `agent` block.",
+        "E0406" => "Impure prompt. Prompt and tool declaration bodies must be pure expressions.",
         "E0501" => "Tensor shape mismatch. Elementwise operations require identical shapes.",
         "E0502" => "Tensor dimensions must be integer literals so they can be checked at compile time.",
         "E0503" => "Tensor elements must be float literals or float expressions.",
@@ -242,6 +243,7 @@ pub fn explain(code: &str) -> Option<&'static str> {
         "R0010" => "Generation constraint failed. An `ask` constraint rejected the deterministic response, or a `regex`/`decoder` constraint was invalid.",
         "R0011" => "Test function missing from bytecode. Rebuild the program and ensure the test name was preserved.",
         "R0012" => "Invalid schema or field access. Use a declared record schema and an existing field.",
+        "R0013" => "Invalid tool call. `ask_tool` expects a valid tool set from `tools(...)`, which must name compiled tool declarations.",
         _ => return None,
     })
 }
@@ -265,6 +267,8 @@ mod tests {
     #[test]
     fn catalog_covers_codes() {
         assert!(explain("E0301").is_some());
+        assert!(explain("E0312").is_some());
+        assert!(explain("R0013").is_some());
         assert!(explain("Z9999").is_none());
     }
 }

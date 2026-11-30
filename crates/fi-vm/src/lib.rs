@@ -1,5 +1,5 @@
 use fi_diagnostics::Diagnostic;
-use fi_ir::{Op, Program, Value};
+use fi_ir::{tool_function_name, Op, Program, Value};
 
 #[derive(Clone, Debug, Default)]
 pub struct VmOptions {
@@ -42,6 +42,38 @@ fn run_frame(program: &Program, function: &str, options: &VmOptions) -> Result<V
         program,
         options,
         stack: Vec::new(),
+        frames: Vec::new(),
+        steps: 0,
+    };
+    vm.frames.push(Frame {
+        name: function.to_string(),
+        base: 0,
+        ip: 0,
+    });
+    vm.execute()
+}
+
+fn run_tool_frame(
+    program: &Program,
+    function: &str,
+    options: &VmOptions,
+    args: Vec<Value>,
+) -> Result<Value, Diagnostic> {
+    let compiled = program.functions.get(function).ok_or_else(|| {
+        runtime_error(
+            "R0013",
+            format!(
+                "compiled tool `{}` is not in bytecode",
+                function.trim_start_matches("$tool$")
+            ),
+        )
+    })?;
+    let mut stack = args;
+    stack.resize(compiled.slots as usize, Value::Unit);
+    let mut vm = Vm {
+        program,
+        options,
+        stack,
         frames: Vec::new(),
         steps: 0,
     };
@@ -432,7 +464,7 @@ impl Vm<'_> {
         }
     }
 
-    fn builtin(&self, name: &str, args: &[Value], ip: usize) -> Result<Value, Diagnostic> {
+    fn builtin(&mut self, name: &str, args: &[Value], ip: usize) -> Result<Value, Diagnostic> {
         match name {
             "print" => {
                 expect_arity(name, args, 1)?;
@@ -650,6 +682,47 @@ impl Vm<'_> {
                 self.emit_trace("ask", &format!("{} -> {}", prompt, display_value(&record)));
                 Ok(record)
             }
+            "ask_tool" => {
+                expect_arity(name, args, 2)?;
+                let Value::Str(prompt) = &args[0] else {
+                    return Err(runtime_error("R0002", "`ask_tool` expects a string prompt"));
+                };
+                let Value::Str(encoded) = &args[1] else {
+                    return Err(runtime_error("R0002", "`ask_tool` expects a tool set"));
+                };
+                let tools = parse_toolset(encoded)?;
+                let index = if self.options.seed == 0 {
+                    0
+                } else {
+                    stable_hash(self.options.seed, prompt) as usize % tools.len()
+                };
+                let tool = &tools[index];
+                let generated = generate_tool_args(self.options.seed, prompt, &tool.params)?;
+                let arg_text = generated
+                    .iter()
+                    .zip(&tool.params)
+                    .map(|(value, (param, _))| format!("{}: {}", param, display_value(value)))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                self.emit_trace("tool_call", &format!("{}({})", tool.name, arg_text));
+                let tool_options = VmOptions {
+                    trace: false,
+                    trace_jsonl: false,
+                    stream: false,
+                    seed: self.options.seed,
+                };
+                let result = run_tool_frame(
+                    self.program,
+                    &tool_function_name(&tool.name),
+                    &tool_options,
+                    generated,
+                )?;
+                self.emit_trace(
+                    "tool_result",
+                    &format!("{} -> {}", tool.name, display_value(&result)),
+                );
+                Ok(result)
+            }
             "choices" => {
                 if args.is_empty() {
                     return Err(runtime_error(
@@ -772,6 +845,89 @@ fn expect_arity(name: &str, args: &[Value], expected: usize) -> Result<(), Diagn
             ),
         ))
     }
+}
+
+#[derive(Clone, Debug)]
+struct ToolSpec {
+    name: String,
+    params: Vec<(String, String)>,
+}
+
+fn parse_toolset(encoded: &str) -> Result<Vec<ToolSpec>, Diagnostic> {
+    let mut parts = encoded.splitn(2, '\u{1f}');
+    if parts.next() != Some("tools") {
+        return Err(runtime_error("R0013", "invalid tool set"));
+    }
+    let body = parts.next().unwrap_or_default();
+    let mut tools = Vec::new();
+    for entry in body.split('\u{1e}').filter(|entry| !entry.is_empty()) {
+        let mut pieces = entry.splitn(3, '\u{1f}');
+        let name = pieces.next().unwrap_or_default();
+        let _ret = pieces.next().unwrap_or_default();
+        let params_text = pieces.next().unwrap_or_default();
+        if name.is_empty() || name == "?" {
+            return Err(runtime_error("R0013", "tool set names an unknown tool"));
+        }
+        let mut params = Vec::new();
+        for pair in params_text.split(',').filter(|pair| !pair.is_empty()) {
+            let mut kv = pair.splitn(2, ':');
+            let param = kv.next().unwrap_or_default();
+            let ty = kv.next().unwrap_or_default();
+            if param.is_empty() || ty.is_empty() || ty == "?" {
+                return Err(runtime_error("R0013", "tool set has an invalid parameter"));
+            }
+            params.push((param.to_string(), ty.to_string()));
+        }
+        tools.push(ToolSpec {
+            name: name.to_string(),
+            params,
+        });
+    }
+    if tools.is_empty() {
+        return Err(runtime_error("R0013", "tool set has no tools"));
+    }
+    Ok(tools)
+}
+
+fn generate_tool_args(
+    seed: u64,
+    prompt: &str,
+    params: &[(String, String)],
+) -> Result<Vec<Value>, Diagnostic> {
+    let mut values = Vec::with_capacity(params.len());
+    for (param, ty) in params {
+        let key = format!("{}:{}", prompt, param);
+        let value = match ty.as_str() {
+            "int" => Value::Int(if seed == 0 {
+                0
+            } else {
+                (stable_hash(seed, &key) % 100) as i64
+            }),
+            "float" => Value::Float(if seed == 0 {
+                0.0
+            } else {
+                (stable_hash(seed, &key) % 1000) as f64 / 1000.0
+            }),
+            "bool" => Value::Bool(if seed == 0 {
+                false
+            } else {
+                stable_hash(seed, &key) % 2 == 0
+            }),
+            "str" => Value::Str(if seed == 0 {
+                param.clone()
+            } else {
+                format!("{}:{}", param, stable_hash(seed, &key) % 1000)
+            }),
+            other => {
+                return Err(runtime_error(
+                    "R0013",
+                    format!("unsupported tool parameter type `{}`", other),
+                ))
+            }
+        };
+        values.push(value);
+    }
+    Ok(values)
 }
 
 fn parse_schema(encoded: &str) -> Result<(String, Vec<(String, String)>), Diagnostic> {
@@ -1217,6 +1373,60 @@ mod tests {
             ..VmOptions::default()
         };
         assert!(run_source_with_options(source, &options).is_ok());
+    }
+
+    #[test]
+    fn runs_typed_tool_calls() {
+        let source = "tool Search(query: str) -> str { \"result for \" + query } tool Lookup(term: str) -> str { \"lookup \" + term } fn main() -> int effects agent { agent \"a\" { let answer: str = ask_tool(\"Find Fi\", tools(Search, Lookup)); assert answer == \"result for query\", \"deterministic tool result\"; }; 0 }";
+        assert_eq!(run_source(source).unwrap(), Value::Int(0));
+    }
+
+    #[test]
+    fn parses_toolset_metadata() {
+        let tools = parse_toolset("tools\u{1f}Search\u{1f}str\u{1f}query:str").unwrap();
+        assert_eq!(tools.len(), 1);
+        assert_eq!(tools[0].name, "Search");
+        assert_eq!(
+            tools[0].params,
+            vec![("query".to_string(), "str".to_string())]
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_toolset_metadata() {
+        assert_eq!(
+            parse_toolset("search\u{1f}Search\u{1f}str\u{1f}query:str")
+                .unwrap_err()
+                .code,
+            "R0013"
+        );
+        assert_eq!(parse_toolset("tools\u{1f}").unwrap_err().code, "R0013");
+        assert_eq!(
+            parse_toolset("tools\u{1f}Search\u{1f}str\u{1f}query:?")
+                .unwrap_err()
+                .code,
+            "R0013"
+        );
+    }
+
+    #[test]
+    fn generates_stable_tool_args() {
+        let params = vec![("query".to_string(), "str".to_string())];
+        assert_eq!(
+            generate_tool_args(0, "q", &params).unwrap(),
+            vec![Value::Str("query".to_string())]
+        );
+        assert_eq!(
+            generate_tool_args(7, "q", &params).unwrap(),
+            generate_tool_args(7, "q", &params).unwrap()
+        );
+        let unsupported = vec![("x".to_string(), "tensor".to_string())];
+        assert_eq!(
+            generate_tool_args(0, "q", &unsupported)
+                .unwrap_err()
+                .code,
+            "R0013"
+        );
     }
 
     #[test]

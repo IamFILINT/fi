@@ -1,0 +1,17 @@
+tool Search(query: str) -> str {
+    "result for " + query
+}
+
+tool Lookup(term: str) -> str {
+    "lookup " + term
+}
+
+fn main() -> int effects agent {
+    agent "research" {
+        let answer: str = ask_tool("Find Fi", tools(Search, Lookup));
+        assert answer == "result for query", "deterministic tool result";
+        emit(answer);
+    };
+
+    0
+}

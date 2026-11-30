@@ -6,6 +6,18 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+### Added
+
+- Typed tool declarations with `tool`, `tools(...)`, and `ask_tool(...)`.
+  Tool sets must name declared tools with a common return type and execute
+  deterministic pure tool bodies.
+- `E0312` diagnostics for invalid tool declarations and tool calls.
+- `R0013` diagnostics for invalid toolsets or missing compiled tool functions.
+
+### Changed
+
+- `fi check` also reports tool declarations.
+
 ## [0.3.0] - 2026-11-29
 
 ### Added

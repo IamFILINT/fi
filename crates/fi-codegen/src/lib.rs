@@ -1,9 +1,11 @@
 use std::collections::HashMap;
 
-use fi_ir::{test_function_name, Function as IrFunction, Op, Program as IrProgram, Value};
+use fi_ir::{
+    test_function_name, tool_function_name, Function as IrFunction, Op, Program as IrProgram, Value,
+};
 use fi_syntax::{
-    BinOp, Block, Expr, Function, Ident, Program, RecordDecl, Stmt, TestDecl, TypeKind, TypeRef,
-    UnOp,
+    BinOp, Block, Expr, Function, Ident, Program, RecordDecl, Stmt, TestDecl, ToolDecl, TypeKind,
+    TypeRef, UnOp,
 };
 
 pub fn compile(program: &Program) -> IrProgram {
@@ -20,13 +22,35 @@ pub fn compile(program: &Program) -> IrProgram {
             .collect();
         prompts.insert(prompt.name.name.clone(), (params, (*prompt.body).clone()));
     }
+    let mut tools = HashMap::new();
+    for tool in &program.tools {
+        let params = tool
+            .params
+            .iter()
+            .map(|param| format!("{}:{}", param.name.name, encode_type(&param.ty)))
+            .collect::<Vec<_>>()
+            .join(",");
+        tools.insert(
+            tool.name.name.clone(),
+            format!(
+                "{}\u{1f}{}\u{1f}{}",
+                tool.name.name,
+                encode_type(&tool.ret),
+                params
+            ),
+        );
+    }
     let mut result = IrProgram::default();
     for function in &program.functions {
-        let compiled = Compiler::new(&schemas, &prompts).function(function);
+        let compiled = Compiler::new(&schemas, &prompts, &tools).function(function);
         result.functions.insert(compiled.name.clone(), compiled);
     }
     for test in &program.tests {
-        let compiled = Compiler::new(&schemas, &prompts).test(test);
+        let compiled = Compiler::new(&schemas, &prompts, &tools).test(test);
+        result.functions.insert(compiled.name.clone(), compiled);
+    }
+    for tool in &program.tools {
+        let compiled = Compiler::new(&schemas, &prompts, &tools).tool(tool);
         result.functions.insert(compiled.name.clone(), compiled);
     }
     result
@@ -59,6 +83,7 @@ struct Compiler<'a> {
     code: Vec<Op>,
     schemas: &'a HashMap<String, String>,
     prompts: &'a HashMap<String, (Vec<String>, Expr)>,
+    tools: &'a HashMap<String, String>,
     scopes: Vec<(HashMap<String, u16>, u16)>,
     next_slot: u16,
     max_slots: u16,
@@ -68,11 +93,13 @@ impl<'a> Compiler<'a> {
     fn new(
         schemas: &'a HashMap<String, String>,
         prompts: &'a HashMap<String, (Vec<String>, Expr)>,
+        tools: &'a HashMap<String, String>,
     ) -> Self {
         Self {
             code: Vec::new(),
             schemas,
             prompts,
+            tools,
             scopes: Vec::new(),
             next_slot: 0,
             max_slots: 0,
@@ -91,6 +118,15 @@ impl<'a> Compiler<'a> {
     fn test(mut self, test: &TestDecl) -> IrFunction {
         self.scopes.push((HashMap::new(), 0));
         self.finish(test_function_name(&test.name), &test.body)
+    }
+
+    fn tool(mut self, tool: &ToolDecl) -> IrFunction {
+        self.scopes.push((HashMap::new(), 0));
+        for param in &tool.params {
+            let slot = self.allocate();
+            self.declare(&param.name, slot);
+        }
+        self.finish(tool_function_name(&tool.name.name), &tool.body)
     }
 
     fn finish(mut self, name: String, body: &Block) -> IrFunction {
@@ -258,6 +294,24 @@ impl<'a> Compiler<'a> {
                             self.prompt_call(&params, args, &body);
                             return;
                         }
+                    }
+                }
+                if let Expr::Var(id) = &**callee {
+                    if id.name == "tools" {
+                        let entries = args
+                            .iter()
+                            .map(|arg| match arg {
+                                Expr::Var(name) => self
+                                    .tools
+                                    .get(&name.name)
+                                    .cloned()
+                                    .unwrap_or_else(|| format!("{}\u{1f}?\u{1f}", name.name)),
+                                _ => String::from("?\u{1f}?\u{1f}"),
+                            })
+                            .collect::<Vec<_>>()
+                            .join("\u{1e}");
+                        self.emit(Op::Push(Value::Str(format!("tools\u{1f}{}", entries))));
+                        return;
                     }
                 }
                 if let Expr::Var(id) = &**callee {
@@ -544,6 +598,22 @@ mod tests {
         assert!(ops.iter().any(|op| matches!(
             op,
             Op::Push(Value::Str(value)) if value == "Person\u{1f}name=str\u{1e}age=int"
+        )));
+    }
+
+    #[test]
+    fn compiles_tool_declarations_and_toolsets() {
+        let source = "tool Search(query: str) -> str { \"result \" + query } fn main() -> unit effects agent { agent \"a\" { let answer: str = ask_tool(\"q\", tools(Search)); } }";
+        let (tokens, errors) = fi_lexer::tokenize(source);
+        assert!(!errors.has_errors());
+        let (program, errors) = fi_parser::parse(tokens);
+        assert!(!errors.has_errors());
+        let ir = compile(&program);
+        assert!(ir.functions.contains_key("$tool$Search"));
+        let ops = &ir.functions["main"].code;
+        assert!(ops.iter().any(|op| matches!(
+            op,
+            Op::Push(Value::Str(value)) if value == "tools\u{1f}Search\u{1f}str\u{1f}query:str"
         )));
     }
 }

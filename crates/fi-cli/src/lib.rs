@@ -33,19 +33,20 @@ pub fn run_cli() -> u8 {
             if diagnostics.has_errors() {
                 return 1;
             }
-            let (functions, records, prompts, tests, optimizes) =
-                program.map_or((0, 0, 0, 0, 0), |p| {
+            let (functions, records, prompts, tests, optimizes, tools) =
+                program.map_or((0, 0, 0, 0, 0, 0), |p| {
                     (
                         p.functions.len(),
                         p.records.len(),
                         p.prompts.len(),
                         p.tests.len(),
                         p.optimizes.len(),
+                        p.tools.len(),
                     )
                 });
             println!(
-                "fi: checked {} function(s), {} record(s), {} prompt(s), {} test(s), and {} optimize block(s) in `{}`",
-                functions, records, prompts, tests, optimizes, path
+                "fi: checked {} function(s), {} record(s), {} prompt(s), {} test(s), {} optimize block(s), and {} tool(s) in `{}`",
+                functions, records, prompts, tests, optimizes, tools, path
             );
             0
         }
@@ -624,6 +625,14 @@ mod tests {
     fn runs_branch_example() {
         assert_eq!(
             run_example(include_str!("../../../examples/branch.fi")).unwrap(),
+            Value::Int(0)
+        );
+    }
+
+    #[test]
+    fn runs_tools_example() {
+        assert_eq!(
+            run_example(include_str!("../../../examples/tools.fi")).unwrap(),
             Value::Int(0)
         );
     }

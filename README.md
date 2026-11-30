@@ -27,6 +27,8 @@ common mistakes of language models impossible to express silently.
     make prompt workflows explicit and reproducible.
 11. **Metric-driven optimization.** `optimize` blocks score prompt candidates
     with source-level test metrics.
+12. **Typed tool calls.** `tool`, `tools(...)`, and `ask_tool(...)` keep agent tool
+    use deterministic, pure, and return-type checked.
 
 ## Pipeline
 
@@ -53,6 +55,7 @@ cargo run -p fi-cli -- check examples/hello.fi
 cargo run -p fi-cli -- test examples/tests.fi
 cargo run -p fi-cli -- optimize examples/optimize.fi
 cargo run -p fi-cli -- run examples/hello.fi
+cargo run -p fi-cli -- run examples/tools.fi --trace-jsonl --seed 0
 cargo run -p fi-cli -- run examples/validation.fi --trace-jsonl --seed 0
 cargo run -p fi-cli -- run examples/validation.fi --stream --seed 0
 cargo run -p fi-cli -- build examples/hello.fi -o hello.fib

@@ -7,6 +7,7 @@ pub struct Program {
     pub records: Vec<RecordDecl>,
     pub prompts: Vec<PromptDecl>,
     pub optimizes: Vec<OptimizeDecl>,
+    pub tools: Vec<ToolDecl>,
 }
 
 #[derive(Clone, Debug)]
@@ -28,6 +29,15 @@ pub struct PromptDecl {
     pub params: Vec<Param>,
     pub ret: TypeRef,
     pub body: Box<Expr>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug)]
+pub struct ToolDecl {
+    pub name: Ident,
+    pub params: Vec<Param>,
+    pub ret: TypeRef,
+    pub body: Block,
     pub span: Span,
 }
 

@@ -7,6 +7,10 @@ pub fn test_function_name(name: &str) -> String {
     format!("$test${}", name)
 }
 
+pub fn tool_function_name(name: &str) -> String {
+    format!("$tool${}", name)
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
     Int(i64),

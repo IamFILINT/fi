@@ -10,7 +10,7 @@ with `;`, but a trailing expression does not.
 - Floats: digits `.` digits
 - Strings: `"..."` with `\\`, `\"`, `\n`, `\t`
 - Comments: `//` to end of line, `/* ... */`
-- Keywords: `fn`, `let`, `test`, `record`, `prompt`, `chain`, `optimize`, `candidates`, `metrics`, `if`, `else`, `while`, `return`, `assert`, `check`, `agent`, `effects`, `true`, `false`
+- Keywords: `fn`, `let`, `test`, `record`, `prompt`, `chain`, `optimize`, `tool`, `candidates`, `metrics`, `if`, `else`, `while`, `return`, `assert`, `check`, `agent`, `effects`, `true`, `false`
 
 ## Types
 
@@ -52,8 +52,8 @@ agent "researcher" {
 }
 ```
 
-Inside an agent block, `ask` and `emit` are available and the enclosing function
-must declare the `agent` effect.
+Inside an agent block, `ask`, `ask_as`, `ask_tool`, and `emit` are available and the
+enclosing function must declare the `agent` effect.
 
 `ask` accepts optional constraints produced by pure builtins:
 
@@ -119,10 +119,37 @@ agent "workflow" {
 }
 ```
 
-Prompt bodies cannot use `ask`, `ask_as`, or `emit`; they are inlined at call sites.
+Prompt bodies cannot use `ask`, `ask_as`, `ask_tool`, or `emit`; they are inlined at call sites.
 String values concatenate with `+`, including in prompt bodies. `chain` blocks require
 the `agent` effect and produce their tail expression's value.
 Trace events include `chain:start:<name>` and `chain:end:<name>`.
+
+## Typed tools
+
+Top-level `tool` declarations are pure functions that an agent may call through
+`ask_tool`. Parameters must be `int`, `float`, `bool`, or `str`:
+
+```
+tool Search(query: str) -> str {
+    "result for " + query
+}
+
+tool Lookup(term: str) -> str {
+    "lookup " + term
+}
+
+agent "research" {
+    let answer: str = ask_tool("Find Fi", tools(Search, Lookup));
+    emit(answer);
+}
+```
+
+`tools(...)` accepts only declared tool names and rejects duplicates. Every tool in
+one set must have the same return type, which becomes the type of `ask_tool`.
+Tool bodies cannot use agent or I/O effects; violations fail with `E0406`.
+Seed `0` selects the first tool and generates canonical arguments; other seeds
+select a tool and generate arguments from a stable hash of the seed, prompt, and
+parameter name. Tool calls emit `tool_call` and `tool_result` trace events.
 
 ## Validation statements
 
@@ -185,6 +212,8 @@ and duplicate prompt targets fail with `E0311`.
 | `ask(prompt: str, constraints: constraint...) -> str` | deterministic model stub with validation | `agent` |
 | `schema(name: str) -> schema(Name)` | schema for a declared record | pure |
 | `ask_as(prompt: str, schema: schema(Name)) -> Name` | deterministic typed model stub | `agent` |
+| `tools(name: tool...) -> tools(Name...)` | typed set of declared tools | pure |
+| `ask_tool(prompt: str, tools: tools(Name...)) -> T` | deterministic tool call with a shared return type `T` | `agent` |
 | `choices(value: str...) -> constraint` | allowed-response constraint | pure |
 | `max_tokens(limit: int) -> constraint` | token budget constraint | pure |
 | `stop_at(phrase: str) -> constraint` | stop-phrase constraint | pure |
@@ -195,11 +224,11 @@ and duplicate prompt targets fail with `E0311`.
 | `tensor_sum(t) -> float` | sums all elements | pure |
 | `tensor_shape(t) -> str` | shape as a string | pure |
 
-`ask` and `ask_as` are deliberately deterministic: they return stable values derived
-from the prompt so tests and CI are reproducible. A real provider can be plugged into
-the host API later without changing language semantics. `fi run --seed N` changes the
-host seed using a stable hash; seed `0` preserves the default first-choice behavior and
-canonical record values.
+`ask`, `ask_as`, and `ask_tool` are deliberately deterministic: they return stable
+values derived from the prompt so tests and CI are reproducible. A real provider can be
+plugged into the host API later without changing language semantics. `fi run --seed N`
+changes the host seed using a stable hash; seed `0` preserves the default first-choice
+behavior, canonical record values, and the first tool in a tool set.
 
 ## Tracing
 
@@ -210,8 +239,9 @@ one JSON object per event instead:
 {"step":12,"kind":"agent_emit","message":"safe"}
 ```
 
-Events include `trace`, `check_failed`, `agent_emit`, and `ask`. The `step` is the
-VM instruction count, which makes traces reproducible for a fixed program and seed.
+Events include `trace`, `check_failed`, `agent_emit`, `ask`, `tool_call`, and
+`tool_result`. The `step` is the VM instruction count, which makes traces reproducible
+for a fixed program and seed.
 
 `fi run --stream` emits deterministic chunk events for `ask` responses. Human-readable
 output uses `[stream] <chunk>` lines; with `--trace-jsonl`, events use the kinds
@@ -224,12 +254,13 @@ Diagnostics use stable codes:
 
 - `E01xx` lexing
 - `E02xx` parsing
-- `E03xx` typing, including `E0311` invalid `optimize` blocks
-- `E04xx` effects, including `E0403` agent scope and `E0406` impure prompt bodies
+- `E03xx` typing, including `E0311` invalid `optimize` blocks and `E0312` invalid tool calls
+- `E04xx` effects, including `E0403` agent scope and `E0406` impure prompt or tool bodies
 - `E05xx` tensor shapes
 - `E06xx` tests
 - `R0xxx` runtime, including `R0009` assertion failure, `R0010` constraint failure,
-  `R0011` missing test bytecode, and `R0012` invalid schema or field access
+  `R0011` missing test bytecode, `R0012` invalid schema or field access, and `R0013`
+  invalid tool calls
 
 Every diagnostic carries a source span, a message, and where possible a fix hint.
 The compiler collects multiple errors in one pass instead of stopping at the first.
@@ -238,6 +269,7 @@ The compiler collects multiple errors in one pass instead of stopping at the fir
 
 `fi build` writes a `FIBC` binary: little-endian, version `FORMAT_VERSION`, with a function table
 and a flat stack-machine instruction stream. Function names beginning with
-`$test$` are generated from `test` blocks. `fi run` executes `main` on the Fi VM,
-while `fi test` executes each generated test function. Decoding rejects bad magic,
-unsupported versions, truncated streams, duplicate functions, and trailing bytes.
+`$test$` are generated from `test` blocks; names beginning with `$tool$` are generated
+from `tool` declarations. `fi run` executes `main` on the Fi VM, while `fi test`
+executes each generated test function. Decoding rejects bad magic, unsupported
+versions, truncated streams, duplicate functions, and trailing bytes.

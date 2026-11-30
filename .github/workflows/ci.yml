@@ -28,6 +28,12 @@ jobs:
         run: cargo run --quiet --release -p fi-cli -- run examples/hello.fi
       - name: Prompt workflow
         run: cargo run --quiet --release -p fi-cli -- run examples/prompts.fi
+      - name: Typed tool calls
+        run: |
+          output=$(cargo run --quiet --release -p fi-cli -- run examples/tools.fi --trace-jsonl --seed 0)
+          echo "$output"
+          echo "$output" | grep '"kind":"tool_call"'
+          echo "$output" | grep '"kind":"tool_result"'
       - name: Source-level tests
         run: cargo run --quiet --release -p fi-cli -- test examples/tests.fi
       - name: Optimize prompts

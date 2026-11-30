@@ -19,11 +19,12 @@ large surface area of provider-specific prompting syntax.
 | Declarative decoders | LMQL decoders | `ask(prompt, choices("yes", "no"), decoder("beam", 4))` | Implemented |
 | Composable prompt templates | Guidance/DSPy modules | `prompt Greet(name: str) -> str { "Hello, " + name }` | Implemented |
 | Workflow chains | Guidance chain-of-thought | `chain "name" { ask(...); ... }` | Implemented |
-| Deterministic stub | BAML/DSPy testability | `ask` returns a stable string; `ask_as` returns canonical/stable records; `--seed N` is stable | Implemented |
+| Deterministic stub | BAML/DSPy testability | `ask` returns a stable string; `ask_as` returns canonical/stable records; `ask_tool` runs a stable pure tool; `--seed N` is stable | Implemented |
 | Trace provenance | LMQL inference certificates | `fi run --trace-jsonl` | Implemented |
 | Streaming events | BAML/LMQL streaming | `fi run --stream` with deterministic chunk events | Implemented |
 | Source-level tests | BAML `test` blocks | `test "name" { ... @@assert ... }` | Implemented |
 | Metric-driven optimization | DSPy compilers | `optimize "name" { prompt Greet; candidates "..."; metrics "test"; }` | Implemented |
+| Typed tool calls | BAML tools / DSPy tools | `tool Name(param: str) -> str { ... }` and `ask_tool("prompt", tools(Name))` | Implemented |
 
 ## Deferred
 
@@ -37,8 +38,9 @@ large surface area of provider-specific prompting syntax.
 ## Design rules
 
 - Features must remain deterministic under CI; no network access or model calls in tests.
-- Effects stay explicit: `ask`, `ask_as`, and `emit` require `effects agent` and an `agent` block.
+- Effects stay explicit: `ask`, `ask_as`, `ask_tool`, and `emit` require `effects agent` and an `agent` block.
 - Validation failures are diagnostics, not exceptions: `assert` is fatal (`R0009`), `check` is trace-visible and non-fatal.
 - Constraints are values produced by pure builtins and consumed by `ask`, so they compose in one call.
+- Tool bodies are pure and tool arguments are generated deterministically; impure tool bodies fail with `E0406`.
 - Regex validation is dependency-free and deliberately partial; invalid patterns and failed matches are `R0010`.
 - Optimization stays deterministic: candidate scoring uses source tests and the same VM as `fi test`; ties keep earlier candidates.

@@ -13,6 +13,7 @@ pub enum TokenKind {
     Prompt,
     Chain,
     Optimize,
+    Tool,
     Candidates,
     Metrics,
     If,
@@ -76,6 +77,7 @@ impl TokenKind {
             Self::Prompt => "prompt",
             Self::Chain => "chain",
             Self::Optimize => "optimize",
+            Self::Tool => "tool",
             Self::Candidates => "candidates",
             Self::Metrics => "metrics",
             Self::If => "if",
@@ -224,6 +226,7 @@ impl<'a> Lexer<'a> {
             "prompt" => TokenKind::Prompt,
             "chain" => TokenKind::Chain,
             "optimize" => TokenKind::Optimize,
+            "tool" => TokenKind::Tool,
             "candidates" => TokenKind::Candidates,
             "metrics" => TokenKind::Metrics,
             "if" => TokenKind::If,
@@ -439,6 +442,14 @@ mod tests {
         assert_eq!(tokens[0].kind, TokenKind::Optimize);
         assert!(tokens.iter().any(|t| t.kind == TokenKind::Candidates));
         assert!(tokens.iter().any(|t| t.kind == TokenKind::Metrics));
+    }
+
+    #[test]
+    fn lexes_tool_keyword() {
+        let (tokens, errors) = tokenize("tool Search(query: str) -> str { query }");
+        assert!(!errors.has_errors());
+        assert_eq!(tokens[0].kind, TokenKind::Tool);
+        assert!(tokens.iter().any(|t| t.kind == TokenKind::Arrow));
     }
 
     #[test]

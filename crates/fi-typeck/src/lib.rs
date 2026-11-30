@@ -13,6 +13,7 @@ pub enum Ty {
     Constraint,
     Record(String),
     Schema(String),
+    Tools(Vec<String>),
     Tensor(Vec<usize>),
     Func(Vec<Ty>, Box<Ty>),
     Var(usize),
@@ -30,6 +31,7 @@ impl Ty {
             Self::Constraint => "constraint".to_string(),
             Self::Record(name) => name.clone(),
             Self::Schema(name) => format!("schema({})", name),
+            Self::Tools(names) => format!("tools({})", names.join(", ")),
             Self::Tensor(dims) => format!(
                 "tensor[{}]",
                 dims.iter()
@@ -77,8 +79,10 @@ pub fn check(program: &Program) -> DiagnosticBag {
     let mut checker = TypeChecker::new(program);
     checker.collect_records();
     checker.collect_signatures();
+    checker.collect_tools();
     checker.check_prompts();
     checker.check_functions();
+    checker.check_tools();
     checker.check_tests();
     checker.check_optimizations();
     checker.diagnostics
@@ -88,6 +92,7 @@ struct TypeChecker<'a> {
     program: &'a Program,
     diagnostics: DiagnosticBag,
     signatures: HashMap<String, Signature>,
+    tool_signatures: HashMap<String, Signature>,
     records: HashMap<String, RecordInfo>,
     subst: HashMap<usize, Ty>,
     current_ret: Ty,
@@ -102,6 +107,7 @@ impl<'a> TypeChecker<'a> {
             program,
             diagnostics: DiagnosticBag::new(),
             signatures: HashMap::new(),
+            tool_signatures: HashMap::new(),
             records: HashMap::new(),
             subst: HashMap::new(),
             current_ret: Ty::Unit,
@@ -215,6 +221,60 @@ impl<'a> TypeChecker<'a> {
         }
     }
 
+    fn collect_tools(&mut self) {
+        let tools = self.program.tools.clone();
+        for tool in &tools {
+            let mut params = Vec::new();
+            let mut param_names = HashSet::new();
+            for param in &tool.params {
+                let ty = self.convert_type(&param.ty);
+                if !matches!(&ty, Ty::Int | Ty::Float | Ty::Bool | Ty::Str) {
+                    self.diagnostics.push(
+                        Diagnostic::error(
+                            "E0312",
+                            "tool parameters must be int, float, bool, or str",
+                        )
+                        .label(param.ty.span, "tool arguments are generated deterministically"),
+                    );
+                }
+                if !param_names.insert(param.name.name.clone()) {
+                    self.diagnostics.push(
+                        Diagnostic::error(
+                            "E0307",
+                            format!(
+                                "duplicate parameter `{}` in tool `{}`",
+                                param.name.name, tool.name.name
+                            ),
+                        )
+                        .label(param.name.span, "this parameter name is already used"),
+                    );
+                }
+                params.push(ty);
+            }
+            let ret = self.convert_type(&tool.ret);
+            if self.signatures.contains_key(&tool.name.name)
+                || self.tool_signatures.contains_key(&tool.name.name)
+                || self.records.contains_key(&tool.name.name)
+            {
+                self.diagnostics.push(
+                    Diagnostic::error(
+                        "E0307",
+                        format!("duplicate declaration `{}`", tool.name.name),
+                    )
+                    .label(tool.name.span, "this name is already declared"),
+                );
+            }
+            self.tool_signatures.insert(
+                tool.name.name.clone(),
+                Signature {
+                    params,
+                    ret,
+                    effects: Vec::new(),
+                },
+            );
+        }
+    }
+
     fn convert_type(&mut self, ty: &TypeRef) -> Ty {
         match &ty.kind {
             TypeKind::Int => Ty::Int,
@@ -239,6 +299,35 @@ impl<'a> TypeChecker<'a> {
         let functions = self.program.functions.clone();
         for function in &functions {
             self.check_function(function);
+        }
+    }
+
+    fn check_tools(&mut self) {
+        let tools = self.program.tools.clone();
+        for tool in &tools {
+            let Some(signature) = self.tool_signatures.get(&tool.name.name).cloned() else {
+                continue;
+            };
+            let ret = signature.ret.clone();
+            let params = signature.params;
+            self.current_ret = ret.clone();
+            self.declared_effects = HashSet::new();
+            self.used_effects.clear();
+            self.in_agent = false;
+            let mut env = vec![HashMap::new()];
+            for (param, ty) in tool.params.iter().zip(&params) {
+                self.declare(&mut env, &param.name.name, ty.clone(), param.name.span);
+            }
+            let info = self.check_block(&tool.body, &mut env);
+            if info.ty != Ty::Unit || !info.returns {
+                self.unify(&info.ty, &ret, tool.body.span, "tool return type");
+            }
+            if !self.used_effects.is_empty() {
+                self.diagnostics.push(
+                    Diagnostic::error("E0406", "tool bodies must be pure")
+                        .label(tool.span, "remove agent or io calls from this tool"),
+                );
+            }
         }
     }
 
@@ -677,6 +766,41 @@ impl<'a> TypeChecker<'a> {
             }
         };
 
+        if name == "tools" {
+            if args.is_empty() {
+                self.diagnostics.push(
+                    Diagnostic::error("E0312", "`tools` expects at least one tool")
+                        .label(span, "write e.g. `tools(Search, Lookup)`"),
+                );
+                return Ty::Tools(Vec::new());
+            }
+            let mut names = Vec::new();
+            for arg in args {
+                let id = match arg {
+                    Expr::Var(id) => Some(id),
+                    _ => None,
+                };
+                let known = id.is_some_and(|id| self.tool_signatures.contains_key(&id.name));
+                if !known {
+                    self.diagnostics.push(
+                        Diagnostic::error("E0312", "expected a declared tool name")
+                            .label(arg.span(), "pass a tool declared with `tool`"),
+                    );
+                    continue;
+                }
+                let id = id.unwrap();
+                if names.contains(&id.name) {
+                    self.diagnostics.push(
+                        Diagnostic::error("E0312", format!("duplicate tool `{}`", id.name))
+                            .label(id.span, "list each tool at most once"),
+                    );
+                    continue;
+                }
+                names.push(id.name.clone());
+            }
+            return Ty::Tools(names);
+        }
+
         let arg_tys: Vec<Ty> = args.iter().map(|arg| self.check_expr(arg, env)).collect();
         match name.as_str() {
             "print" => {
@@ -747,6 +871,58 @@ impl<'a> TypeChecker<'a> {
                     other => {
                         self.diagnostics.push(
                             Diagnostic::error("E0310", "`ask_as` expects a schema")
+                                .label(args[1].span(), format!("found `{}`", other.display())),
+                        );
+                        Ty::Error
+                    }
+                }
+            }
+            "ask_tool" => {
+                self.require_effect(Effect::Agent, span);
+                if arg_tys.len() != 2 {
+                    return self.arity_error(span, 2, arg_tys.len());
+                }
+                self.unify(&arg_tys[0], &Ty::Str, span, "`ask_tool` prompt");
+                match self.resolve(&arg_tys[1]) {
+                    Ty::Tools(names) => {
+                        if names.is_empty() {
+                            self.diagnostics.push(
+                                Diagnostic::error("E0312", "`ask_tool` needs at least one tool")
+                                    .label(args[1].span(), "call `tools` with a declared tool"),
+                            );
+                            return Ty::Error;
+                        }
+                        let Some(first) = self.tool_signatures.get(&names[0]) else {
+                            return Ty::Error;
+                        };
+                        let ret = self.resolve(&first.ret);
+                        for name in names.iter().skip(1) {
+                            let Some(signature) = self.tool_signatures.get(name) else {
+                                continue;
+                            };
+                            let other = self.resolve(&signature.ret);
+                            if other != ret {
+                                self.diagnostics.push(
+                                    Diagnostic::error(
+                                        "E0312",
+                                        format!(
+                                            "tool `{}` returns `{}`, but tool `{}` returns `{}`",
+                                            names[0],
+                                            ret.display(),
+                                            name,
+                                            other.display()
+                                        ),
+                                    )
+                                    .label(args[1].span(), "listed tools must share a return type"),
+                                );
+                                return Ty::Error;
+                            }
+                        }
+                        ret
+                    }
+                    other => {
+                        self.diagnostics.push(
+                            Diagnostic::error("E0312", "`ask_tool` expects a tool set")
                                 .label(args[1].span(), format!("found `{}`", other.display())),
                         );
                         Ty::Error
@@ -909,7 +1085,7 @@ impl<'a> TypeChecker<'a> {
         self.diagnostics.push(
             Diagnostic::error(
                 "E0403",
-                "`ask`, `ask_as`, and `emit` require an agent block",
+                "`ask`, `ask_as`, `ask_tool`, and `emit` require an agent block",
             )
             .label(span, "wrap this call in `agent \"name\" { ... }`"),
         );
@@ -1098,5 +1274,52 @@ mod tests {
             "record Person { name: str, } fn run() -> unit effects agent { let p: Person = ask_as(\"q\", schema(\"Person\")); }",
         );
         assert!(errors.render_all("", "t.fi").contains("E0403"));
+    }
+
+    #[test]
+    fn accepts_typed_tool_calls() {
+        let source = "tool Search(query: str) -> str { \"result \" + query } tool Lookup(term: str) -> str { \"lookup \" + term } fn run() -> unit effects agent { agent \"a\" { let answer: str = ask_tool(\"q\", tools(Search, Lookup)); emit(answer); } }";
+        let errors = check_source(source);
+        assert!(!errors.has_errors(), "{}", errors.render_all("", "t.fi"));
+    }
+
+    #[test]
+    fn rejects_mixed_tool_return_types() {
+        let source = "tool Search(query: str) -> str { query } tool Count(term: str) -> int { 1 } fn run() -> unit effects agent { agent \"a\" { let answer: str = ask_tool(\"q\", tools(Search, Count)); emit(answer); } }";
+        let errors = check_source(source);
+        assert!(errors.render_all("", "t.fi").contains("E0312"));
+    }
+
+    #[test]
+    fn rejects_unknown_tool() {
+        let source = "fn run() -> unit effects agent { agent \"a\" { let answer: str = ask_tool(\"q\", tools(Missing)); emit(answer); } }";
+        let errors = check_source(source);
+        assert!(errors.render_all("", "t.fi").contains("E0312"));
+    }
+
+    #[test]
+    fn requires_agent_scope_for_ask_tool() {
+        let source = "tool Search(query: str) -> str { query } fn run() -> unit effects agent { let answer: str = ask_tool(\"q\", tools(Search)); }";
+        let errors = check_source(source);
+        assert!(errors.render_all("", "t.fi").contains("E0403"));
+    }
+
+    #[test]
+    fn rejects_impure_tool_body() {
+        let errors = check_source("tool Search(query: str) -> str { print(query); query }");
+        assert!(errors.render_all("", "t.fi").contains("E0406"));
+    }
+
+    #[test]
+    fn rejects_non_primitive_tool_parameter() {
+        let errors = check_source("tool Search(query: tensor[2]) -> str { \"x\" }");
+        assert!(errors.render_all("", "t.fi").contains("E0312"));
+    }
+
+    #[test]
+    fn rejects_duplicate_tool_in_set() {
+        let source = "tool Search(query: str) -> str { query } fn run() -> unit effects agent { agent \"a\" { let answer: str = ask_tool(\"q\", tools(Search, Search)); } }";
+        let errors = check_source(source);
+        assert!(errors.render_all("", "t.fi").contains("E0312"));
     }
 }
