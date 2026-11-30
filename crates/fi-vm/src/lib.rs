@@ -1422,9 +1422,7 @@ mod tests {
         );
         let unsupported = vec![("x".to_string(), "tensor".to_string())];
         assert_eq!(
-            generate_tool_args(0, "q", &unsupported)
-                .unwrap_err()
-                .code,
+            generate_tool_args(0, "q", &unsupported).unwrap_err().code,
             "R0013"
         );
     }

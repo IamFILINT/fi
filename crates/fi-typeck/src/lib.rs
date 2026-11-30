@@ -234,7 +234,10 @@ impl<'a> TypeChecker<'a> {
                             "E0312",
                             "tool parameters must be int, float, bool, or str",
                         )
-                        .label(param.ty.span, "tool arguments are generated deterministically"),
+                        .label(
+                            param.ty.span,
+                            "tool arguments are generated deterministically",
+                        ),
                     );
                 }
                 if !param_names.insert(param.name.name.clone()) {
