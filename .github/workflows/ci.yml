@@ -79,7 +79,7 @@ jobs:
             exit 1
           fi
           echo "$json"
-          printf '%s' "$json" | grep -q '"status"[[:space:]]*:[[:space:]]*"problem"'
+          case "$json" in *'"status":"problem"'*|*'"status": "problem"'*) ;; *) echo "unexpected json: $json"; exit 1;; esac
           problem="$tmp/.fi/enforce/bad.problem.txt"
           proof="$tmp/.fi/enforce/bad.proof.txt"
           test -f "$problem"
