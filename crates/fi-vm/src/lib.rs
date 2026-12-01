@@ -1400,52 +1400,96 @@ fn call_extern_unix(
     }
     fn unsupported(arg_tys: &[fi_ir::ExternType], ret: &fi_ir::ExternType) -> Diagnostic {
         let args = arg_tys.iter().map(sig_name).collect::<Vec<_>>().join(", ");
-        runtime_error("R0102", format!("unsupported extern signature: ({args}) -> {}", sig_name(ret)))
+        runtime_error(
+            "R0102",
+            format!("unsupported extern signature: ({args}) -> {}", sig_name(ret)),
+        )
     }
 
-    unsafe fn call0(sym: *mut std::ffi::c_void, ret: &fi_ir::ExternType) -> Result<Value, Diagnostic> {
+    unsafe fn call0(
+        sym: *mut std::ffi::c_void,
+        ret: &fi_ir::ExternType,
+    ) -> Result<Value, Diagnostic> {
         Ok(match ret {
-            fi_ir::ExternType::Int => Value::Int(std::mem::transmute::<_, extern "C" fn() -> i64>(sym)()),
-            fi_ir::ExternType::Float => Value::Float(std::mem::transmute::<_, extern "C" fn() -> f64>(sym)()),
-            fi_ir::ExternType::Bool => Value::Bool(std::mem::transmute::<_, extern "C" fn() -> i32>(sym)() != 0),
-            fi_ir::ExternType::Unit => { std::mem::transmute::<_, extern "C" fn()>(sym)(); Value::Unit }
+            fi_ir::ExternType::Int => {
+                Value::Int(std::mem::transmute::<_, extern "C" fn() -> i64>(sym)())
+            }
+            fi_ir::ExternType::Float => {
+                Value::Float(std::mem::transmute::<_, extern "C" fn() -> f64>(sym)())
+            }
+            fi_ir::ExternType::Bool => {
+                Value::Bool(std::mem::transmute::<_, extern "C" fn() -> i32>(sym)() != 0)
+            }
+            fi_ir::ExternType::Unit => {
+                std::mem::transmute::<_, extern "C" fn()>(sym)();
+                Value::Unit
+            }
         })
     }
 
-    macro_rules! arg_val {
-        ($args:expr, $i:expr, fi_ir::ExternType::Int) => { as_i64!($args[$i]) };
-        ($args:expr, $i:expr, fi_ir::ExternType::Float) => { as_f64!($args[$i]) };
-        ($args:expr, $i:expr, fi_ir::ExternType::Bool) => { as_bool_i32!($args[$i]) };
-        ($args:expr, $i:expr, fi_ir::ExternType::Unit) => { compile_error!("unit arg") };
-    }
     macro_rules! ret_call {
         ($sym:expr, $ret:expr, [ $($aty:ty),* ], [ $($av:expr),* ]) => {{
             match $ret {
-                fi_ir::ExternType::Int => Value::Int(std::mem::transmute::<_, extern "C" fn($($aty),*) -> i64>($sym)($($av),*)),
-                fi_ir::ExternType::Float => Value::Float(std::mem::transmute::<_, extern "C" fn($($aty),*) -> f64>($sym)($($av),*)),
-                fi_ir::ExternType::Bool => Value::Bool(std::mem::transmute::<_, extern "C" fn($($aty),*) -> i32>($sym)($($av),*) != 0),
-                fi_ir::ExternType::Unit => { std::mem::transmute::<_, extern "C" fn($($aty),*)>($sym)($($av),*); Value::Unit }
+                fi_ir::ExternType::Int => Value::Int(
+                    std::mem::transmute::<_, extern "C" fn($($aty),*) -> i64>($sym)($($av),*),
+                ),
+                fi_ir::ExternType::Float => Value::Float(
+                    std::mem::transmute::<_, extern "C" fn($($aty),*) -> f64>($sym)($($av),*),
+                ),
+                fi_ir::ExternType::Bool => Value::Bool(
+                    std::mem::transmute::<_, extern "C" fn($($aty),*) -> i32>($sym)($($av),*) != 0,
+                ),
+                fi_ir::ExternType::Unit => {
+                    std::mem::transmute::<_, extern "C" fn($($aty),*)>($sym)($($av),*);
+                    Value::Unit
+                }
             }
         }};
     }
-    macro_rules! cty { (fi_ir::ExternType::Int) => { i64 }; (fi_ir::ExternType::Float) => { f64 }; (fi_ir::ExternType::Bool) => { i32 }; }
 
-    unsafe fn call1(sym: *mut std::ffi::c_void, a: &fi_ir::ExternType, ret: &fi_ir::ExternType, args: &[Value]) -> Result<Value, Diagnostic> {
+    unsafe fn call1(
+        sym: *mut std::ffi::c_void,
+        a: &fi_ir::ExternType,
+        ret: &fi_ir::ExternType,
+        args: &[Value],
+    ) -> Result<Value, Diagnostic> {
         Ok(match a {
             fi_ir::ExternType::Int => ret_call!(sym, ret, [i64], [as_i64!(args[0])]),
             fi_ir::ExternType::Float => ret_call!(sym, ret, [f64], [as_f64!(args[0])]),
             fi_ir::ExternType::Bool => ret_call!(sym, ret, [i32], [as_bool_i32!(args[0])]),
-            fi_ir::ExternType::Unit => return Err(runtime_error("R0102", "extern unit arguments are unsupported")),
+            fi_ir::ExternType::Unit => {
+                return Err(runtime_error(
+                    "R0102",
+                    "extern unit arguments are unsupported",
+                ))
+            }
         })
     }
-    unsafe fn call2(sym: *mut std::ffi::c_void, a: &fi_ir::ExternType, b: &fi_ir::ExternType, ret: &fi_ir::ExternType, args: &[Value]) -> Result<Value, Diagnostic> {
+    unsafe fn call2(
+        sym: *mut std::ffi::c_void,
+        a: &fi_ir::ExternType,
+        b: &fi_ir::ExternType,
+        ret: &fi_ir::ExternType,
+        args: &[Value],
+    ) -> Result<Value, Diagnostic> {
         macro_rules! bmatch {
             ($at:ty, $av:expr) => {
                 match b {
-                    fi_ir::ExternType::Int => ret_call!(sym, ret, [$at,i64], [$av, as_i64!(args[1])]),
-                    fi_ir::ExternType::Float => ret_call!(sym, ret, [$at,f64], [$av, as_f64!(args[1])]),
-                    fi_ir::ExternType::Bool => ret_call!(sym, ret, [$at,i32], [$av, as_bool_i32!(args[1])]),
-                    fi_ir::ExternType::Unit => return Err(runtime_error("R0102", "extern unit arguments are unsupported")),
+                    fi_ir::ExternType::Int => {
+                        ret_call!(sym, ret, [$at, i64], [$av, as_i64!(args[1])])
+                    }
+                    fi_ir::ExternType::Float => {
+                        ret_call!(sym, ret, [$at, f64], [$av, as_f64!(args[1])])
+                    }
+                    fi_ir::ExternType::Bool => {
+                        ret_call!(sym, ret, [$at, i32], [$av, as_bool_i32!(args[1])])
+                    }
+                    fi_ir::ExternType::Unit => {
+                        return Err(runtime_error(
+                            "R0102",
+                            "extern unit arguments are unsupported",
+                        ))
+                    }
                 }
             };
         }
@@ -1453,25 +1497,80 @@ fn call_extern_unix(
             fi_ir::ExternType::Int => bmatch!(i64, as_i64!(args[0])),
             fi_ir::ExternType::Float => bmatch!(f64, as_f64!(args[0])),
             fi_ir::ExternType::Bool => bmatch!(i32, as_bool_i32!(args[0])),
-            fi_ir::ExternType::Unit => return Err(runtime_error("R0102", "extern unit arguments are unsupported")),
+            fi_ir::ExternType::Unit => {
+                return Err(runtime_error(
+                    "R0102",
+                    "extern unit arguments are unsupported",
+                ))
+            }
         })
     }
-    unsafe fn call3(sym: *mut std::ffi::c_void, tys: &[fi_ir::ExternType], ret: &fi_ir::ExternType, args: &[Value]) -> Result<Value, Diagnostic> {
+    unsafe fn call3(
+        sym: *mut std::ffi::c_void,
+        tys: &[fi_ir::ExternType],
+        ret: &fi_ir::ExternType,
+        args: &[Value],
+    ) -> Result<Value, Diagnostic> {
         use fi_ir::ExternType as T;
         Ok(match (&tys[0], &tys[1], &tys[2]) {
-            (T::Int,T::Int,T::Int) => ret_call!(sym,ret,[i64,i64,i64],[as_i64!(args[0]),as_i64!(args[1]),as_i64!(args[2])]),
-            (T::Float,T::Float,T::Float) => ret_call!(sym,ret,[f64,f64,f64],[as_f64!(args[0]),as_f64!(args[1]),as_f64!(args[2])]),
-            (T::Bool,T::Bool,T::Bool) => ret_call!(sym,ret,[i32,i32,i32],[as_bool_i32!(args[0]),as_bool_i32!(args[1]),as_bool_i32!(args[2])]),
-            (T::Int,T::Float,T::Bool) => ret_call!(sym,ret,[i64,f64,i32],[as_i64!(args[0]),as_f64!(args[1]),as_bool_i32!(args[2])]),
+            (T::Int, T::Int, T::Int) => ret_call!(
+                sym,
+                ret,
+                [i64, i64, i64],
+                [as_i64!(args[0]), as_i64!(args[1]), as_i64!(args[2])]
+            ),
+            (T::Float, T::Float, T::Float) => ret_call!(
+                sym,
+                ret,
+                [f64, f64, f64],
+                [as_f64!(args[0]), as_f64!(args[1]), as_f64!(args[2])]
+            ),
+            (T::Bool, T::Bool, T::Bool) => ret_call!(
+                sym,
+                ret,
+                [i32, i32, i32],
+                [as_bool_i32!(args[0]), as_bool_i32!(args[1]), as_bool_i32!(args[2])]
+            ),
+            (T::Int, T::Float, T::Bool) => ret_call!(
+                sym,
+                ret,
+                [i64, f64, i32],
+                [as_i64!(args[0]), as_f64!(args[1]), as_bool_i32!(args[2])]
+            ),
             _ => return Err(unsupported(tys, ret)),
         })
     }
-    unsafe fn call4(sym: *mut std::ffi::c_void, tys: &[fi_ir::ExternType], ret: &fi_ir::ExternType, args: &[Value]) -> Result<Value, Diagnostic> {
+    unsafe fn call4(
+        sym: *mut std::ffi::c_void,
+        tys: &[fi_ir::ExternType],
+        ret: &fi_ir::ExternType,
+        args: &[Value],
+    ) -> Result<Value, Diagnostic> {
         use fi_ir::ExternType as T;
         Ok(match (&tys[0], &tys[1], &tys[2], &tys[3]) {
-            (T::Int,T::Int,T::Int,T::Int) => ret_call!(sym,ret,[i64,i64,i64,i64],[as_i64!(args[0]),as_i64!(args[1]),as_i64!(args[2]),as_i64!(args[3])]),
-            (T::Float,T::Float,T::Float,T::Float) => ret_call!(sym,ret,[f64,f64,f64,f64],[as_f64!(args[0]),as_f64!(args[1]),as_f64!(args[2]),as_f64!(args[3])]),
-            (T::Bool,T::Bool,T::Bool,T::Bool) => ret_call!(sym,ret,[i32,i32,i32,i32],[as_bool_i32!(args[0]),as_bool_i32!(args[1]),as_bool_i32!(args[2]),as_bool_i32!(args[3])]),
+            (T::Int, T::Int, T::Int, T::Int) => ret_call!(
+                sym,
+                ret,
+                [i64, i64, i64, i64],
+                [as_i64!(args[0]), as_i64!(args[1]), as_i64!(args[2]), as_i64!(args[3])]
+            ),
+            (T::Float, T::Float, T::Float, T::Float) => ret_call!(
+                sym,
+                ret,
+                [f64, f64, f64, f64],
+                [as_f64!(args[0]), as_f64!(args[1]), as_f64!(args[2]), as_f64!(args[3])]
+            ),
+            (T::Bool, T::Bool, T::Bool, T::Bool) => ret_call!(
+                sym,
+                ret,
+                [i32, i32, i32, i32],
+                [
+                    as_bool_i32!(args[0]),
+                    as_bool_i32!(args[1]),
+                    as_bool_i32!(args[2]),
+                    as_bool_i32!(args[3])
+                ]
+            ),
             _ => return Err(unsupported(tys, ret)),
         })
     }
