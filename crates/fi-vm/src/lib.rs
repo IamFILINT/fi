@@ -1548,36 +1548,53 @@ fn call_extern_unix(
         args: &[Value],
     ) -> Result<Value, Diagnostic> {
         use fi_ir::ExternType as T;
-        Ok(match (&tys[0], &tys[1], &tys[2]) {
-            (T::Int, T::Int, T::Int) => ret_call!(
-                sym,
-                ret,
-                [i64, i64, i64],
-                [as_i64!(args[0]), as_i64!(args[1]), as_i64!(args[2])]
-            ),
-            (T::Float, T::Float, T::Float) => ret_call!(
-                sym,
-                ret,
-                [f64, f64, f64],
-                [as_f64!(args[0]), as_f64!(args[1]), as_f64!(args[2])]
-            ),
-            (T::Bool, T::Bool, T::Bool) => ret_call!(
-                sym,
-                ret,
-                [i32, i32, i32],
-                [
-                    as_bool_i32!(args[0]),
-                    as_bool_i32!(args[1]),
-                    as_bool_i32!(args[2])
-                ]
-            ),
-            (T::Int, T::Float, T::Bool) => ret_call!(
-                sym,
-                ret,
-                [i64, f64, i32],
-                [as_i64!(args[0]), as_f64!(args[1]), as_bool_i32!(args[2])]
-            ),
-            _ => return Err(unsupported(tys, ret)),
+        macro_rules! cm {
+            ($at:ty, $av:expr, $bt:ty, $bv:expr) => {
+                match &tys[2] {
+                    T::Int => ret_call!(sym, ret, [$at, $bt, i64], [$av, $bv, as_i64!(args[2])]),
+                    T::Float => {
+                        ret_call!(sym, ret, [$at, $bt, f64], [$av, $bv, as_f64!(args[2])])
+                    }
+                    T::Bool => ret_call!(
+                        sym,
+                        ret,
+                        [$at, $bt, i32],
+                        [$av, $bv, as_bool_i32!(args[2])]
+                    ),
+                    T::Unit => {
+                        return Err(runtime_error(
+                            "R0102",
+                            "extern unit arguments are unsupported",
+                        ))
+                    }
+                }
+            };
+        }
+        macro_rules! bm {
+            ($at:ty, $av:expr) => {
+                match &tys[1] {
+                    T::Int => cm!($at, $av, i64, as_i64!(args[1])),
+                    T::Float => cm!($at, $av, f64, as_f64!(args[1])),
+                    T::Bool => cm!($at, $av, i32, as_bool_i32!(args[1])),
+                    T::Unit => {
+                        return Err(runtime_error(
+                            "R0102",
+                            "extern unit arguments are unsupported",
+                        ))
+                    }
+                }
+            };
+        }
+        Ok(match &tys[0] {
+            T::Int => bm!(i64, as_i64!(args[0])),
+            T::Float => bm!(f64, as_f64!(args[0])),
+            T::Bool => bm!(i32, as_bool_i32!(args[0])),
+            T::Unit => {
+                return Err(runtime_error(
+                    "R0102",
+                    "extern unit arguments are unsupported",
+                ))
+            }
         })
     }
     unsafe fn call4(
@@ -1587,41 +1604,76 @@ fn call_extern_unix(
         args: &[Value],
     ) -> Result<Value, Diagnostic> {
         use fi_ir::ExternType as T;
-        Ok(match (&tys[0], &tys[1], &tys[2], &tys[3]) {
-            (T::Int, T::Int, T::Int, T::Int) => ret_call!(
-                sym,
-                ret,
-                [i64, i64, i64, i64],
-                [
-                    as_i64!(args[0]),
-                    as_i64!(args[1]),
-                    as_i64!(args[2]),
-                    as_i64!(args[3])
-                ]
-            ),
-            (T::Float, T::Float, T::Float, T::Float) => ret_call!(
-                sym,
-                ret,
-                [f64, f64, f64, f64],
-                [
-                    as_f64!(args[0]),
-                    as_f64!(args[1]),
-                    as_f64!(args[2]),
-                    as_f64!(args[3])
-                ]
-            ),
-            (T::Bool, T::Bool, T::Bool, T::Bool) => ret_call!(
-                sym,
-                ret,
-                [i32, i32, i32, i32],
-                [
-                    as_bool_i32!(args[0]),
-                    as_bool_i32!(args[1]),
-                    as_bool_i32!(args[2]),
-                    as_bool_i32!(args[3])
-                ]
-            ),
-            _ => return Err(unsupported(tys, ret)),
+        macro_rules! dm {
+            ($at:ty, $av:expr, $bt:ty, $bv:expr, $ct:ty, $cv:expr) => {
+                match &tys[3] {
+                    T::Int => ret_call!(
+                        sym,
+                        ret,
+                        [$at, $bt, $ct, i64],
+                        [$av, $bv, $cv, as_i64!(args[3])]
+                    ),
+                    T::Float => ret_call!(
+                        sym,
+                        ret,
+                        [$at, $bt, $ct, f64],
+                        [$av, $bv, $cv, as_f64!(args[3])]
+                    ),
+                    T::Bool => ret_call!(
+                        sym,
+                        ret,
+                        [$at, $bt, $ct, i32],
+                        [$av, $bv, $cv, as_bool_i32!(args[3])]
+                    ),
+                    T::Unit => {
+                        return Err(runtime_error(
+                            "R0102",
+                            "extern unit arguments are unsupported",
+                        ))
+                    }
+                }
+            };
+        }
+        macro_rules! cm {
+            ($at:ty, $av:expr, $bt:ty, $bv:expr) => {
+                match &tys[2] {
+                    T::Int => dm!($at, $av, $bt, $bv, i64, as_i64!(args[2])),
+                    T::Float => dm!($at, $av, $bt, $bv, f64, as_f64!(args[2])),
+                    T::Bool => dm!($at, $av, $bt, $bv, i32, as_bool_i32!(args[2])),
+                    T::Unit => {
+                        return Err(runtime_error(
+                            "R0102",
+                            "extern unit arguments are unsupported",
+                        ))
+                    }
+                }
+            };
+        }
+        macro_rules! bm {
+            ($at:ty, $av:expr) => {
+                match &tys[1] {
+                    T::Int => cm!($at, $av, i64, as_i64!(args[1])),
+                    T::Float => cm!($at, $av, f64, as_f64!(args[1])),
+                    T::Bool => cm!($at, $av, i32, as_bool_i32!(args[1])),
+                    T::Unit => {
+                        return Err(runtime_error(
+                            "R0102",
+                            "extern unit arguments are unsupported",
+                        ))
+                    }
+                }
+            };
+        }
+        Ok(match &tys[0] {
+            T::Int => bm!(i64, as_i64!(args[0])),
+            T::Float => bm!(f64, as_f64!(args[0])),
+            T::Bool => bm!(i32, as_bool_i32!(args[0])),
+            T::Unit => {
+                return Err(runtime_error(
+                    "R0102",
+                    "extern unit arguments are unsupported",
+                ))
+            }
         })
     }
 
