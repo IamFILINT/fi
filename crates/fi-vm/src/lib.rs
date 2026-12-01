@@ -8,6 +8,7 @@ pub struct VmOptions {
     pub stream: bool,
     pub seed: u64,
     pub allow_ffi: bool,
+    pub ffi_allowed_libs: Vec<String>,
 }
 
 #[derive(Debug)]
@@ -323,6 +324,14 @@ impl Vm<'_> {
                         return Err(runtime_error(
                             "R0103",
                             format!("FFI call to `{symbol}` is disabled; run with FFI enabled"),
+                        ));
+                    }
+                    if !ffi_lib_allowed(&lib, &self.options.ffi_allowed_libs) {
+                        return Err(runtime_error(
+                            "R0103",
+                            format!(
+                                "FFI library `{lib}` is not allowed; pass --allow-ffi-lib <path>"
+                            ),
                         ));
                     }
                     let mut args = self.pop_args(arg_tys.len() as u16)?;
@@ -742,6 +751,7 @@ impl Vm<'_> {
                     stream: false,
                     seed: self.options.seed,
                     allow_ffi: self.options.allow_ffi,
+                    ffi_allowed_libs: self.options.ffi_allowed_libs.clone(),
                 };
                 let result = run_tool_frame(
                     self.program,
@@ -1263,6 +1273,19 @@ fn match_regex_ends(
     results
 }
 
+fn ffi_lib_allowed(lib: &str, allowed: &[String]) -> bool {
+    if allowed.is_empty() {
+        return true;
+    }
+    let lib_path = std::path::Path::new(lib);
+    let lib_name = lib_path.file_name().and_then(|s| s.to_str()).unwrap_or(lib);
+    allowed.iter().any(|a| {
+        let a_path = std::path::Path::new(a);
+        let a_name = a_path.file_name().and_then(|s| s.to_str()).unwrap_or(a);
+        a == lib || a_name == lib_name || (a_path.is_absolute() && a_path == lib_path)
+    })
+}
+
 fn runtime_error(code: &'static str, message: impl Into<String>) -> Diagnostic {
     Diagnostic::error(code, message)
 }
@@ -1643,6 +1666,23 @@ extern "C" from "./libffi_math.so" {
 fn main() -> int effects ffi { add_i64(1, 2) }
 "#;
         let err = run_source(source).unwrap_err();
+        assert_eq!(err.code, "R0103");
+    }
+
+    #[test]
+    fn extern_ffi_lib_allowlist_blocks() {
+        let source = r#"
+extern "C" from "./libffi_math.so" {
+    fn add_i64(a: int, b: int) -> int;
+}
+fn main() -> int effects ffi { add_i64(1, 2) }
+"#;
+        let options = VmOptions {
+            allow_ffi: true,
+            ffi_allowed_libs: vec!["other.so".to_string()],
+            ..VmOptions::default()
+        };
+        let err = run_source_with_options(source, &options).unwrap_err();
         assert_eq!(err.code, "R0103");
     }
 

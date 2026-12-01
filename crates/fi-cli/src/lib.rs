@@ -58,13 +58,14 @@ pub fn run_cli() -> u8 {
             0
         }
         "test" => {
-            if let Err(code) = validate_flags(&args, &["--allow-ffi"], &[]) {
+            if let Err(code) = validate_flags(&args, &["--allow-ffi", "--allow-ffi-lib"], &["--allow-ffi-lib"]) {
                 return code;
             }
-            let Some(path) = positional_args(&args, "test", &[]).first().cloned() else {
+            let Some(path) = positional_args(&args, "test", &["--allow-ffi-lib"]).first().cloned() else {
                 return usage("test needs a source file");
             };
             let allow_ffi = args.iter().any(|arg| arg == "--allow-ffi");
+            let ffi_allowed_libs = flag_values(&args, "--allow-ffi-lib");
             let Ok(source) = fs::read_to_string(&path) else {
                 return fail(format!("cannot read `{}`", path));
             };
@@ -84,6 +85,7 @@ pub fn run_cli() -> u8 {
             let mut failed = 0;
             let options = VmOptions {
                 allow_ffi,
+                ffi_allowed_libs: ffi_allowed_libs.clone(),
                 ..VmOptions::default()
             };
             for test in &program.tests {
@@ -108,9 +110,11 @@ pub fn run_cli() -> u8 {
             }
         }
         "enforce" => {
-            if let Err(code) =
-                validate_flags(&args, &["--proof", "--json", "--allow-ffi"], &["--proof"])
-            {
+            if let Err(code) = validate_flags(
+                &args,
+                &["--proof", "--json", "--allow-ffi", "--allow-ffi-lib"],
+                &["--proof", "--allow-ffi-lib"],
+            ) {
                 return code;
             }
             let json = args.iter().any(|arg| arg == "--json");
@@ -118,7 +122,7 @@ pub fn run_cli() -> u8 {
                 Ok(path) => path,
                 Err(message) => return enforcement_failure(json, "E0702", message),
             };
-            let Some(path) = positional_args(&args, "enforce", &["--proof"])
+            let Some(path) = positional_args(&args, "enforce", &["--proof","--allow-ffi-lib"])
                 .first()
                 .cloned()
             else {
@@ -206,6 +210,7 @@ pub fn run_cli() -> u8 {
             }
             let run_options = VmOptions {
                 allow_ffi: args.iter().any(|arg| arg == "--allow-ffi"),
+                ffi_allowed_libs: flag_values(&args, "--allow-ffi-lib"),
                 ..VmOptions::default()
             };
             let (failed, passed) = run_program_tests(&program, json, &run_options);
@@ -420,8 +425,9 @@ pub fn run_cli() -> u8 {
                     "--stream",
                     "--seed",
                     "--allow-ffi",
+                    "--allow-ffi-lib",
                 ],
-                &["--seed"],
+                &["--seed", "--allow-ffi-lib"],
             ) {
                 return code;
             }
@@ -433,7 +439,7 @@ pub fn run_cli() -> u8 {
                 },
                 None => 0,
             };
-            let Some(path) = positional_args(&args, "run", &["--seed"]).first().cloned() else {
+            let Some(path) = positional_args(&args, "run", &["--seed","--allow-ffi-lib"]).first().cloned() else {
                 return usage("run needs a source file");
             };
             let trace = args.iter().any(|arg| arg == "--trace");
@@ -456,6 +462,7 @@ pub fn run_cli() -> u8 {
                 stream,
                 seed,
                 allow_ffi: args.iter().any(|arg| arg == "--allow-ffi"),
+                ffi_allowed_libs: flag_values(&args, "--allow-ffi-lib"),
             };
             match run(&program, &options) {
                 Ok(_) => 0,
@@ -946,6 +953,22 @@ fn flag_path(args: &[String], flag: &str) -> Result<Option<String>, String> {
     }
 }
 
+fn flag_values(args: &[String], flag: &str) -> Vec<String> {
+    let mut values = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        if args[i] == flag {
+            if let Some(v) = args.get(i + 1) {
+                values.push(v.clone());
+                i += 2;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    values
+}
+
 fn enforcement_trusted_mode() -> bool {
     std::env::var("FI_ENFORCE_TRUSTED")
         .ok()
@@ -1029,14 +1052,14 @@ fn print_help() {
     println!("fi - a language designed for machine-generated code\n");
     println!("usage:");
     println!("  fi check <file.fi>          check types, effects, and tensor shapes");
-    println!("  fi test <file.fi> [--allow-ffi]    run source-level test blocks");
-    println!("  fi enforce <file.fi> [--proof <file>] [--json] [--allow-ffi]");
+    println!("  fi test <file.fi> [--allow-ffi] [--allow-ffi-lib <path>]    run source-level test blocks");
+    println!("  fi enforce <file.fi> [--proof <file>] [--json] [--allow-ffi] [--allow-ffi-lib <path>]");
     println!(
         "                             fail-closed enforcement gate with readable problem/proof"
     );
     println!("  fi optimize <file.fi> [--write]");
     println!("                             score prompt candidates against test metrics");
-    println!("  fi run <file.fi> [--trace] [--trace-jsonl] [--stream] [--seed N] [--allow-ffi]");
+    println!("  fi run <file.fi> [--trace] [--trace-jsonl] [--stream] [--seed N] [--allow-ffi] [--allow-ffi-lib <path>]");
     println!("                             compile and run a program");
     println!("  fi build <file.fi> -o out   emit FIBC bytecode");
     println!("  fi dis <out.fib>            disassemble bytecode");
