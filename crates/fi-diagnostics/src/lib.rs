@@ -1,5 +1,8 @@
 use std::fmt;
 
+mod sha256;
+pub use sha256::sha256_hex;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Span {
     pub start: usize,

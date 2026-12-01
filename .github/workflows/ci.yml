@@ -48,6 +48,41 @@ jobs:
           fi
           test -f "$tmp/.fi/enforce/bad.challenge" || test -f ".fi/enforce/bad.challenge"
           rm -rf "$tmp" .fi
+      - name: Enforcement receipt round trip
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          cat > "$tmp/bad.fi" <<'FI'
+          test "old" { @@assert 1 == 1, "ok"; }
+          fn main() -> int { "not an int" }
+          FI
+          if cargo run --quiet --release -p fi-cli -- enforce "$tmp/bad.fi"; then
+            echo "expected initial enforcement failure"
+            exit 1
+          fi
+          challenge=".fi/enforce/bad.challenge"
+          test -f "$challenge"
+          toolchain="$(awk -F'\t' '$1 == "toolchain" { print $2 }' "$challenge")"
+          challenge_id="$(awk -F'\t' '$1 == "id" { print $2 }' "$challenge")"
+          cat > "$tmp/bad.fi" <<'FI'
+          test "old" { @@assert 1 == 1, "ok"; }
+          test "regression" { @@assert 1 == 1, "ok"; }
+          fn main() -> int { 1 }
+          FI
+          source_hash="$(sha256sum "$tmp/bad.fi" | cut -d' ' -f1)"
+          body="$(
+            printf 'fi-receipt-v2\n'
+            printf 'toolchain\t%s\n' "$toolchain"
+            printf 'challenge\t%s\n' "$challenge_id"
+            printf 'source\t%s\n' "$source_hash"
+            awk -F'\t' '$1 == "diagnostic" { printf "resolution\t%s\tfixed\tfi-test\tfixed\n", $2 }' "$challenge"
+            awk -F'\t' '$1 == "diagnostic" { printf "evidence\t%s\ttest\tregression\n", $2 }' "$challenge"
+          )"
+          seal="$(printf '%s' "$body" | sha256sum | cut -d' ' -f1)"
+          printf '%s\nseal\t%s\n' "$body" "$seal" > "$tmp/receipt"
+          cargo run --quiet --release -p fi-cli -- enforce "$tmp/bad.fi" --receipt "$tmp/receipt"
+          test ! -f "$challenge"
+          rm -rf "$tmp" .fi
       - name: Optimize prompts
         run: cargo run --quiet --release -p fi-cli -- optimize examples/optimize.fi
       - name: Structured trace

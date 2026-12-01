@@ -2,11 +2,11 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use fi_diagnostics::{hash_bytes, DiagnosticBag};
+use fi_diagnostics::{hash_bytes, sha256_hex, DiagnosticBag};
 use fi_syntax::Program;
 
-pub const CHALLENGE_FORMAT: &str = "fi-enforce-v1";
-pub const RECEIPT_FORMAT: &str = "fi-receipt-v1";
+pub const CHALLENGE_FORMAT: &str = "fi-enforce-v2";
+pub const RECEIPT_FORMAT: &str = "fi-receipt-v2";
 pub const ENFORCE_DIR: &str = ".fi/enforce";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -33,6 +33,7 @@ pub struct ChallengeDiagnostic {
 pub struct Receipt {
     pub toolchain: String,
     pub challenge: String,
+    pub source: String,
     pub resolutions: Vec<Resolution>,
 }
 
@@ -43,6 +44,10 @@ pub struct Resolution {
     pub verifier: String,
     pub summary: String,
     pub tests: Vec<String>,
+}
+
+pub fn hash_source(source: &str) -> String {
+    sha256_hex(source.as_bytes())
 }
 
 pub fn challenge_path(source_path: &str) -> PathBuf {
@@ -59,7 +64,7 @@ pub fn challenge_from(
     diagnostics: &DiagnosticBag,
 ) -> Challenge {
     let toolchain = fi_diagnostics::toolchain_fingerprint();
-    let source_hash = format!("{:016x}", hash_bytes(source.as_bytes()));
+    let source_hash = hash_source(source);
     let baseline_tests = program
         .map(|program| {
             program
@@ -163,7 +168,7 @@ fn serialize_challenge(challenge: &Challenge) -> String {
         }
     }
     let seal = seal_lines(&lines);
-    lines.push(format!("seal\t{seal:016x}"));
+    lines.push(format!("seal\t{seal}"));
     let mut output = lines.join("\n");
     output.push('\n');
     output
@@ -178,9 +183,7 @@ fn parse_challenge(text: &str) -> Result<Challenge, String> {
     let seal = seal_line
         .strip_prefix("seal\t")
         .ok_or_else(|| "challenge is missing a seal".to_string())?;
-    let expected =
-        u64::from_str_radix(seal, 16).map_err(|_| format!("invalid challenge seal `{seal}`"))?;
-    if seal_lines(&lines) != expected {
+    if seal_lines(&lines).as_str() != seal {
         return Err("challenge seal mismatch".to_string());
     }
     let mut challenge = Challenge {
@@ -259,6 +262,7 @@ fn serialize_receipt(receipt: &Receipt) -> String {
         RECEIPT_FORMAT.to_string(),
         format!("toolchain\t{}", escape(&receipt.toolchain)),
         format!("challenge\t{}", receipt.challenge),
+        format!("source\t{}", receipt.source),
     ];
     for resolution in &receipt.resolutions {
         lines.push(format!(
@@ -277,7 +281,7 @@ fn serialize_receipt(receipt: &Receipt) -> String {
         }
     }
     let seal = seal_lines(&lines);
-    lines.push(format!("seal\t{seal:016x}"));
+    lines.push(format!("seal\t{seal}"));
     let mut output = lines.join("\n");
     output.push('\n');
     output
@@ -292,14 +296,13 @@ fn parse_receipt(text: &str) -> Result<Receipt, String> {
     let seal = seal_line
         .strip_prefix("seal\t")
         .ok_or_else(|| "receipt is missing a seal".to_string())?;
-    let expected =
-        u64::from_str_radix(seal, 16).map_err(|_| format!("invalid receipt seal `{seal}`"))?;
-    if seal_lines(&lines) != expected {
+    if seal_lines(&lines).as_str() != seal {
         return Err("receipt seal mismatch".to_string());
     }
     let mut receipt = Receipt {
         toolchain: String::new(),
         challenge: String::new(),
+        source: String::new(),
         resolutions: Vec::new(),
     };
     for line in lines.iter().skip(1) {
@@ -309,6 +312,7 @@ fn parse_receipt(text: &str) -> Result<Receipt, String> {
                 receipt.toolchain = unescape(fields[1])?;
             }
             Some("challenge") if fields.len() == 2 => receipt.challenge = fields[1].to_string(),
+            Some("source") if fields.len() == 2 => receipt.source = fields[1].to_string(),
             Some("resolution") if fields.len() == 5 => {
                 if receipt
                     .resolutions
@@ -336,7 +340,7 @@ fn parse_receipt(text: &str) -> Result<Receipt, String> {
             _ => return Err(format!("invalid receipt line `{line}`")),
         }
     }
-    if receipt.toolchain.is_empty() || receipt.challenge.is_empty() {
+    if receipt.toolchain.is_empty() || receipt.challenge.is_empty() || receipt.source.is_empty() {
         return Err("receipt is missing required fields".to_string());
     }
     Ok(receipt)
@@ -352,6 +356,7 @@ pub fn verify_receipt(
     challenge: &Challenge,
     receipt: &Receipt,
     current_toolchain: &str,
+    current_source_hash: &str,
     current_tests: &[String],
     passed_tests: &HashSet<String>,
 ) -> Vec<String> {
@@ -366,6 +371,12 @@ pub fn verify_receipt(
         errors.push(format!(
             "challenge mismatch: receipt `{}`, expected `{}`",
             receipt.challenge, challenge.id
+        ));
+    }
+    if receipt.source != current_source_hash {
+        errors.push(format!(
+            "source mismatch: receipt `{}`, current `{current_source_hash}`",
+            receipt.source
         ));
     }
     let current = current_tests
@@ -453,8 +464,8 @@ pub fn verify_receipt(
     errors
 }
 
-fn seal_lines(lines: &[String]) -> u64 {
-    hash_bytes(lines.join("\n").as_bytes())
+fn seal_lines(lines: &[String]) -> String {
+    sha256_hex(lines.join("\n").as_bytes())
 }
 
 fn escape(value: &str) -> String {
@@ -516,6 +527,7 @@ mod tests {
         assert!(!diagnostics.is_empty());
         let challenge = challenge_from(source, program.as_ref(), &diagnostics);
         assert_eq!(challenge.baseline_tests, vec!["old".to_string()]);
+        assert_eq!(challenge.source_hash.len(), 64);
     }
 
     #[test]
@@ -530,6 +542,7 @@ mod tests {
         let receipt = Receipt {
             toolchain: "fi-0.4.0-deadbeef".to_string(),
             challenge: "abc".to_string(),
+            source: "sourcehash".to_string(),
             resolutions: vec![Resolution {
                 id: "D0001".to_string(),
                 status: "fixed".to_string(),
@@ -549,6 +562,7 @@ mod tests {
         let receipt = Receipt {
             toolchain: challenge.toolchain.clone(),
             challenge: challenge.id.clone(),
+            source: challenge.source_hash.clone(),
             resolutions: challenge
                 .diagnostics
                 .iter()
@@ -563,7 +577,14 @@ mod tests {
         };
         let tests = vec!["existing".to_string()];
         let passed = tests.iter().cloned().collect::<HashSet<_>>();
-        let errors = verify_receipt(&challenge, &receipt, &challenge.toolchain, &tests, &passed);
+        let errors = verify_receipt(
+            &challenge,
+            &receipt,
+            &challenge.toolchain,
+            &challenge.source_hash,
+            &tests,
+            &passed,
+        );
         assert!(errors
             .iter()
             .any(|error| error.contains("new regression test")));
@@ -575,6 +596,7 @@ mod tests {
         let receipt = Receipt {
             toolchain: challenge.toolchain.clone(),
             challenge: challenge.id.clone(),
+            source: challenge.source_hash.clone(),
             resolutions: challenge
                 .diagnostics
                 .iter()
@@ -589,7 +611,46 @@ mod tests {
         };
         let tests = vec!["existing".to_string(), "regression".to_string()];
         let passed = tests.iter().cloned().collect::<HashSet<_>>();
-        let errors = verify_receipt(&challenge, &receipt, &challenge.toolchain, &tests, &passed);
+        let errors = verify_receipt(
+            &challenge,
+            &receipt,
+            &challenge.toolchain,
+            &challenge.source_hash,
+            &tests,
+            &passed,
+        );
         assert!(errors.is_empty(), "{}", errors.join("; "));
+    }
+
+    #[test]
+    fn verification_rejects_source_mismatch() {
+        let challenge = sample_challenge();
+        let receipt = Receipt {
+            toolchain: challenge.toolchain.clone(),
+            challenge: challenge.id.clone(),
+            source: challenge.source_hash.clone(),
+            resolutions: challenge
+                .diagnostics
+                .iter()
+                .map(|diagnostic| Resolution {
+                    id: diagnostic.id.clone(),
+                    status: "fixed".to_string(),
+                    verifier: "fi-test".to_string(),
+                    summary: "fixed".to_string(),
+                    tests: vec!["regression".to_string()],
+                })
+                .collect(),
+        };
+        let tests = vec!["regression".to_string()];
+        let passed = tests.iter().cloned().collect::<HashSet<_>>();
+        let errors = verify_receipt(
+            &challenge,
+            &receipt,
+            &challenge.toolchain,
+            "different-source",
+            &tests,
+            &passed,
+        );
+        assert!(errors.iter().any(|error| error.contains("source mismatch")));
     }
 }

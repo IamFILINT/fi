@@ -26,7 +26,7 @@ large surface area of provider-specific prompting syntax.
 | Metric-driven optimization | DSPy compilers | `optimize "name" { prompt Greet; candidates "..."; metrics "test"; }` | Implemented |
 | Typed tool calls | BAML tools / DSPy tools | `tool Name(param: str) -> str { ... }` and `ask_tool("prompt", tools(Name))` | Implemented |
 | Fail-closed repair gate | verifier-in-the-loop research / compiler challenges | `fi enforce file.fi` plus sealed challenge/receipt files | Implemented |
-| Locked toolchain evidence | reproducible-build supply chain practice | receipt records `fi-<version>-<catalog-fingerprint>` | Implemented |
+| Locked toolchain evidence | reproducible-build supply chain practice | receipt records `fi-<version>-<catalog-fingerprint>` and a source hash | Implemented |
 | Proof-backed resolution | Dafny/Lean verifier loops | `resolution ... fixed <verifier> <summary>` | Deferred (only `fi-test` accepted) |
 
 ## Deferred
@@ -47,4 +47,4 @@ large surface area of provider-specific prompting syntax.
 - Tool bodies are pure and tool arguments are generated deterministically; impure tool bodies fail with `E0406`.
 - Regex validation is dependency-free and deliberately partial; invalid patterns and failed matches are `R0010`.
 - Optimization stays deterministic: candidate scoring uses source tests and the same VM as `fi test`; ties keep earlier candidates.
-- Enforcement is fail-closed: warnings block like errors, challenges are sealed, and receipts are accepted only after recompilation and passing regression tests. Receipt seals are integrity checks, not cryptographic signatures.
+- Enforcement is fail-closed: warnings block like errors, challenges are sealed, and receipts are accepted only after recompilation and passing regression tests. Receipt seals are SHA-256 integrity digests, not public-key signatures.

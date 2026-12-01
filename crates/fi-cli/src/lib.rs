@@ -164,6 +164,7 @@ pub fn run_cli() -> u8 {
                     &challenge,
                     &receipt,
                     &fi_diagnostics::toolchain_fingerprint(),
+                    &enforce::hash_source(&source),
                     &tests,
                     &passed,
                 );

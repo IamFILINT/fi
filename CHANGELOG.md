@@ -14,6 +14,8 @@ Semantic Versioning.
   challenge diagnostic names a new passing regression test.
 - `E0701` through `E0705` diagnostics for open challenges, invalid receipts,
   toolchain mismatches, failed evidence, and missing challenges.
+- SHA-256 challenge and receipt seals, plus source-hash binding so a receipt
+  cannot be reused with a different repaired source.
 - Toolchain fingerprints and diagnostic-catalog hashes in `fi-diagnostics`.
 
 ### Changed

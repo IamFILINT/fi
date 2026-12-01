@@ -288,8 +288,8 @@ gate does not silently overwrite an open challenge.
 `fi enforce <file.fi> --receipt <receipt>` verifies a fix receipt against the
 challenge and the current source:
 
-- the receipt must be sealed, name the same challenge id, and use the current
-  toolchain fingerprint (compiler version plus diagnostic catalog hash);
+- the receipt must be sealed, name the same challenge id, use the current
+  toolchain fingerprint, and bind to the current source hash;
 - the current source must have zero diagnostics;
 - every test must pass;
 - every challenge diagnostic needs a `fixed` resolution with verifier `fi-test`;
@@ -299,20 +299,21 @@ challenge and the current source:
 The receipt format is line-oriented and tab-separated:
 
 ```
-fi-receipt-v1
+fi-receipt-v2
 toolchain<TAB>fi-<version>-<catalog-fingerprint>
 challenge<TAB><challenge-id>
+source<TAB><sha256-of-repaired-source>
 resolution<TAB><diagnostic-id><TAB>fixed<TAB>fi-test<TAB><summary>
 evidence<TAB><diagnostic-id><TAB>test<TAB><test-name>
-seal<TAB><16-hex-digit-fnv1a>
+seal<TAB><64-hex-digit-sha256>
 ```
 
 Text fields escape `\\`, `\t`, `\n`, and `\r`. The seal covers every line before
 the `seal` line. Challenges use the same escaping and sealing rules. A receipt is
 accepted only when the compiler revalidates the code and tests itself; the receipt
-is an audit record, not a substitute for recompilation. The seal is FNV-1a
-integrity protection, not a cryptographic signature; recompilation and test
-execution are the security boundary.
+is an audit record, not a substitute for recompilation. The seal is a SHA-256
+integrity digest, not a public-key signature; recompilation, source-hash binding,
+and test execution are the security boundary.
 
 ## Bytecode
 
