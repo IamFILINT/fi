@@ -1555,12 +1555,9 @@ fn call_extern_unix(
                     T::Float => {
                         ret_call!(sym, ret, [$at, $bt, f64], [$av, $bv, as_f64!(args[2])])
                     }
-                    T::Bool => ret_call!(
-                        sym,
-                        ret,
-                        [$at, $bt, i32],
-                        [$av, $bv, as_bool_i32!(args[2])]
-                    ),
+                    T::Bool => {
+                        ret_call!(sym, ret, [$at, $bt, i32], [$av, $bv, as_bool_i32!(args[2])])
+                    }
                     T::Unit => {
                         return Err(runtime_error(
                             "R0102",
