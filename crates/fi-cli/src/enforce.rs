@@ -432,18 +432,21 @@ pub fn verify_receipt(
             }
             let mut has_new_test = false;
             for test in &resolution.tests {
-                if !current.contains(test.as_str()) {
+                let known = current.contains(test.as_str());
+                let passing = passed_tests.contains(test);
+                let new = !baseline.contains(test.as_str());
+                if !known {
                     errors.push(format!(
                         "resolution `{}` names unknown test `{test}`",
                         resolution.id
                     ));
-                } else if !passed_tests.contains(test) {
+                } else if !passing {
                     errors.push(format!(
                         "resolution `{}` names failing test `{test}`",
                         resolution.id
                     ));
                 }
-                if !baseline.contains(test.as_str()) {
+                if known && passing && new {
                     has_new_test = true;
                 }
             }
@@ -741,6 +744,42 @@ mod tests {
             &passed,
         );
         assert!(errors.is_empty(), "{}", errors.join("; "));
+    }
+
+    #[test]
+    fn verification_does_not_count_unknown_tests_as_new() {
+        let mut challenge = sample_challenge();
+        challenge.baseline_tests.push("existing".to_string());
+        let receipt = Receipt {
+            toolchain: challenge.toolchain.clone(),
+            challenge: challenge.id.clone(),
+            source: challenge.source_hash.clone(),
+            resolutions: challenge
+                .diagnostics
+                .iter()
+                .map(|diagnostic| Resolution {
+                    id: diagnostic.id.clone(),
+                    status: "fixed".to_string(),
+                    verifier: "fi-test".to_string(),
+                    summary: "fixed".to_string(),
+                    tests: vec!["ghost".to_string(), "existing".to_string()],
+                })
+                .collect(),
+        };
+        let tests = vec!["existing".to_string()];
+        let passed = tests.iter().cloned().collect::<HashSet<_>>();
+        let errors = verify_receipt(
+            &challenge,
+            &receipt,
+            &challenge.toolchain,
+            &challenge.source_hash,
+            &tests,
+            &passed,
+        );
+        assert!(errors.iter().any(|error| error.contains("unknown test")));
+        assert!(errors
+            .iter()
+            .any(|error| error.contains("new regression test")));
     }
 
     #[test]
