@@ -52,15 +52,16 @@ pub fn hash_source(source: &str) -> String {
 
 pub fn challenge_path(source_path: &str) -> PathBuf {
     let source = Path::new(source_path);
-    let parent = source
-        .parent()
-        .filter(|path| !path.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
+    let parent = source.parent().unwrap_or_else(|| Path::new(""));
     let stem = source
         .file_stem()
         .and_then(|value| value.to_str())
         .unwrap_or("fi");
-    parent.join(ENFORCE_DIR).join(format!("{stem}.challenge"))
+    if parent.as_os_str().is_empty() {
+        PathBuf::from(ENFORCE_DIR).join(format!("{stem}.challenge"))
+    } else {
+        parent.join(ENFORCE_DIR).join(format!("{stem}.challenge"))
+    }
 }
 
 pub fn challenge_from(
