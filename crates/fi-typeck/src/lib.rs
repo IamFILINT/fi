@@ -326,20 +326,28 @@ impl<'a> TypeChecker<'a> {
             }
             for func in &ext.functions {
                 let name = func.name.name.clone();
-                let params = func.params.iter().map(|p| self.convert_type(&p.ty)).collect::<Vec<_>>();
+                let params = func
+                    .params
+                    .iter()
+                    .map(|p| self.convert_type(&p.ty))
+                    .collect::<Vec<_>>();
                 for (param, ty) in func.params.iter().zip(&params) {
                     if !matches!(ty, Ty::Int | Ty::Float | Ty::Bool) {
                         self.diagnostics.push(
-                            Diagnostic::error("E0802", "unsupported extern parameter type")
-                                .label(param.ty.span, "Phase B extern supports int, float, bool params"),
+                            Diagnostic::error("E0802", "unsupported extern parameter type").label(
+                                param.ty.span,
+                                "Phase B extern supports int, float, bool params",
+                            ),
                         );
                     }
                 }
                 let ret = self.convert_type(&func.ret);
                 if !matches!(ret, Ty::Int | Ty::Float | Ty::Bool | Ty::Unit) {
                     self.diagnostics.push(
-                        Diagnostic::error("E0802", "unsupported extern return type")
-                            .label(func.ret.span, "Phase B extern supports int, float, bool, unit returns"),
+                        Diagnostic::error("E0802", "unsupported extern return type").label(
+                            func.ret.span,
+                            "Phase B extern supports int, float, bool, unit returns",
+                        ),
                     );
                 }
                 self.report_declaration_conflict(&name, func.name.span);

@@ -312,7 +312,12 @@ impl Vm<'_> {
                         })?;
                     self.stack.push(field);
                 }
-                Op::CallExtern { lib, symbol, args: arg_tys, ret } => {
+                Op::CallExtern {
+                    lib,
+                    symbol,
+                    args: arg_tys,
+                    ret,
+                } => {
                     let mut args = self.pop_args(arg_tys.len() as u16)?;
                     let result = call_extern(&lib, &symbol, &arg_tys, &ret, &mut args)?;
                     self.stack.push(result);
