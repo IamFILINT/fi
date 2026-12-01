@@ -186,7 +186,7 @@ py module requests:
 - Scalar types in MVP: `int`, `float`, `bool`, `unit` (no borrowed `str`/ptr yet).
 - Declarations checked by typeck (`E0801`, `E0802`); extern functions carry `ffi` effect.
 - VM loads symbols via `dlopen/dlsym` (Unix) and dispatches limited scalar signatures.
-- Runtime gating: FFI calls are blocked by default; `fi run/test/enforce --allow-ffi` enables them (`R0103` when blocked).
+- Runtime gating: FFI calls are blocked by default; `fi run/test/enforce --allow-ffi` enables them. Optional `--allow-ffi-lib <path>` restricts loaded libraries (`R0103` when blocked).
 - CI e2e: builds Rust `cdylib` fixture and runs `examples/extern_c.fi` with `--allow-ffi`.
 
 **Not in MVP:** borrowed strings/bytes, structs, callbacks, generics, Rust ABI, automatic bindgen, allowlists/manifests, Windows loader, Python.

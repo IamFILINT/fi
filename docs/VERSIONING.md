@@ -117,8 +117,8 @@ Status: `Implemented`, `Deferred`, `Planned`, `Removed`, `Changed`.
 | Command / Flag | Since | Status | Behavior | Error handling |
 |---|---:|---|---|---|
 | `fi check <file>` | 0.1.0 | Implemented | Parse/type/effect/shape check. | diagnostics; exit 1 on any diagnostic. |
-| `fi run <file>` | 0.1.0 | Implemented | Compile+run VM. `--allow-ffi` enables extern C ABI calls (default deny). | diagnostics/runtime errors, `R0103`. |
-| `fi test <file>` | 0.2.0 | Implemented | Run source `test` blocks. `--allow-ffi` enables extern C ABI calls. | test/runtime diagnostics, `R0103`. |
+| `fi run <file>` | 0.1.0 | Implemented | Compile+run VM. `--allow-ffi` enables extern C ABI calls (default deny); `--allow-ffi-lib <path>` allowlists libs. | diagnostics/runtime errors, `R0103`. |
+| `fi test <file>` | 0.2.0 | Implemented | Run source `test` blocks. `--allow-ffi` enables extern C ABI calls; `--allow-ffi-lib <path>` allowlists libs. | test/runtime diagnostics, `R0103`. |
 | `fi build <file> -o out.fib` | 0.1.0 | Implemented | Emit FIBC bytecode. | encode/write errors. |
 | `fi dis <file.fib>` | 0.1.0 | Implemented | Disassemble FIBC. | decode/read errors. |
 | `fi explain <code>` | 0.1.0 | Implemented | Explain diagnostic code. | unknown code error. |
@@ -127,7 +127,7 @@ Status: `Implemented`, `Deferred`, `Planned`, `Removed`, `Changed`.
 | `fi run --stream` | 0.2.0 | Implemented | Streaming events. | flag validation. |
 | `fi run --seed N` | 0.2.0 | Implemented | Deterministic seed. | flag validation. |
 | `fi optimize <file> [--write]` | 0.3.0 | Implemented | Score prompt candidates. | `E0311`/validation. |
-| `fi enforce <file>` | 0.4.0 | Implemented | Fail-closed repair gate. `--allow-ffi` enables extern C ABI calls in test execution. | `E0701`-`E0709`, `R0103`. |
+| `fi enforce <file>` | 0.4.0 | Implemented | Fail-closed repair gate. `--allow-ffi`/`--allow-ffi-lib <path>` control extern C ABI calls in test execution. | `E0701`-`E0709`, `R0103`. |
 | `fi enforce --json` | 0.4.0 | Implemented | Machine-readable enforcement output. | JSON error objects. |
 | `fi enforce --proof/(removed)/(removed)` | 0.4.0 | Implemented | Receipt + attestation flow. | `E0702`-`E0709`. |
 | `fi (removed sign-receipt) <file>` | 0.4.0 | Implemented | Sign receipt MAC sidecar. | `E0706`, `E0709`. |
