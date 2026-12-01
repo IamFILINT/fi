@@ -31,6 +31,8 @@ large surface area of provider-specific prompting syntax.
 | Machine-readable enforcement | agent protocol / MCP-style tooling | `fi enforce --json` | Implemented |
 | CI-authority attestation | supply-chain attestation / reproducible checks | `--attest`, `--attest-verify`, and `fi verify-attestation` with `FI_ENFORCE_KEY` and `FI_ENFORCE_KEY_ID` HMAC-SHA256 | Implemented |
 
+See [ENFORCEMENT_PLAN.md](ENFORCEMENT_PLAN.md) for the enforcement source-of-truth plan, threat model, and roadmap.
+
 ## Deferred
 
 | Feature | Reason |

@@ -85,8 +85,9 @@ cargo run -p fi-cli -- --version
 | `fi-vm` | register-free stack VM and host builtins |
 | `fi-cli` | `fi check / test / enforce / verify-attestation / optimize / run / build / explain` |
 
-See [docs/spec.md](docs/spec.md) for the language reference and
-[docs/ai-features.md](docs/ai-features.md) for the AI feature map.
+See [docs/spec.md](docs/spec.md) for the language reference,
+[docs/ai-features.md](docs/ai-features.md) for the AI feature map, and
+[docs/ENFORCEMENT_PLAN.md](docs/ENFORCEMENT_PLAN.md) for the enforcement source-of-truth roadmap.
 
 ## License
 
