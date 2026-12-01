@@ -201,7 +201,7 @@ fn parse_challenge(text: &str) -> Result<Challenge, String> {
     let seal = seal_line
         .strip_prefix("seal\t")
         .ok_or_else(|| "challenge is missing a seal".to_string())?;
-    if seal_lines(&lines).as_str() != seal {
+    if !constant_time_eq(&seal_lines(&lines), seal) {
         return Err("challenge seal mismatch".to_string());
     }
     let mut challenge = Challenge {
@@ -314,7 +314,7 @@ fn parse_receipt(text: &str) -> Result<Receipt, String> {
     let seal = seal_line
         .strip_prefix("seal\t")
         .ok_or_else(|| "receipt is missing a seal".to_string())?;
-    if seal_lines(&lines).as_str() != seal {
+    if !constant_time_eq(&seal_lines(&lines), seal) {
         return Err("receipt seal mismatch".to_string());
     }
     let mut receipt = Receipt {
@@ -396,7 +396,7 @@ fn parse_attestation(text: &str, key: &str) -> Result<Attestation, String> {
         .strip_prefix("mac\t")
         .ok_or_else(|| "attestation is missing a mac".to_string())?;
     let expected = hmac_sha256_hex(key.as_bytes(), lines.join("\n").as_bytes());
-    if expected != mac {
+    if !constant_time_eq(&expected, mac) {
         return Err("attestation mac mismatch".to_string());
     }
     let mut attestation = Attestation {
@@ -706,6 +706,19 @@ fn seal_lines(lines: &[String]) -> String {
     sha256_hex(lines.join("\n").as_bytes())
 }
 
+fn constant_time_eq(left: &str, right: &str) -> bool {
+    let left = left.as_bytes();
+    let right = right.as_bytes();
+    if left.len() != right.len() {
+        return false;
+    }
+    let mut difference = 0u8;
+    for (left, right) in left.iter().zip(right) {
+        difference |= *left ^ *right;
+    }
+    difference == 0
+}
+
 fn escape(value: &str) -> String {
     let mut output = String::new();
     for character in value.chars() {
@@ -789,6 +802,13 @@ mod tests {
         assert_eq!(json_escape("a\tb\"c\\d"), "a\\tb\\\"c\\\\d");
         assert!(passed_json("abc", &["t".to_string()], None).contains("\"tests\":[\"t\"]"));
         assert!(error_json("E0701", "bad").contains("\"code\":\"E0701\""));
+    }
+
+    #[test]
+    fn constant_time_comparison_checks_length_and_bytes() {
+        assert!(constant_time_eq("abc", "abc"));
+        assert!(!constant_time_eq("abc", "abd"));
+        assert!(!constant_time_eq("abc", "ab"));
     }
 
     #[test]
