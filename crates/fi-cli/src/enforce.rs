@@ -279,8 +279,8 @@ pub fn challenge_mac_path(path: &Path) -> PathBuf {
 }
 
 pub fn sign_challenge(path: &Path, key: &str) -> Result<(), String> {
-    let challenge = fs::read(path)
-        .map_err(|error| format!("cannot read `{}`: {error}", path.display()))?;
+    let challenge =
+        fs::read(path).map_err(|error| format!("cannot read `{}`: {error}", path.display()))?;
     let mac = hmac_sha256_hex(key.as_bytes(), &challenge);
     let text = format!("{CHALLENGE_MAC_FORMAT}\nmac\t{mac}\n");
     let mac_path = challenge_mac_path(path);
