@@ -200,6 +200,14 @@ pub fn run_cli() -> u8 {
                     Ok(receipt) => receipt,
                     Err(error) => return enforcement_failure(json, "E0702", error),
                 };
+                if let Some(key) = &enforcement_key {
+                    let key_id = enforcement_key_id();
+                    let receipt_verified =
+                        enforce::verify_receipt_mac(Path::new(&receipt_path), key, &key_id);
+                    if let Err(error) = receipt_verified {
+                        return enforcement_failure(json, "E0709", error);
+                    }
+                }
                 if !diagnostics.is_empty() {
                     report(&diagnostics, &source, &path);
                     return enforcement_failure(
@@ -392,6 +400,26 @@ pub fn run_cli() -> u8 {
             } else {
                 println!("fi: enforcement gate passed for `{}`", path);
             }
+            0
+        }
+        "sign-receipt" => {
+            if let Err(code) = validate_flags(&args, &[], &[]) {
+                return code;
+            }
+            let key = match enforcement_key() {
+                Ok(key) => key,
+                Err(error) => return enforcement_failure(false, "E0706", error),
+            };
+            let key_id = enforcement_key_id();
+            let positional = positional_args(&args, "sign-receipt", &[]);
+            let Some(path) = positional.first().cloned() else {
+                return usage("sign-receipt needs a receipt file");
+            };
+            let result = enforce::sign_receipt(Path::new(&path), &key, &key_id);
+            if let Err(error) = result {
+                return enforcement_failure(false, "E0709", error);
+            }
+            println!("fi: signed receipt `{}` with key id `{}`", path, key_id);
             0
         }
         "verify-attestation" => {
@@ -1091,6 +1119,7 @@ fn print_help() {
     println!(
         "                             fail-closed repair gate, receipt, and attestation check"
     );
+    println!("  fi sign-receipt <file>          sign a receipt with the enforcement key");
     println!("  fi verify-attestation <file> --receipt <file> [--source <file>] [--json]");
     println!("                             verify a CI-authority receipt attestation");
     println!("  fi optimize <file.fi> [--write]");

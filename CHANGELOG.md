@@ -12,9 +12,9 @@ Semantic Versioning.
   beside the source under `.fi/enforce/`, and a sealed `--receipt` is accepted only after the
   compiler revalidates a diagnostic-free source, all tests pass, and every
   challenge diagnostic names a new passing regression test.
-- `E0701` through `E0707` diagnostics for open challenges, invalid receipts,
+- `E0701` through `E0709` diagnostics for open challenges, invalid receipts,
   toolchain mismatches, failed evidence, missing challenges, attestation key/MAC
-  failures, and attestation/receipt mismatches.
+  failures, attestation/receipt mismatches, and missing or invalid receipt MACs.
 - SHA-256 challenge and receipt seals, plus source-hash binding so a receipt
   cannot be reused with a different repaired source.
 - `fi enforce --json` for machine-readable challenge, pass, and failure results.
@@ -34,6 +34,11 @@ Semantic Versioning.
   and receipts verify the challenge MAC before accepting the sealed challenge.
   The MAC binds the key id from `FI_ENFORCE_KEY_ID` (default `default`). Successful
   verification removes both the challenge and its MAC sidecar.
+- Enforcement receipts are now signed with HMAC-SHA256 via a
+  `<receipt>.mac` sidecar (`fi-receipt-mac-v1`) under the `FI_ENFORCE_KEY`, and
+  `fi enforce --receipt` verifies the receipt MAC before accepting the sealed
+  receipt. The MAC binds the key id from `FI_ENFORCE_KEY_ID` (default `default`).
+- New `fi sign-receipt <file>` command signs a receipt with the enforcement key.
 
 ### Changed
 

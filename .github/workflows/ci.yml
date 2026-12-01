@@ -107,6 +107,8 @@ jobs:
           )"
           seal="$(printf '%s' "$body" | sha256sum | cut -d' ' -f1)"
           printf '%s\nseal\t%s\n' "$body" "$seal" > "$tmp/receipt"
+          cargo run --quiet --release -p fi-cli -- sign-receipt "$tmp/receipt"
+          test -f "$tmp/receipt.mac"
           json="$(FI_ENFORCE_KEY="$key" cargo run --quiet --release -p fi-cli -- enforce "$tmp/bad.fi" --receipt "$tmp/receipt" --attest "$tmp/receipt.attest" --json)"
           echo "$json"
           echo "$json" | grep -q '"status":"passed"'

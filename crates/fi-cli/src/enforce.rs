@@ -10,6 +10,7 @@ pub const RECEIPT_FORMAT: &str = "fi-receipt-v2";
 pub const ENFORCE_DIR: &str = ".fi/enforce";
 pub const ATTEST_FORMAT: &str = "fi-attest-v1";
 pub const CHALLENGE_MAC_FORMAT: &str = "fi-challenge-mac-v1";
+pub const RECEIPT_MAC_FORMAT: &str = "fi-receipt-mac-v1";
 pub const KEY_ENV: &str = "FI_ENFORCE_KEY";
 pub const KEY_ID_ENV: &str = "FI_ENFORCE_KEY_ID";
 pub const DEFAULT_KEY_ID: &str = "default";
@@ -326,6 +327,53 @@ pub fn remove_challenge(path: &Path) -> Result<(), String> {
     if mac_path.exists() {
         fs::remove_file(&mac_path)
             .map_err(|error| format!("cannot remove `{}`: {error}", mac_path.display()))?;
+    }
+    Ok(())
+}
+
+pub fn receipt_mac_path(path: &Path) -> PathBuf {
+    let mut mac_path = path.as_os_str().to_os_string();
+    mac_path.push(".mac");
+    PathBuf::from(mac_path)
+}
+
+pub fn sign_receipt(path: &Path, key: &str, key_id: &str) -> Result<(), String> {
+    let receipt =
+        fs::read(path).map_err(|error| format!("cannot read `{}`: {error}", path.display()))?;
+    let mac = hmac_sha256_hex(key.as_bytes(), &receipt);
+    let text = format!("{RECEIPT_MAC_FORMAT}\nmac\t{mac}\nkey_id\t{key_id}\n");
+    let mac_path = receipt_mac_path(path);
+    fs::write(&mac_path, text)
+        .map_err(|error| format!("cannot write `{}`: {mac_path.display()}", path.display()))
+}
+
+pub fn verify_receipt_mac(path: &Path, key: &str, key_id: &str) -> Result<(), String> {
+    let receipt =
+        fs::read(path).map_err(|error| format!("cannot read `{}`: {error}", path.display()))?;
+    let mac_path = receipt_mac_path(path);
+    let text = fs::read_to_string(&mac_path)
+        .map_err(|error| format!("cannot read `{}`: {error}", mac_path.display()))?;
+    let mut lines = text.lines();
+    if lines.next() != Some(RECEIPT_MAC_FORMAT) {
+        return Err("not a fi-receipt-mac".to_string());
+    }
+    let mac = lines
+        .next()
+        .and_then(|line| line.strip_prefix("mac\t"))
+        .ok_or_else(|| "receipt mac is missing".to_string())?;
+    let mac_key_id = lines
+        .next()
+        .and_then(|line| line.strip_prefix("key_id\t"))
+        .ok_or_else(|| "receipt mac is missing a key id".to_string())?;
+    if lines.next().is_some() {
+        return Err("invalid receipt mac".to_string());
+    }
+    let expected = hmac_sha256_hex(key.as_bytes(), &receipt);
+    if !constant_time_eq(&expected, mac) {
+        return Err("receipt mac mismatch".to_string());
+    }
+    if !constant_time_eq(key_id, mac_key_id) {
+        return Err("receipt mac key id mismatch".to_string());
     }
     Ok(())
 }
@@ -914,6 +962,37 @@ mod tests {
         remove_challenge(&path).unwrap();
         assert!(!path.exists());
         assert!(!challenge_mac_path(&path).exists());
+    }
+
+    #[test]
+    fn receipt_mac_round_trips() {
+        let path = std::env::temp_dir().join(format!(
+            "fi-receipt-mac-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let receipt = Receipt {
+            toolchain: "toolchain".to_string(),
+            challenge: "challenge".to_string(),
+            source: "sourcehash".to_string(),
+            resolutions: Vec::new(),
+        };
+        fs::write(&path, serialize_receipt(&receipt)).unwrap();
+        let key = "0123456789abcdef0123456789abcdef";
+        let key_id = "ci";
+        sign_receipt(&path, key, key_id).unwrap();
+        assert!(verify_receipt_mac(&path, key, key_id).is_ok());
+        assert!(verify_receipt_mac(&path, "wrong-key-0123456789abcdef", key_id).is_err());
+        assert!(verify_receipt_mac(&path, key, "other").is_err());
+        let text = fs::read_to_string(&path).unwrap();
+        fs::write(&path, format!("{text}\n")).unwrap();
+        assert!(verify_receipt_mac(&path, key, key_id).is_err());
+        fs::remove_file(&path).unwrap();
+        assert!(!path.exists());
+        assert!(!receipt_mac_path(&path).exists());
     }
 
     #[test]
