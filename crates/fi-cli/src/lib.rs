@@ -239,7 +239,8 @@ pub fn run_cli() -> u8 {
                         Ok(key) => key,
                         Err(error) => return enforcement_failure(json, "E0706", error),
                     };
-                    let text = enforce::attestation_for(&receipt, &receipt_text, &key);
+                    let key_id = enforcement_key_id();
+                    let text = enforce::attestation_for(&receipt, &receipt_text, &key, &key_id);
                     if let Err(error) = enforce::write_attestation(Path::new(&path), &text) {
                         return enforcement_failure(json, "E0706", error);
                     }
@@ -259,7 +260,9 @@ pub fn run_cli() -> u8 {
                             );
                         }
                     };
-                    let errors = enforce::verify_attestation(&text, &receipt, &receipt_text, &key);
+                    let key_id = enforcement_key_id();
+                    let errors =
+                        enforce::verify_attestation(&text, &receipt, &receipt_text, &key, &key_id);
                     if !errors.is_empty() {
                         if json {
                             println!("{}", enforce::errors_json(&errors));
@@ -426,7 +429,8 @@ pub fn run_cli() -> u8 {
                 Ok(key) => key,
                 Err(error) => return enforcement_failure(json, "E0706", error),
             };
-            let errors = enforce::verify_attestation(&text, &receipt, &receipt_text, &key);
+            let key_id = enforcement_key_id();
+            let errors = enforce::verify_attestation(&text, &receipt, &receipt_text, &key, &key_id);
             if !errors.is_empty() {
                 if json {
                     println!("{}", enforce::errors_json(&errors));
@@ -996,6 +1000,13 @@ fn enforcement_key() -> Result<String, String> {
         ));
     }
     Ok(key)
+}
+
+fn enforcement_key_id() -> String {
+    std::env::var(enforce::KEY_ID_ENV)
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or_else(|| enforce::DEFAULT_KEY_ID.to_string())
 }
 
 fn positional_args(args: &[String], command: &str, value_flags: &[&str]) -> Vec<String> {

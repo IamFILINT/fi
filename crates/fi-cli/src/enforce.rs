@@ -10,6 +10,8 @@ pub const RECEIPT_FORMAT: &str = "fi-receipt-v2";
 pub const ENFORCE_DIR: &str = ".fi/enforce";
 pub const ATTEST_FORMAT: &str = "fi-attest-v1";
 pub const KEY_ENV: &str = "FI_ENFORCE_KEY";
+pub const KEY_ID_ENV: &str = "FI_ENFORCE_KEY_ID";
+pub const DEFAULT_KEY_ID: &str = "default";
 pub const KEY_MIN_BYTES: usize = 16;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -42,6 +44,7 @@ pub struct Receipt {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Attestation {
+    pub key_id: String,
     pub toolchain: String,
     pub challenge: String,
     pub source: String,
@@ -371,9 +374,10 @@ pub fn read_receipt(path: &Path) -> Result<(Receipt, String), String> {
     Ok((receipt, text))
 }
 
-pub fn attestation_for(receipt: &Receipt, receipt_text: &str, key: &str) -> String {
+pub fn attestation_for(receipt: &Receipt, receipt_text: &str, key: &str, key_id: &str) -> String {
     let mut lines = vec![
         ATTEST_FORMAT.to_string(),
+        format!("key_id\t{}", escape(key_id)),
         format!("toolchain\t{}", escape(&receipt.toolchain)),
         format!("challenge\t{}", receipt.challenge),
         format!("source\t{}", receipt.source),
@@ -400,6 +404,7 @@ fn parse_attestation(text: &str, key: &str) -> Result<Attestation, String> {
         return Err("attestation mac mismatch".to_string());
     }
     let mut attestation = Attestation {
+        key_id: String::new(),
         toolchain: String::new(),
         challenge: String::new(),
         source: String::new(),
@@ -409,6 +414,7 @@ fn parse_attestation(text: &str, key: &str) -> Result<Attestation, String> {
     for line in lines.iter().skip(1) {
         let fields = line.split('\t').collect::<Vec<_>>();
         match fields.first().copied() {
+            Some("key_id") if fields.len() == 2 => attestation.key_id = unescape(fields[1])?,
             Some("toolchain") if fields.len() == 2 => {
                 attestation.toolchain = unescape(fields[1])?;
             }
@@ -420,7 +426,8 @@ fn parse_attestation(text: &str, key: &str) -> Result<Attestation, String> {
             _ => return Err(format!("invalid attestation line `{line}`")),
         }
     }
-    if attestation.toolchain.is_empty()
+    if attestation.key_id.is_empty()
+        || attestation.toolchain.is_empty()
         || attestation.challenge.is_empty()
         || attestation.source.is_empty()
         || attestation.receipt.is_empty()
@@ -435,6 +442,7 @@ pub fn verify_attestation(
     receipt: &Receipt,
     receipt_text: &str,
     key: &str,
+    key_id: &str,
 ) -> Vec<(String, String)> {
     if key.len() < KEY_MIN_BYTES {
         return vec![(
@@ -447,6 +455,15 @@ pub fn verify_attestation(
         Err(error) => return vec![("E0706".to_string(), error)],
     };
     let mut errors = Vec::new();
+    if attestation.key_id != key_id {
+        errors.push((
+            "E0706".to_string(),
+            format!(
+                "attestation key id `{}` does not match `{key_id}`",
+                attestation.key_id
+            ),
+        ));
+    }
     if attestation.toolchain != receipt.toolchain {
         errors.push((
             "E0707".to_string(),
@@ -853,10 +870,10 @@ mod tests {
         };
         let receipt_text = serialize_receipt(&receipt);
         let key = "0123456789abcdef0123456789abcdef";
-        let attestation = attestation_for(&receipt, &receipt_text, key);
-        assert!(verify_attestation(&attestation, &receipt, &receipt_text, key).is_empty());
+        let attestation = attestation_for(&receipt, &receipt_text, key, "ci");
+        assert!(verify_attestation(&attestation, &receipt, &receipt_text, key, "ci").is_empty());
 
-        let errors = verify_attestation(&attestation, &receipt, "tampered receipt", key);
+        let errors = verify_attestation(&attestation, &receipt, "tampered receipt", key, "ci");
         assert!(errors.iter().any(|(code, _)| code == "E0707"));
 
         let errors = verify_attestation(
@@ -864,11 +881,15 @@ mod tests {
             &receipt,
             &receipt_text,
             "wrong-key-0123456789abcdef",
+            "ci",
         );
         assert!(errors.iter().any(|(code, _)| code == "E0706"));
 
+        let errors = verify_attestation(&attestation, &receipt, &receipt_text, key, "other");
+        assert!(errors.iter().any(|(code, _)| code == "E0706"));
+
         let tampered = attestation.replace("toolchain\t", "toolchain\t0");
-        let errors = verify_attestation(&tampered, &receipt, &receipt_text, key);
+        let errors = verify_attestation(&tampered, &receipt, &receipt_text, key, "ci");
         assert!(errors.iter().any(|(code, _)| code == "E0706"));
     }
 
@@ -880,7 +901,7 @@ mod tests {
             source: "source".to_string(),
             resolutions: Vec::new(),
         };
-        let errors = verify_attestation("", &receipt, "", "short");
+        let errors = verify_attestation("", &receipt, "", "short", "default");
         assert!(errors
             .iter()
             .any(|(code, message)| code == "E0706" && message.contains("at least")));

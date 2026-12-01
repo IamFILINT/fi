@@ -304,11 +304,13 @@ attestation against the current receipt while the challenge still exists.
 the attestation and receipt without needing the challenge, which is the
 release-gate form. Passing `--source` also binds the attestation to the current
 source hash. All attestation commands require the CI-only `FI_ENFORCE_KEY`
-environment variable, which must be at least 16 bytes. The attestation is
-line-oriented and tab-separated:
+environment variable, which must be at least 16 bytes. `FI_ENFORCE_KEY_ID`
+optionally names the key for rotation and defaults to `default`. The attestation
+is line-oriented and tab-separated:
 
 ```
 fi-attest-v1
+key_id<TAB><key-id>
 toolchain<TAB><toolchain-fingerprint>
 challenge<TAB><challenge-id>
 source<TAB><sha256-of-repaired-source>

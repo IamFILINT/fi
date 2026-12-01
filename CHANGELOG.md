@@ -25,9 +25,10 @@ Semantic Versioning.
 - `fi enforce --attest <file>` and `--attest-verify <file>`, plus
   `fi verify-attestation`, add HMAC-SHA256 CI-authority attestations keyed by
   `FI_ENFORCE_KEY`, binding the toolchain, challenge, source hash, and exact
-  receipt hash. `verify-attestation --source <file>` also binds the current
-  source. CI uses the `FI_ENFORCE_KEY` secret when configured and falls back to
-  a non-secret round-trip key for fork pull requests.
+  receipt hash. `FI_ENFORCE_KEY_ID` supports key rotation, and
+  `verify-attestation --source <file>` also binds the current source. CI uses
+  the `FI_ENFORCE_KEY` secret when configured and falls back to a non-secret
+  round-trip key for fork pull requests.
 
 ### Changed
 

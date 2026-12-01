@@ -51,6 +51,7 @@ jobs:
       - name: Enforcement receipt round trip
         env:
           FI_ENFORCE_KEY: ${{ secrets.FI_ENFORCE_KEY }}
+          FI_ENFORCE_KEY_ID: ci
         run: |
           set -euo pipefail
           tmp="$(mktemp -d)"
