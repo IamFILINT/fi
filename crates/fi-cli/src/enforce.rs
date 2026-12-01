@@ -253,6 +253,7 @@ pub fn read_challenge(path: &Path) -> Result<Challenge, String> {
     parse_challenge(&text)
 }
 
+#[cfg(test)]
 fn serialize_receipt(receipt: &Receipt) -> String {
     let mut lines = vec![
         RECEIPT_FORMAT.to_string(),
