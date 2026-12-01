@@ -109,7 +109,7 @@ Status: `Implemented`, `Deferred`, `Planned`, `Removed`, `Changed`.
 | Native backend | 0.6.0+ | Planned | LLVM/Cranelift/machine code target. | new diagnostics range TBD. |
 | Ownership/borrow model | 0.7.0+ | Planned | No GC, compile-time memory safety. | new diagnostics range TBD. |
 | C ABI first interop | 0.7.0+ | Planned | Call/export C ABI; C++ via wrappers later. | FFI diagnostics TBD. |
-| Rust interop without upstream modification | 0.7.0+ | Planned | Reuse existing Rust crates/modules via C ABI exports + Fi bindings/manifests; no upstream source changes. | FFI diagnostics TBD. |
+| Rust interop without upstream modification | 0.7.0+ | In progress | Phase B MVP on main: `extern "C"` declarations, scalar `dlopen/dlsym` calls, `ffi` effect, `--allow-ffi` capability gate, CI cdylib e2e. No upstream source modification. | `E0801`,`E0802`,`R0101`,`R0102`,`R0103`. |
 | Python interop without upstream modification | 0.8.0+ | Planned | Reuse existing Python packages via capability-gated bridge/runtime; no upstream source changes. | runtime/FFI diagnostics TBD. |
 
 ### 3.2 CLI Features
@@ -117,17 +117,17 @@ Status: `Implemented`, `Deferred`, `Planned`, `Removed`, `Changed`.
 | Command / Flag | Since | Status | Behavior | Error handling |
 |---|---:|---|---|---|
 | `fi check <file>` | 0.1.0 | Implemented | Parse/type/effect/shape check. | diagnostics; exit 1 on any diagnostic. |
-| `fi run <file>` | 0.1.0 | Implemented | Compile+run VM. | diagnostics/runtime errors. |
+| `fi run <file>` | 0.1.0 | Implemented | Compile+run VM. `--allow-ffi` enables extern C ABI calls (default deny). | diagnostics/runtime errors, `R0103`. |
+| `fi test <file>` | 0.2.0 | Implemented | Run source `test` blocks. `--allow-ffi` enables extern C ABI calls. | test/runtime diagnostics, `R0103`. |
 | `fi build <file> -o out.fib` | 0.1.0 | Implemented | Emit FIBC bytecode. | encode/write errors. |
 | `fi dis <file.fib>` | 0.1.0 | Implemented | Disassemble FIBC. | decode/read errors. |
 | `fi explain <code>` | 0.1.0 | Implemented | Explain diagnostic code. | unknown code error. |
 | `fi --version` | 0.2.0 | Implemented | Print version. | n/a. |
-| `fi test <file>` | 0.2.0 | Implemented | Run source `test` blocks. | test/runtime diagnostics. |
 | `fi run --trace-jsonl` | 0.2.0 | Implemented | JSONL trace output. | flag validation. |
 | `fi run --stream` | 0.2.0 | Implemented | Streaming events. | flag validation. |
 | `fi run --seed N` | 0.2.0 | Implemented | Deterministic seed. | flag validation. |
 | `fi optimize <file> [--write]` | 0.3.0 | Implemented | Score prompt candidates. | `E0311`/validation. |
-| `fi enforce <file>` | 0.4.0 | Implemented | Fail-closed repair gate. | `E0701`-`E0709`. |
+| `fi enforce <file>` | 0.4.0 | Implemented | Fail-closed repair gate. `--allow-ffi` enables extern C ABI calls in test execution. | `E0701`-`E0709`, `R0103`. |
 | `fi enforce --json` | 0.4.0 | Implemented | Machine-readable enforcement output. | JSON error objects. |
 | `fi enforce --proof/(removed)/(removed)` | 0.4.0 | Implemented | Receipt + attestation flow. | `E0702`-`E0709`. |
 | `fi (removed sign-receipt) <file>` | 0.4.0 | Implemented | Sign receipt MAC sidecar. | `E0706`, `E0709`. |
@@ -182,6 +182,8 @@ from initial compiler/VM release) or `0.2.0*` as noted.
 | E0707 | 0.4.0 | Active | Enforcement/Auth | Attestation/receipt mismatch | Fail-closed; recreate attestation. |
 | E0708 | 0.4.0 | Active | Enforcement/Auth | Missing/invalid challenge MAC | Fail-closed when key required/present. |
 | E0709 | 0.4.0 | Active | Enforcement/Auth | Missing/invalid receipt MAC | Fail-closed when key required/present. |
+| E0801 | 0.4.x main | Active prototype | FFI | Unsupported extern ABI/declaration form | Fail-closed. |
+| E0802 | 0.4.x main | Active prototype | FFI | Unsupported extern ABI type mapping | Fail-closed. |
 
 `*` inferred introduction version; confirm when archeology is needed.
 
@@ -203,6 +205,9 @@ from initial compiler/VM release) or `0.2.0*` as noted.
 | R0012 | 0.2.0* | Active | Schema/Record | Invalid schema/field access | Runtime fail; use declared record/field. |
 | R0013 | 0.4.0 | Active | Tool | Invalid tool call/toolset | Runtime fail; valid compiled tools required. |
 | R0014 | 0.4.0 | Active | Arithmetic | Integer overflow in div/rem | Runtime fail; no wrapping. |
+| R0101 | 0.4.x main | Active prototype | FFI | Extern library load/symbol lookup failed | Runtime fail. |
+| R0102 | 0.4.x main | Active prototype | FFI | Extern call/signature/type mismatch | Runtime fail. |
+| R0103 | 0.4.x main | Active prototype | FFI | FFI call blocked by capability/policy | Runtime fail; use `--allow-ffi`. |
 
 ## 5. Artifact / Format Versions
 

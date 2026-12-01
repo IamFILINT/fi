@@ -169,26 +169,27 @@ py module requests:
 
 ## 9. Diagnostics (reserved)
 
-| Code | Meaning | Fail-closed |
-|---|---|---|
-| `E0801` | Unknown FFI/interop module or symbol | Yes |
-| `E0802` | ABI/type mapping mismatch | Yes |
-| `E0803` | FFI capability/effect missing (`ffi`/`py`/`io`) | Yes |
-| `E0804` | Invalid interop manifest/binding | Yes |
-| `R0101` | Runtime library load/symbol lookup failed | Yes |
-| `R0102` | Runtime marshal/bridge/protocol failed | Yes |
-| `R0103` | Python exception / foreign call failed | Yes |
+| Code | Meaning | Fail-closed | Status |
+|---|---|---:|---|
+| `E0801` | Unknown/unsupported FFI ABI or declaration form | Yes | Implemented (0.4.x main) |
+| `E0802` | ABI/type mapping mismatch | Yes | Implemented (0.4.x main) |
+| `E0803` | FFI capability/effect missing (`ffi`/`py`/`io`) | Yes | Reserved |
+| `E0804` | Invalid interop manifest/binding | Yes | Reserved |
+| `R0101` | Runtime library load/symbol lookup failed | Yes | Implemented (0.4.x main) |
+| `R0102` | Runtime marshal/call/signature mismatch | Yes | Implemented (0.4.x main) |
+| `R0103` | FFI call blocked by capability/policy | Yes | Implemented (0.4.x main) |
 
 ## 10. Phase B MVP (Rust C ABI, no upstream modification)
 
-**Scope:**
-- New syntax: `extern "C" from "<lib>" { fn name(args...) -> ret; }` (declarations only).
-- Types allowed in MVP: `int`, `float`, `bool`, `str` (read-only borrowed), opaque handles later.
-- Calls require `ffi` effect/capability; raw pointer types remain `unsafe`-only in future design.
-- Codegen/VM: dynamic library loader + symbol invocation for scalar signatures.
-- CI: build a tiny Rust `cdylib` in test fixture/workflow; call it from Fi; upstream crate/source unchanged.
+**Implemented in 0.4.x main (prototype):**
+- Syntax: `extern "C" from "<lib>" { fn name(args...) -> ret; }`.
+- Scalar types in MVP: `int`, `float`, `bool`, `unit` (no borrowed `str`/ptr yet).
+- Declarations checked by typeck (`E0801`, `E0802`); extern functions carry `ffi` effect.
+- VM loads symbols via `dlopen/dlsym` (Unix) and dispatches limited scalar signatures.
+- Runtime gating: FFI calls are blocked by default; `fi run/test/enforce --allow-ffi` enables them (`R0103` when blocked).
+- CI e2e: builds Rust `cdylib` fixture and runs `examples/extern_c.fi` with `--allow-ffi`.
 
-**Not in MVP:** generics, callbacks, structs by value, Rust ABI, automatic bindgen, Python.
+**Not in MVP:** borrowed strings/bytes, structs, callbacks, generics, Rust ABI, automatic bindgen, allowlists/manifests, Windows loader, Python.
 
 ## 11. Implementation Plan
 
