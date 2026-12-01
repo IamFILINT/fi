@@ -39,8 +39,15 @@ jobs:
           set -euo pipefail
           rustc --crate-type cdylib tests/fixtures/extern_c/ffi_math.rs -o ./libffi_math.so
           cargo run --quiet --release -p fi-cli -- check examples/extern_c.fi
-          output=$(cargo run --quiet --release -p fi-cli -- run examples/extern_c.fi)
+          set +e
+          output=$(cargo run --quiet --release -p fi-cli -- run examples/extern_c.fi 2>&1)
+          status=$?
+          set -e
           echo "$output"
+          if [ $status -ne 0 ]; then
+            echo "extern run failed with status $status"
+            exit $status
+          fi
           case "$output" in
             *42*3.5*true*) ;;
             *) echo "unexpected extern output: $output"; exit 1 ;;
