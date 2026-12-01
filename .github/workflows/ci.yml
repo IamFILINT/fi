@@ -36,8 +36,22 @@ jobs:
           echo "$output" | grep '"kind":"tool_result"'
       - name: Source-level tests
         run: cargo run --quiet --release -p fi-cli -- test examples/tests.fi
+      - name: Check all examples
+        run: |
+          set -euo pipefail
+          for file in examples/*.fi; do
+            cargo run --quiet --release -p fi-cli -- check "$file"
+          done
       - name: Enforcement gate
         run: cargo run --quiet --release -p fi-cli -- enforce examples/tests.fi
+      - name: Enforce examples with tests
+        run: |
+          set -euo pipefail
+          for file in examples/*.fi; do
+            if grep -q '^test ' "$file"; then
+              cargo run --quiet --release -p fi-cli -- enforce "$file"
+            fi
+          done
       - name: Enforcement fails closed
         run: |
           tmp="$(mktemp -d)"
