@@ -36,6 +36,18 @@ jobs:
           echo "$output" | grep '"kind":"tool_result"'
       - name: Source-level tests
         run: cargo run --quiet --release -p fi-cli -- test examples/tests.fi
+      - name: Enforcement gate
+        run: cargo run --quiet --release -p fi-cli -- enforce examples/tests.fi
+      - name: Enforcement fails closed
+        run: |
+          tmp="$(mktemp -d)"
+          printf 'fn main() -> int {\n    "not an int"\n}\n' > "$tmp/bad.fi"
+          if cargo run --quiet --release -p fi-cli -- enforce "$tmp/bad.fi"; then
+            echo "expected fi enforce to fail"
+            exit 1
+          fi
+          test -f "$tmp/.fi/enforce/bad.challenge" || test -f ".fi/enforce/bad.challenge"
+          rm -rf "$tmp" .fi
       - name: Optimize prompts
         run: cargo run --quiet --release -p fi-cli -- optimize examples/optimize.fi
       - name: Structured trace

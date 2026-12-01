@@ -203,50 +203,93 @@ fn render_label(source: &str, label: &Label) -> String {
     out
 }
 
+pub const DIAGNOSTIC_CATALOG: &[(&str, &str)] = &[
+    ("E0101", "Unexpected character. Fi only accepts ASCII identifiers, decimal numbers, strings, and the documented operators."),
+    ("E0102", "Unterminated string literal. Close the string with a double quote or escape the quote you meant to include."),
+    ("E0103", "Invalid string escape. Supported escapes are \\\\, \\\", \\n, \\t, and \\r."),
+    ("E0201", "Unexpected token. The parser expected a different token at this position."),
+    ("E0202", "Expected token. A required piece of syntax is missing here."),
+    ("E0203", "Unterminated block. Every opening brace must have a matching closing brace."),
+    ("E0301", "Type mismatch. Fi never converts between types implicitly; add an explicit conversion or fix the annotation."),
+    ("E0302", "Unknown variable. Declare it with `let` before use, or check the spelling."),
+    ("E0303", "Unknown function. Call a declared function or one of the documented builtins."),
+    ("E0304", "Wrong number of arguments. The call must match the declared parameter count exactly."),
+    ("E0305", "Invalid call target. Call a declared function or builtin by name; local bindings are not callable."),
+    ("E0306", "Both branches of `if` must produce the same type."),
+    ("E0307", "Duplicate binding. A name can only be declared once in the same scope."),
+    ("E0308", "Unknown type name. Use a built-in type or a declared record."),
+    ("E0309", "Invalid record field. Declare the field on the record before accessing it."),
+    ("E0310", "Invalid schema. Use `schema(\"RecordName\")` with a declared record."),
+    ("E0311", "Invalid optimizer. An `optimize` block must name a declared prompt, provide at least one candidate, and use existing tests as metrics."),
+    ("E0312", "Invalid tool call. Declare tools with `tool`, pass existing names to `tools(...)`, and give every listed tool the same return type."),
+    ("E0401", "Undeclared effect. Add the effect to the function's `effects` clause."),
+    ("E0402", "Unknown effect. Fi effects are `io` and `agent`."),
+    ("E0403", "`ask`, `ask_as`, `ask_tool`, and `emit` may only be used inside an `agent` block."),
+    ("E0406", "Impure prompt. Prompt and tool declaration bodies must be pure expressions."),
+    ("E0501", "Tensor shape mismatch. Elementwise operations require identical shapes."),
+    ("E0502", "Tensor dimensions must be integer literals so they can be checked at compile time."),
+    ("E0503", "Tensor elements must be float literals or float expressions."),
+    ("E0601", "Duplicate test. Give each `test` block a distinct string name."),
+    ("E0701", "Open enforcement challenge. Fix every listed diagnostic and provide a receipt before the gate can pass."),
+    ("E0702", "Invalid or incomplete fix receipt. Every challenge diagnostic needs a fixed resolution with new passing regression tests."),
+    ("E0703", "Toolchain fingerprint mismatch. The receipt was produced by a different compiler or diagnostic catalog."),
+    ("E0704", "Enforcement evidence failed. Diagnostics remain, tests failed, or no tests were found."),
+    ("E0705", "Missing enforcement challenge. Run `fi enforce <file.fi>` first and keep the generated challenge."),
+    ("R0001", "Stack underflow inside the Fi VM. This usually indicates a compiler bug."),
+    ("R0002", "Invalid runtime operand. A value of the wrong kind reached an operation."),
+    ("R0003", "Unknown function in bytecode. Rebuild the program from source."),
+    ("R0004", "Runtime argument count mismatch. Rebuild the program from source."),
+    ("R0005", "Division by zero. Fi does not produce infinities from integer division."),
+    ("R0006", "Tensor shape mismatch at runtime. Rebuild the program so shapes are checked statically."),
+    ("R0007", "No `main` function found. Add `fn main() -> int { ... }`."),
+    ("R0008", "Instruction limit exceeded. Check loops for a condition that never becomes false."),
+    ("R0009", "Assertion failed. The `assert` condition evaluated to false at runtime."),
+    ("R0010", "Generation constraint failed. An `ask` constraint rejected the deterministic response, or a `regex`/`decoder` constraint was invalid."),
+    ("R0011", "Test function missing from bytecode. Rebuild the program and ensure the test name was preserved."),
+    ("R0012", "Invalid schema or field access. Use a declared record schema and an existing field."),
+    ("R0013", "Invalid tool call. `ask_tool` expects a valid tool set from `tools(...)`, which must name compiled tool declarations."),
+    ("R0014", "Integer overflow. Fi reports overflow from division and remainder instead of wrapping."),
+];
+
 pub fn explain(code: &str) -> Option<&'static str> {
-    Some(match code {
-        "E0101" => "Unexpected character. Fi only accepts ASCII identifiers, decimal numbers, strings, and the documented operators.",
-        "E0102" => "Unterminated string literal. Close the string with a double quote or escape the quote you meant to include.",
-        "E0103" => "Invalid string escape. Supported escapes are \\\\, \\\", \\n, \\t, and \\r.",
-        "E0201" => "Unexpected token. The parser expected a different token at this position.",
-        "E0202" => "Expected token. A required piece of syntax is missing here.",
-        "E0203" => "Unterminated block. Every opening brace must have a matching closing brace.",
-        "E0301" => "Type mismatch. Fi never converts between types implicitly; add an explicit conversion or fix the annotation.",
-        "E0302" => "Unknown variable. Declare it with `let` before use, or check the spelling.",
-        "E0303" => "Unknown function. Call a declared function or one of the documented builtins.",
-        "E0304" => "Wrong number of arguments. The call must match the declared parameter count exactly.",
-        "E0305" => "Invalid call target. Call a declared function or builtin by name; local bindings are not callable.",
-        "E0306" => "Both branches of `if` must produce the same type.",
-        "E0307" => "Duplicate binding. A name can only be declared once in the same scope.",
-        "E0308" => "Unknown type name. Use a built-in type or a declared record.",
-        "E0309" => "Invalid record field. Declare the field on the record before accessing it.",
-        "E0310" => "Invalid schema. Use `schema(\"RecordName\")` with a declared record.",
-        "E0311" => "Invalid optimizer. An `optimize` block must name a declared prompt, provide at least one candidate, and use existing tests as metrics.",
-        "E0312" => "Invalid tool call. Declare tools with `tool`, pass existing names to `tools(...)`, and give every listed tool the same return type.",
-        "E0401" => "Undeclared effect. Add the effect to the function's `effects` clause.",
-        "E0402" => "Unknown effect. Fi effects are `io` and `agent`.",
-        "E0403" => "`ask`, `ask_as`, `ask_tool`, and `emit` may only be used inside an `agent` block.",
-        "E0406" => "Impure prompt. Prompt and tool declaration bodies must be pure expressions.",
-        "E0501" => "Tensor shape mismatch. Elementwise operations require identical shapes.",
-        "E0502" => "Tensor dimensions must be integer literals so they can be checked at compile time.",
-        "E0503" => "Tensor elements must be float literals or float expressions.",
-        "E0601" => "Duplicate test. Give each `test` block a distinct string name.",
-        "R0001" => "Stack underflow inside the Fi VM. This usually indicates a compiler bug.",
-        "R0002" => "Invalid runtime operand. A value of the wrong kind reached an operation.",
-        "R0003" => "Unknown function in bytecode. Rebuild the program from source.",
-        "R0004" => "Runtime argument count mismatch. Rebuild the program from source.",
-        "R0005" => "Division by zero. Fi does not produce infinities from integer division.",
-        "R0006" => "Tensor shape mismatch at runtime. Rebuild the program so shapes are checked statically.",
-        "R0007" => "No `main` function found. Add `fn main() -> int { ... }`.",
-        "R0008" => "Instruction limit exceeded. Check loops for a condition that never becomes false.",
-        "R0009" => "Assertion failed. The `assert` condition evaluated to false at runtime.",
-        "R0010" => "Generation constraint failed. An `ask` constraint rejected the deterministic response, or a `regex`/`decoder` constraint was invalid.",
-        "R0011" => "Test function missing from bytecode. Rebuild the program and ensure the test name was preserved.",
-        "R0012" => "Invalid schema or field access. Use a declared record schema and an existing field.",
-        "R0013" => "Invalid tool call. `ask_tool` expects a valid tool set from `tools(...)`, which must name compiled tool declarations.",
-        "R0014" => "Integer overflow. Fi reports overflow from division and remainder instead of wrapping.",
-        _ => return None,
-    })
+    DIAGNOSTIC_CATALOG
+        .iter()
+        .find(|(candidate, _)| *candidate == code)
+        .map(|(_, text)| *text)
+}
+
+pub const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
+const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
+
+fn hash_update(mut hash: u64, bytes: &[u8]) -> u64 {
+    for byte in bytes {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(FNV_PRIME);
+    }
+    hash
+}
+
+pub fn hash_bytes(bytes: &[u8]) -> u64 {
+    hash_update(FNV_OFFSET, bytes)
+}
+
+pub fn catalog_fingerprint() -> u64 {
+    let mut hash = FNV_OFFSET;
+    for &(code, text) in DIAGNOSTIC_CATALOG {
+        hash = hash_update(hash, code.as_bytes());
+        hash = hash_update(hash, b"\0");
+        hash = hash_update(hash, text.as_bytes());
+        hash = hash_update(hash, b"\n");
+    }
+    hash
+}
+
+pub fn toolchain_fingerprint() -> String {
+    format!(
+        "fi-{}-{:016x}",
+        env!("CARGO_PKG_VERSION"),
+        catalog_fingerprint()
+    )
 }
 
 #[cfg(test)]
@@ -266,9 +309,17 @@ mod tests {
     }
 
     #[test]
+    fn fnv_hash_matches_reference() {
+        assert_eq!(hash_bytes(b""), FNV_OFFSET);
+        assert_eq!(hash_bytes(b"a"), 0xaf63_dc4c_8601_ec8c);
+        assert!(toolchain_fingerprint().starts_with("fi-"));
+    }
+
+    #[test]
     fn catalog_covers_codes() {
         assert!(explain("E0301").is_some());
         assert!(explain("E0312").is_some());
+        assert!(explain("E0701").is_some());
         assert!(explain("R0013").is_some());
         assert!(explain("R0014").is_some());
         assert!(explain("Z9999").is_none());

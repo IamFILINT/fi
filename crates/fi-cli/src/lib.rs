@@ -1,5 +1,7 @@
+use std::collections::HashSet;
 use std::env;
 use std::fs;
+use std::path::Path;
 
 use fi_diagnostics::{explain, DiagnosticBag};
 use fi_ir::{decode, disassemble, encode, test_function_name};
@@ -7,6 +9,8 @@ use fi_parser::parse;
 use fi_syntax::{Block, Expr, Program as SyntaxProgram, Span, Stmt};
 use fi_typeck::check as typecheck;
 use fi_vm::{run, run_function, VmOptions};
+
+mod enforce;
 
 #[derive(Debug, PartialEq)]
 struct OptimizationResult {
@@ -33,7 +37,7 @@ pub fn run_cli() -> u8 {
             };
             let (program, diagnostics) = analyze_source(&source);
             report(&diagnostics, &source, &path);
-            if diagnostics.has_errors() {
+            if !diagnostics.is_empty() {
                 return 1;
             }
             let (functions, records, prompts, tests, optimizes, tools) =
@@ -65,7 +69,7 @@ pub fn run_cli() -> u8 {
             };
             let (program, diagnostics) = analyze_source(&source);
             report(&diagnostics, &source, &path);
-            if diagnostics.has_errors() {
+            if !diagnostics.is_empty() {
                 return 1;
             }
             let Some(program) = program else {
@@ -102,6 +106,139 @@ pub fn run_cli() -> u8 {
                 1
             }
         }
+        "enforce" => {
+            if let Err(code) = validate_flags(&args, &["--receipt"], &["--receipt"]) {
+                return code;
+            }
+            let receipt_index = args.iter().position(|arg| arg == "--receipt");
+            let receipt_path = match receipt_index {
+                Some(index) => match args.get(index + 1) {
+                    Some(path) => Some(path.clone()),
+                    None => return usage("--receipt needs a path"),
+                },
+                None => None,
+            };
+            let Some(path) = positional_args(&args, "enforce", &["--receipt"])
+                .first()
+                .cloned()
+            else {
+                return usage("enforce needs a source file");
+            };
+            let Ok(source) = fs::read_to_string(&path) else {
+                return fail(format!("cannot read `{}`", path));
+            };
+            let (program, diagnostics) = analyze_source(&source);
+            let challenge_path = enforce::challenge_path(&path);
+            if let Some(receipt_path) = receipt_path {
+                let challenge = match enforce::read_challenge(&challenge_path) {
+                    Ok(challenge) => challenge,
+                    Err(error) => return enforcement_failure("E0705", error),
+                };
+                let receipt = match enforce::read_receipt(Path::new(&receipt_path)) {
+                    Ok(receipt) => receipt,
+                    Err(error) => return enforcement_failure("E0702", error),
+                };
+                if !diagnostics.is_empty() {
+                    report(&diagnostics, &source, &path);
+                    return enforcement_failure(
+                        "E0704",
+                        format!("{} diagnostic(s) remain", diagnostics.len()),
+                    );
+                }
+                let Some(program) = program else {
+                    return enforcement_failure("E0704", "source did not produce a program");
+                };
+                if program.tests.is_empty() {
+                    return enforcement_failure("E0704", "no tests found");
+                }
+                let (failed, passed) = run_program_tests(&program);
+                if failed > 0 {
+                    return enforcement_failure("E0704", format!("{failed} test(s) failed"));
+                }
+                let tests = program
+                    .tests
+                    .iter()
+                    .map(|test| test.name.clone())
+                    .collect::<Vec<_>>();
+                let errors = enforce::verify_receipt(
+                    &challenge,
+                    &receipt,
+                    &fi_diagnostics::toolchain_fingerprint(),
+                    &tests,
+                    &passed,
+                );
+                if !errors.is_empty() {
+                    for error in errors {
+                        let code = if error.starts_with("toolchain mismatch") {
+                            "E0703"
+                        } else {
+                            "E0702"
+                        };
+                        eprintln!("error[{code}]: {error}");
+                    }
+                    return 1;
+                }
+                if let Err(error) = fs::remove_file(&challenge_path) {
+                    eprintln!(
+                        "fi: warning: could not remove challenge `{}`: {}",
+                        challenge_path.display(),
+                        error
+                    );
+                }
+                println!("fi: enforcement gate passed for `{}`", path);
+                return 0;
+            }
+            if !diagnostics.is_empty() {
+                if challenge_path.exists() {
+                    return enforcement_failure(
+                        "E0701",
+                        format!(
+                            "open challenge `{}` exists; provide --receipt or remove it explicitly",
+                            challenge_path.display()
+                        ),
+                    );
+                }
+                let challenge = enforce::challenge_from(&source, program.as_ref(), &diagnostics);
+                if let Err(error) = enforce::write_challenge(&challenge_path, &challenge) {
+                    return enforcement_failure("E0701", error);
+                }
+                report(&diagnostics, &source, &path);
+                eprintln!(
+                    "fi: enforcement challenge `{}` written to `{}`",
+                    challenge.id,
+                    challenge_path.display()
+                );
+                eprintln!(
+                    "fi: fix every diagnostic, add regression tests, then run `fi enforce {} --receipt <receipt>`",
+                    path
+                );
+                return 1;
+            }
+            if challenge_path.exists() {
+                return enforcement_failure(
+                    "E0701",
+                    format!(
+                        "open challenge `{}` exists; provide --receipt or remove it explicitly",
+                        challenge_path.display()
+                    ),
+                );
+            }
+            let Some(program) = program else {
+                return enforcement_failure("E0704", "source did not produce a program");
+            };
+            if program.tests.is_empty() {
+                return enforcement_failure(
+                    "E0704",
+                    "no tests found; enforcement requires at least one test",
+                );
+            }
+            let (failed, _) = run_program_tests(&program);
+            if failed > 0 {
+                return enforcement_failure("E0704", format!("{failed} test(s) failed"));
+            }
+            println!("fi: enforcement gate passed for `{}`", path);
+            0
+        }
         "optimize" => {
             if let Err(code) = validate_flags(&args, &["--write"], &[]) {
                 return code;
@@ -115,7 +252,7 @@ pub fn run_cli() -> u8 {
             };
             let (program, diagnostics) = analyze_source(&source);
             report(&diagnostics, &source, &path);
-            if diagnostics.has_errors() {
+            if !diagnostics.is_empty() {
                 return 1;
             }
             let Some(program) = program else {
@@ -172,7 +309,7 @@ pub fn run_cli() -> u8 {
             };
             let (program, diagnostics) = analyze(&source);
             report(&diagnostics, &source, &path);
-            if diagnostics.has_errors() {
+            if !diagnostics.is_empty() {
                 return 1;
             }
             let Some(program) = program else {
@@ -212,7 +349,7 @@ pub fn run_cli() -> u8 {
             };
             let (program, diagnostics) = analyze(&source);
             report(&diagnostics, &source, &path);
-            if diagnostics.has_errors() {
+            if !diagnostics.is_empty() {
                 return 1;
             }
             let Some(program) = program else {
@@ -280,6 +417,9 @@ pub fn run_cli() -> u8 {
 
 fn analyze(source: &str) -> (Option<fi_ir::Program>, DiagnosticBag) {
     let (program, diagnostics) = analyze_source(source);
+    if !diagnostics.is_empty() {
+        return (None, diagnostics);
+    }
     (
         program.map(|program| fi_codegen::compile(&program)),
         diagnostics,
@@ -288,17 +428,47 @@ fn analyze(source: &str) -> (Option<fi_ir::Program>, DiagnosticBag) {
 
 fn analyze_source(source: &str) -> (Option<fi_syntax::Program>, DiagnosticBag) {
     let (tokens, mut diagnostics) = fi_lexer::tokenize(source);
+    let has_lex_errors = !diagnostics.is_empty();
     let (program, parse_errors) = parse(tokens);
+    let has_parse_errors = !parse_errors.is_empty();
     diagnostics.extend(parse_errors);
-    if diagnostics.has_errors() {
-        return (None, diagnostics);
-    }
-    let type_errors = typecheck(&program);
-    diagnostics.extend(type_errors);
-    if diagnostics.has_errors() {
-        return (None, diagnostics);
+    if !has_lex_errors && !has_parse_errors {
+        let type_errors = typecheck(&program);
+        diagnostics.extend(type_errors);
     }
     (Some(program), diagnostics)
+}
+
+fn run_program_tests(program: &SyntaxProgram) -> (usize, HashSet<String>) {
+    let bytecode = fi_codegen::compile(program);
+    let mut failed = 0;
+    let mut passed = HashSet::new();
+    for test in &program.tests {
+        match run_function(
+            &bytecode,
+            &test_function_name(&test.name),
+            &VmOptions::default(),
+        ) {
+            Ok(_) => {
+                println!("fi: test `{}` ... ok", test.name);
+                passed.insert(test.name.clone());
+            }
+            Err(diagnostic) => {
+                eprintln!("fi: test `{}` ... FAILED", test.name);
+                eprintln!(
+                    "{}[{}]: {}",
+                    diagnostic.severity, diagnostic.code, diagnostic.message
+                );
+                failed += 1;
+            }
+        }
+    }
+    (failed, passed)
+}
+
+fn enforcement_failure(code: &str, message: impl Into<String>) -> u8 {
+    eprintln!("error[{code}]: {}", message.into());
+    1
 }
 
 fn optimize_program(program: &SyntaxProgram) -> Result<Vec<OptimizationResult>, String> {
@@ -317,7 +487,7 @@ fn optimize_program(program: &SyntaxProgram) -> Result<Vec<OptimizationResult>, 
                     optimize.prompt.name
                 ));
             }
-            if typecheck(&candidate_program).has_errors() {
+            if !typecheck(&candidate_program).is_empty() {
                 continue;
             }
             let bytecode = fi_codegen::compile(&candidate_program);
@@ -537,12 +707,7 @@ fn report(diagnostics: &DiagnosticBag, source: &str, file: &str) {
     if diagnostics.is_empty() {
         return;
     }
-    let rendered = diagnostics.render_all(source, file);
-    if diagnostics.has_errors() {
-        eprint!("{}", rendered);
-    } else {
-        print!("{}", rendered);
-    }
+    eprint!("{}", diagnostics.render_all(source, file));
 }
 
 fn usage(message: &str) -> u8 {
@@ -598,6 +763,8 @@ fn print_help() {
     println!("usage:");
     println!("  fi check <file.fi>          check types, effects, and tensor shapes");
     println!("  fi test <file.fi>           run source-level test blocks");
+    println!("  fi enforce <file.fi> [--receipt <file>]");
+    println!("                             fail-closed repair gate and fix-receipt check");
     println!("  fi optimize <file.fi> [--write]");
     println!("                             score prompt candidates against test metrics");
     println!("  fi run <file.fi> [--trace] [--trace-jsonl] [--stream] [--seed N]");
@@ -615,7 +782,7 @@ mod tests {
 
     fn run_example(source: &str) -> Result<Value, String> {
         let (program, diagnostics) = analyze(source);
-        if diagnostics.has_errors() {
+        if !diagnostics.is_empty() {
             return Err(diagnostics.render_all(source, "example.fi"));
         }
         let program = program.ok_or_else(|| "no program".to_string())?;

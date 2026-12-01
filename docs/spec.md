@@ -258,12 +258,61 @@ Diagnostics use stable codes:
 - `E04xx` effects, including `E0403` agent scope and `E0406` impure prompt or tool bodies
 - `E05xx` tensor shapes
 - `E06xx` tests
+- `E07xx` enforcement challenges and fix receipts
 - `R0xxx` runtime, including `R0009` assertion failure, `R0010` constraint failure,
   `R0011` missing test bytecode, `R0012` invalid schema or field access, `R0013`
   invalid tool calls, and `R0014` integer overflow
 
 Every diagnostic carries a source span, a message, and where possible a fix hint.
 The compiler collects multiple errors in one pass instead of stopping at the first.
+
+Enforcement is fail-closed: `fi check`, `fi test`, `fi optimize`, `fi run`, and
+`fi build` treat *every* diagnostic, including warnings, as blocking. There are no
+suppression flags and no partial codegen; a program with any diagnostic is not
+executed or written.
+
+## Enforcement gate
+
+`fi enforce <file.fi>` is the repair gate for generated code. It performs the same
+strict analysis as `fi check`, then:
+
+1. If any diagnostic exists, writes a challenge to `.fi/enforce/<name>.challenge`
+   listing every diagnostic with a stable challenge id, code, severity, span,
+   message, help text, and the current baseline test names. It exits `1`.
+2. If the source is clean, requires at least one `test` block and runs all tests.
+   It exits `0` only when the source is diagnostic-free and every test passes.
+
+A clean run with an existing open challenge must be resolved with a receipt; the
+gate does not silently overwrite an open challenge.
+
+`fi enforce <file.fi> --receipt <receipt>` verifies a fix receipt against the
+challenge and the current source:
+
+- the receipt must be sealed, name the same challenge id, and use the current
+  toolchain fingerprint (compiler version plus diagnostic catalog hash);
+- the current source must have zero diagnostics;
+- every test must pass;
+- every challenge diagnostic needs a `fixed` resolution with verifier `fi-test`;
+- every resolution must name at least one *new* passing regression test that did
+  not exist in the challenge baseline.
+
+The receipt format is line-oriented and tab-separated:
+
+```
+fi-receipt-v1
+toolchain<TAB>fi-<version>-<catalog-fingerprint>
+challenge<TAB><challenge-id>
+resolution<TAB><diagnostic-id><TAB>fixed<TAB>fi-test<TAB><summary>
+evidence<TAB><diagnostic-id><TAB>test<TAB><test-name>
+seal<TAB><16-hex-digit-fnv1a>
+```
+
+Text fields escape `\\`, `\t`, `\n`, and `\r`. The seal covers every line before
+the `seal` line. Challenges use the same escaping and sealing rules. A receipt is
+accepted only when the compiler revalidates the code and tests itself; the receipt
+is an audit record, not a substitute for recompilation. The seal is FNV-1a
+integrity protection, not a cryptographic signature; recompilation and test
+execution are the security boundary.
 
 ## Bytecode
 

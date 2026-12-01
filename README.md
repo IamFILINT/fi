@@ -29,6 +29,9 @@ common mistakes of language models impossible to express silently.
     with source-level test metrics.
 12. **Typed tool calls.** `tool`, `tools(...)`, and `ask_tool(...)` keep agent tool
     use deterministic, pure, and return-type checked.
+13. **Fail-closed enforcement.** `fi enforce` turns diagnostics into a challenge,
+    requires passing regression tests, and accepts a sealed fix receipt only after
+    the compiler revalidates the repaired source and toolchain.
 
 ## Pipeline
 
@@ -53,6 +56,7 @@ fn main() -> int {
 ```sh
 cargo run -p fi-cli -- check examples/hello.fi
 cargo run -p fi-cli -- test examples/tests.fi
+cargo run -p fi-cli -- enforce examples/tests.fi
 cargo run -p fi-cli -- optimize examples/optimize.fi
 cargo run -p fi-cli -- run examples/hello.fi
 cargo run -p fi-cli -- run examples/tools.fi --trace-jsonl --seed 0
@@ -75,7 +79,7 @@ cargo run -p fi-cli -- --version
 | `fi-ir` | bytecode and binary codec |
 | `fi-codegen` | AST to bytecode |
 | `fi-vm` | register-free stack VM and host builtins |
-| `fi-cli` | `fi check / test / optimize / run / build / explain` |
+| `fi-cli` | `fi check / test / enforce / optimize / run / build / explain` |
 
 See [docs/spec.md](docs/spec.md) for the language reference and
 [docs/ai-features.md](docs/ai-features.md) for the AI feature map.

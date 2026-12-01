@@ -4,6 +4,23 @@ All notable changes to Fi are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 Semantic Versioning.
 
+## [Unreleased]
+
+### Added
+
+- `fi enforce` fail-closed repair gate: any diagnostic issues a sealed challenge
+  under `.fi/enforce/`, and a sealed `--receipt` is accepted only after the
+  compiler revalidates a diagnostic-free source, all tests pass, and every
+  challenge diagnostic names a new passing regression test.
+- `E0701` through `E0705` diagnostics for open challenges, invalid receipts,
+  toolchain mismatches, failed evidence, and missing challenges.
+- Toolchain fingerprints and diagnostic-catalog hashes in `fi-diagnostics`.
+
+### Changed
+
+- `fi check`, `fi test`, `fi optimize`, `fi run`, and `fi build` now treat every
+  diagnostic, including warnings, as blocking.
+
 ## [0.4.0] - 2026-11-30
 
 ### Added
