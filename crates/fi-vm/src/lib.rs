@@ -1502,7 +1502,7 @@ fn call_extern(
 ) -> Result<Value, Diagnostic> {
     #[cfg(unix)]
     {
-        return call_extern_unix(lib, symbol, arg_tys, ret, args);
+        call_extern_unix(lib, symbol, arg_tys, ret, args)
     }
     #[cfg(not(unix))]
     {
