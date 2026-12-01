@@ -150,11 +150,7 @@ pub fn run_cli() -> u8 {
                 );
             }
             if receipt_path.is_none() && (attest_path.is_some() || attest_verify_path.is_some()) {
-                return enforcement_failure(
-                    json,
-                    "E0702",
-                    "attestation requires --receipt",
-                );
+                return enforcement_failure(json, "E0702", "attestation requires --receipt");
             }
             let Some(path) = positional_args(
                 &args,
@@ -162,8 +158,7 @@ pub fn run_cli() -> u8 {
                 &["--receipt", "--attest", "--attest-verify"],
             )
             .first()
-            .cloned()
-            else {
+            .cloned() else {
                 if json {
                     return enforcement_failure(json, "E0704", "enforce needs a source file");
                 }
@@ -189,7 +184,8 @@ pub fn run_cli() -> u8 {
                         return enforcement_failure(json, code, error);
                     }
                 };
-                let (receipt, receipt_text) = match enforce::read_receipt(Path::new(&receipt_path)) {
+                let (receipt, receipt_text) = match enforce::read_receipt(Path::new(&receipt_path))
+                {
                     Ok(receipt) => receipt,
                     Err(error) => return enforcement_failure(json, "E0702", error),
                 };
@@ -389,8 +385,7 @@ pub fn run_cli() -> u8 {
             };
             let Some(path) = positional_args(&args, "verify-attestation", &["--receipt"])
                 .first()
-                .cloned()
-            else {
+                .cloned() else {
                 if json {
                     return enforcement_failure(
                         json,
@@ -948,8 +943,8 @@ fn flag_path(args: &[String], flag: &str) -> Result<Option<String>, String> {
 }
 
 fn enforcement_key() -> Result<String, String> {
-    let key = std::env::var(enforce::KEY_ENV)
-        .map_err(|_| format!("{} is not set", enforce::KEY_ENV))?;
+    let key =
+        std::env::var(enforce::KEY_ENV).map_err(|_| format!("{} is not set", enforce::KEY_ENV))?;
     if key.len() < enforce::KEY_MIN_BYTES {
         return Err(format!(
             "{} must be at least {} bytes",
@@ -1003,7 +998,9 @@ fn print_help() {
     println!("  fi check <file.fi>          check types, effects, and tensor shapes");
     println!("  fi test <file.fi>           run source-level test blocks");
     println!("  fi enforce <file.fi> [--receipt <file>] [--attest <file> | --attest-verify <file>] [--json]");
-    println!("                             fail-closed repair gate, receipt, and attestation check");
+    println!(
+        "                             fail-closed repair gate, receipt, and attestation check"
+    );
     println!("  fi verify-attestation <file> --receipt <file> [--json]");
     println!("                             verify a CI-authority receipt attestation");
     println!("  fi optimize <file.fi> [--write]");
