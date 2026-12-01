@@ -51,11 +51,16 @@ pub fn hash_source(source: &str) -> String {
 }
 
 pub fn challenge_path(source_path: &str) -> PathBuf {
-    let stem = Path::new(source_path)
+    let source = Path::new(source_path);
+    let parent = source
+        .parent()
+        .filter(|path| !path.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let stem = source
         .file_stem()
         .and_then(|value| value.to_str())
         .unwrap_or("fi");
-    Path::new(ENFORCE_DIR).join(format!("{stem}.challenge"))
+    parent.join(ENFORCE_DIR).join(format!("{stem}.challenge"))
 }
 
 pub fn challenge_from(
@@ -610,6 +615,18 @@ mod tests {
         );
         diagnostics.push(Diagnostic::warning("R0014", "watch this"));
         challenge_from("let x: int = 1.5;", None, &diagnostics)
+    }
+
+    #[test]
+    fn challenge_path_is_source_relative() {
+        assert_eq!(
+            challenge_path("examples/tests.fi"),
+            Path::new("examples/.fi/enforce/tests.challenge")
+        );
+        assert_eq!(
+            challenge_path("tests.fi"),
+            Path::new(".fi/enforce/tests.challenge")
+        );
     }
 
     #[test]

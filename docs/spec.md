@@ -276,9 +276,10 @@ executed or written.
 `fi enforce <file.fi>` is the repair gate for generated code. It performs the same
 strict analysis as `fi check`, then:
 
-1. If any diagnostic exists, writes a challenge to `.fi/enforce/<name>.challenge`
-   listing every diagnostic with a stable challenge id, code, severity, span,
-   message, help text, and the current baseline test names. It exits `1`.
+1. If any diagnostic exists, writes a challenge beside the source file at
+   `.fi/enforce/<name>.challenge`, listing every diagnostic with a stable
+   challenge id, code, severity, span, message, help text, and the current
+   baseline test names. It exits `1`.
 2. If the source is clean, requires at least one `test` block and runs all tests.
    It exits `0` only when the source is diagnostic-free and every test passes.
 

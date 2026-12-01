@@ -63,7 +63,7 @@ jobs:
           echo "$json"
           echo "$json" | grep -q '"status":"challenge"'
           echo "$json" | grep -q '"diagnostics"'
-          challenge=".fi/enforce/bad.challenge"
+          challenge="$tmp/.fi/enforce/bad.challenge"
           test -f "$challenge"
           toolchain="$(awk -F'\t' '$1 == "toolchain" { print $2 }' "$challenge")"
           challenge_id="$(awk -F'\t' '$1 == "id" { print $2 }' "$challenge")"

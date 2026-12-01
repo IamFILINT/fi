@@ -9,7 +9,7 @@ Semantic Versioning.
 ### Added
 
 - `fi enforce` fail-closed repair gate: any diagnostic issues a sealed challenge
-  under `.fi/enforce/`, and a sealed `--receipt` is accepted only after the
+  beside the source under `.fi/enforce/`, and a sealed `--receipt` is accepted only after the
   compiler revalidates a diagnostic-free source, all tests pass, and every
   challenge diagnostic names a new passing regression test.
 - `E0701` through `E0705` diagnostics for open challenges, invalid receipts,
@@ -17,6 +17,8 @@ Semantic Versioning.
 - SHA-256 challenge and receipt seals, plus source-hash binding so a receipt
   cannot be reused with a different repaired source.
 - `fi enforce --json` for machine-readable challenge, pass, and failure results.
+- Enforcement challenges now live beside the source file, avoiding collisions
+  between files with the same stem in different directories.
 - Toolchain fingerprints now include the Rust compiler version, Fi version, and
   diagnostic-catalog hash.
 
