@@ -1,8 +1,9 @@
 use fi_diagnostics::{Diagnostic, DiagnosticBag, Span};
 use fi_lexer::{Token, TokenKind};
 use fi_syntax::{
-    BinOp, Block, Effect, Expr, Function, Ident, OptimizeDecl, Param, Program, PromptDecl,
-    RecordDecl, RecordField, Stmt, TestDecl, ToolDecl, TypeKind, TypeRef, UnOp,
+    BinOp, Block, Effect, Expr, ExternBlock, ExternFunction, Function, Ident, OptimizeDecl, Param,
+    Program, PromptDecl, RecordDecl, RecordField, Stmt, TestDecl, ToolDecl, TypeKind, TypeRef,
+    UnOp,
 };
 
 pub fn parse(tokens: Vec<Token>) -> (Program, DiagnosticBag) {
@@ -30,6 +31,7 @@ impl Parser {
         let mut prompts = Vec::new();
         let mut optimizes = Vec::new();
         let mut tools = Vec::new();
+        let mut externs = Vec::new();
         while !self.check(&TokenKind::Eof) {
             if self.check(&TokenKind::Fn) {
                 functions.push(self.function());
@@ -43,13 +45,15 @@ impl Parser {
                 optimizes.push(self.optimize_decl());
             } else if self.check(&TokenKind::Tool) {
                 tools.push(self.tool_decl());
+            } else if self.check(&TokenKind::Extern) {
+                externs.push(self.extern_block());
             } else {
                 let token = self.peek().clone();
                 self.diagnostics.push(
                     Diagnostic::error("E0201", format!("unexpected {}", token.kind.display()))
                         .label(
                             token.span,
-                            "expected `fn`, `record`, `prompt`, `optimize`, `tool`, or `test` at the top level",
+                            "expected `fn`, `record`, `prompt`, `optimize`, `tool`, `extern`, or `test` at the top level",
                         ),
                 );
                 self.recover_top_level();
@@ -63,6 +67,7 @@ impl Parser {
                 prompts,
                 optimizes,
                 tools,
+                externs,
             },
             std::mem::take(&mut self.diagnostics),
         )
@@ -215,6 +220,59 @@ impl Parser {
             body,
             span,
         }
+    }
+
+    fn extern_block(&mut self) -> ExternBlock {
+        let start = self.peek().span.start;
+        self.expect(&TokenKind::Extern, "`extern`");
+        let abi_token = self.peek().clone();
+        let abi = match &abi_token.kind {
+            TokenKind::Str(s) => { self.pos += 1; s.clone() }
+            _ => {
+                self.diagnostics.push(
+                    Diagnostic::error("E0202", "expected an ABI string after `extern`")
+                        .label(abi_token.span, "write e.g. `extern \"C\" from \"lib.so\" { ... }`"),
+                );
+                String::new()
+            }
+        };
+        self.expect(&TokenKind::From, "`from` in extern block");
+        let lib_token = self.peek().clone();
+        let library = match &lib_token.kind {
+            TokenKind::Str(s) => { self.pos += 1; s.clone() }
+            _ => {
+                self.diagnostics.push(
+                    Diagnostic::error("E0202", "expected a library path string after `from`")
+                        .label(lib_token.span, "write e.g. `from \"libmath.so\"`"),
+                );
+                String::new()
+            }
+        };
+        self.expect(&TokenKind::LBrace, "`{` to start extern block");
+        let mut functions = Vec::new();
+        while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+            if self.check(&TokenKind::Fn) {
+                let fstart = self.peek().span.start;
+                self.expect(&TokenKind::Fn, "`fn`");
+                let name = self.ident("extern function name");
+                let params = self.params();
+                self.expect(&TokenKind::Arrow, "`->` before return type");
+                let ret = self.type_ref();
+                let end = self.peek().span.end;
+                self.expect(&TokenKind::Semi, "`;` after extern function declaration");
+                functions.push(ExternFunction { name, params, ret, span: Span::new(fstart, end) });
+            } else {
+                let token = self.peek().clone();
+                self.diagnostics.push(
+                    Diagnostic::error("E0201", format!("unexpected {}", token.kind.display()))
+                        .label(token.span, "expected `fn` declaration in extern block"),
+                );
+                self.pos += 1;
+            }
+        }
+        let end = self.peek().span.end;
+        self.expect(&TokenKind::RBrace, "`}` to close extern block");
+        ExternBlock { abi, library, functions, span: Span::new(start, end) }
     }
 
     fn string_list(&mut self, item: &str) -> Vec<String> {

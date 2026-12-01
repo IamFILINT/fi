@@ -8,6 +8,7 @@ pub struct Program {
     pub prompts: Vec<PromptDecl>,
     pub optimizes: Vec<OptimizeDecl>,
     pub tools: Vec<ToolDecl>,
+    pub externs: Vec<ExternBlock>,
 }
 
 #[derive(Clone, Debug)]
@@ -42,6 +43,22 @@ pub struct ToolDecl {
 }
 
 #[derive(Clone, Debug)]
+pub struct ExternBlock {
+    pub abi: String,
+    pub library: String,
+    pub functions: Vec<ExternFunction>,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug)]
+pub struct ExternFunction {
+    pub name: Ident,
+    pub params: Vec<Param>,
+    pub ret: TypeRef,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug)]
 pub struct OptimizeDecl {
     pub name: String,
     pub prompt: Ident,
@@ -62,6 +79,7 @@ pub struct TestDecl {
 pub enum Effect {
     Io,
     Agent,
+    Ffi,
 }
 
 impl Effect {
@@ -69,6 +87,7 @@ impl Effect {
         match self {
             Self::Io => "io",
             Self::Agent => "agent",
+            Self::Ffi => "ffi",
         }
     }
 
@@ -76,6 +95,7 @@ impl Effect {
         match name {
             "io" => Some(Self::Io),
             "agent" => Some(Self::Agent),
+            "ffi" => Some(Self::Ffi),
             _ => None,
         }
     }
