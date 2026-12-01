@@ -60,7 +60,7 @@ jobs:
             echo "expected fi enforce to fail"
             exit 1
           fi
-          test -f "$tmp/.fi/enforce/bad.challenge" || test -f ".fi/enforce/bad.challenge"
+                      test -f "$tmp/.fi/enforce/bad.problem.txt" || test -f ".fi/enforce/bad.problem.txt"
           rm -rf "$tmp" .fi
       - name: Enforcement proof round trip
         env:
