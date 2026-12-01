@@ -155,22 +155,58 @@ py module requests:
 - Bridge process should run with least privilege; no ambient network/fs unless allowed.
 - ABI/layout mismatches are hard errors, not warnings.
 
-## 8. Implementation Plan
+## 8. Type Mapping (v0 proposal)
+
+| Fi | Rust C ABI | Python | Notes |
+|---|---|---|---|
+| `int` | `i64` (v0) | `int` | Sized ints added later. |
+| `float` | `f64` | `float` | |
+| `bool` | `u8` / `bool` C ABI-safe | `bool` | 0/1 canonical. |
+| `str` | `ptr+len` UTF-8, no NUL required | `str` | No implicit ownership transfer. |
+| `bytes` | `ptr+len` | `bytes` | Planned. |
+| `Result[T,E]` | status/out/error handle | exception -> `Result` | No unwinding across ABI. |
+| opaque handle | `*mut c_void` | capsule/handle id | Explicit `drop_*`. |
+
+## 9. Diagnostics (reserved)
+
+| Code | Meaning | Fail-closed |
+|---|---|---|
+| `E0801` | Unknown FFI/interop module or symbol | Yes |
+| `E0802` | ABI/type mapping mismatch | Yes |
+| `E0803` | FFI capability/effect missing (`ffi`/`py`/`io`) | Yes |
+| `E0804` | Invalid interop manifest/binding | Yes |
+| `R0101` | Runtime library load/symbol lookup failed | Yes |
+| `R0102` | Runtime marshal/bridge/protocol failed | Yes |
+| `R0103` | Python exception / foreign call failed | Yes |
+
+## 10. Phase B MVP (Rust C ABI, no upstream modification)
+
+**Scope:**
+- New syntax: `extern "C" from "<lib>" { fn name(args...) -> ret; }` (declarations only).
+- Types allowed in MVP: `int`, `float`, `bool`, `str` (read-only borrowed), opaque handles later.
+- Calls require `ffi` effect/capability; raw pointer types remain `unsafe`-only in future design.
+- Codegen/VM: dynamic library loader + symbol invocation for scalar signatures.
+- CI: build a tiny Rust `cdylib` in test fixture/workflow; call it from Fi; upstream crate/source unchanged.
+
+**Not in MVP:** generics, callbacks, structs by value, Rust ABI, automatic bindgen, Python.
+
+## 11. Implementation Plan
 
 ### Phase A - Design (0.5.x planning)
 - Finalize this doc as accepted direction.
-- Define manifest schema, type mapping table, error mapping, effect/capability names.
-- Decide initial Rust target: `extern "C"` + manual manifest.
+- Lock manifest schema, type mapping, error mapping, effect/capability names.
+- Reserve `E08xx`/`R01xx` diagnostics in `VERSIONING.md`.
 
 ### Phase B - Rust C ABI prototype
-- Add `extern "C"` declarations or manifest-driven imports in parser/typeck/codegen.
-- Runtime loader for shared libs (`dlopen`/`LoadLibrary`).
-- Support scalar args/returns and opaque handles.
+- Add `extern "C"` declarations in lexer/parser/syntax/typeck.
+- Add runtime loader/invoker (`dlopen`/`LoadLibrary`) and scalar marshal.
+- Add diagnostics `E0801`-`E0804`, `R0101`.
 - CI test: compile small Rust cdylib, call from Fi without modifying Rust crate.
 
 ### Phase C - Python bridge prototype
 - Python worker protocol (JSON/msgpack over stdio/socket).
 - `use py "pkg:..."` import, function call, primitive marshal, exception mapping.
+- Add `R0102`-`R0103`; capability-gate with `io/py`.
 - CI test: import stdlib `json`/simple package in venv, call from Fi.
 
 ### Phase D - Binding tooling
