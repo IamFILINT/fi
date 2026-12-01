@@ -260,6 +260,7 @@ pub const DIAGNOSTIC_CATALOG: &[(&str, &str)] = &[
     ("R0014", "Integer overflow. Fi reports overflow from division and remainder instead of wrapping."),
     ("R0101", "Extern library load/symbol lookup failed. Check the library path, ABI, and exported symbol name."),
     ("R0102", "Extern call failed due to unsupported or mismatched signature/types at runtime."),
+    ("R0103", "Extern FFI call blocked by capability/policy. Enable FFI explicitly for this run."),
 ];
 
 pub fn explain(code: &str) -> Option<&'static str> {
@@ -344,6 +345,7 @@ mod tests {
         assert!(explain("R0014").is_some());
         assert!(explain("R0101").is_some());
         assert!(explain("R0102").is_some());
+        assert!(explain("R0103").is_some());
         assert!(explain("Z9999").is_none());
     }
 }

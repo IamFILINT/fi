@@ -7,6 +7,7 @@ pub struct VmOptions {
     pub trace_jsonl: bool,
     pub stream: bool,
     pub seed: u64,
+    pub allow_ffi: bool,
 }
 
 #[derive(Debug)]
@@ -318,6 +319,14 @@ impl Vm<'_> {
                     args: arg_tys,
                     ret,
                 } => {
+                    if !self.options.allow_ffi {
+                        return Err(runtime_error(
+                            "R0103",
+                            format!(
+                                "FFI call to `{symbol}` is disabled; run with FFI enabled"
+                            ),
+                        ));
+                    }
                     let mut args = self.pop_args(arg_tys.len() as u16)?;
                     let result = call_extern(&lib, &symbol, &arg_tys, &ret, &mut args)?;
                     self.stack.push(result);
@@ -1462,6 +1471,18 @@ mod tests {
             run_source("fn main() -> int { 1 + 2 * 3 }").unwrap(),
             Value::Int(7)
         );
+    }
+
+    #[test]
+    fn extern_ffi_requires_capability() {
+        let source = r#"
+extern "C" from "./libffi_math.so" {
+    fn add_i64(a: int, b: int) -> int;
+}
+fn main() -> int effects ffi { add_i64(1, 2) }
+"#;
+        let err = run_source(source).unwrap_err();
+        assert_eq!(err.code, "R0103");
     }
 
     #[test]

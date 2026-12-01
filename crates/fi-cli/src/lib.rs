@@ -58,12 +58,13 @@ pub fn run_cli() -> u8 {
             0
         }
         "test" => {
-            if let Err(code) = validate_flags(&args, &[], &[]) {
+            if let Err(code) = validate_flags(&args, &["--allow-ffi"], &[]) {
                 return code;
             }
             let Some(path) = positional_args(&args, "test", &[]).first().cloned() else {
                 return usage("test needs a source file");
             };
+            let allow_ffi = args.iter().any(|arg| arg == "--allow-ffi");
             let Ok(source) = fs::read_to_string(&path) else {
                 return fail(format!("cannot read `{}`", path));
             };
@@ -81,11 +82,12 @@ pub fn run_cli() -> u8 {
             }
             let bytecode = fi_codegen::compile(&program);
             let mut failed = 0;
+            let options = VmOptions { allow_ffi, ..VmOptions::default() };
             for test in &program.tests {
                 match run_function(
                     &bytecode,
                     &test_function_name(&test.name),
-                    &VmOptions::default(),
+                    &options,
                 ) {
                     Ok(_) => println!("fi: test `{}` ... ok", test.name),
                     Err(diagnostic) => {
@@ -107,7 +109,7 @@ pub fn run_cli() -> u8 {
             }
         }
         "enforce" => {
-            if let Err(code) = validate_flags(&args, &["--proof", "--json"], &["--proof"]) {
+            if let Err(code) = validate_flags(&args, &["--proof", "--json", "--allow-ffi"], &["--proof"]) {
                 return code;
             }
             let json = args.iter().any(|arg| arg == "--json");
@@ -201,7 +203,11 @@ pub fn run_cli() -> u8 {
                 );
                 return 1;
             }
-            let (failed, passed) = run_program_tests(&program, json);
+            let run_options = VmOptions {
+                allow_ffi: args.iter().any(|arg| arg == "--allow-ffi"),
+                ..VmOptions::default()
+            };
+            let (failed, passed) = run_program_tests(&program, json, &run_options);
             if failed > 0 {
                 return enforcement_failure(json, "E0704", format!("{failed} test(s) failed"));
             }
@@ -407,7 +413,7 @@ pub fn run_cli() -> u8 {
         "run" => {
             if let Err(code) = validate_flags(
                 &args,
-                &["--trace", "--trace-jsonl", "--stream", "--seed"],
+                &["--trace", "--trace-jsonl", "--stream", "--seed", "--allow-ffi"],
                 &["--seed"],
             ) {
                 return code;
@@ -442,6 +448,7 @@ pub fn run_cli() -> u8 {
                 trace_jsonl,
                 stream,
                 seed,
+                allow_ffi: args.iter().any(|arg| arg == "--allow-ffi"),
             };
             match run(&program, &options) {
                 Ok(_) => 0,
@@ -561,7 +568,11 @@ fn analyze_source(source: &str) -> (Option<fi_syntax::Program>, DiagnosticBag) {
     (Some(program), diagnostics)
 }
 
-fn run_program_tests(program: &SyntaxProgram, quiet: bool) -> (usize, HashSet<String>) {
+fn run_program_tests(
+    program: &SyntaxProgram,
+    quiet: bool,
+    options: &VmOptions,
+) -> (usize, HashSet<String>) {
     let bytecode = fi_codegen::compile(program);
     let mut failed = 0;
     let mut passed = HashSet::new();
@@ -569,7 +580,7 @@ fn run_program_tests(program: &SyntaxProgram, quiet: bool) -> (usize, HashSet<St
         match run_function(
             &bytecode,
             &test_function_name(&test.name),
-            &VmOptions::default(),
+            options,
         ) {
             Ok(_) => {
                 if !quiet {
@@ -1015,14 +1026,14 @@ fn print_help() {
     println!("fi - a language designed for machine-generated code\n");
     println!("usage:");
     println!("  fi check <file.fi>          check types, effects, and tensor shapes");
-    println!("  fi test <file.fi>           run source-level test blocks");
-    println!("  fi enforce <file.fi> [--proof <file>] [--json]");
+    println!("  fi test <file.fi> [--allow-ffi]    run source-level test blocks");
+    println!("  fi enforce <file.fi> [--proof <file>] [--json] [--allow-ffi]");
     println!(
         "                             fail-closed enforcement gate with readable problem/proof"
     );
     println!("  fi optimize <file.fi> [--write]");
     println!("                             score prompt candidates against test metrics");
-    println!("  fi run <file.fi> [--trace] [--trace-jsonl] [--stream] [--seed N]");
+    println!("  fi run <file.fi> [--trace] [--trace-jsonl] [--stream] [--seed N] [--allow-ffi]");
     println!("                             compile and run a program");
     println!("  fi build <file.fi> -o out   emit FIBC bytecode");
     println!("  fi dis <out.fib>            disassemble bytecode");
