@@ -321,7 +321,11 @@ HMAC-SHA256 over `FI_ENFORCE_KEY`. Verification recomputes the MAC and binds the
 toolchain, challenge id, source hash, and exact receipt hash. A local agent can
 write a receipt without the key, but cannot produce an attestation that a
 CI-held key will accept. Use `fi verify-attestation` in a release job with the
-same key after `fi enforce` has passed and removed the challenge.
+same key after `fi enforce` has passed and removed the challenge. In GitHub
+Actions, store the key as the `FI_ENFORCE_KEY` repository secret; fork pull
+requests do not receive it, so CI falls back to a non-secret test key for the
+format round trip. Branch protection must prevent agents from editing the
+workflow that receives the secret.
 
 `fi enforce --json` writes machine-readable status to stdout while diagnostics stay
 on stderr. Challenge output uses `"status":"challenge"` with the challenge id,

@@ -49,6 +49,8 @@ jobs:
           test -f "$tmp/.fi/enforce/bad.challenge" || test -f ".fi/enforce/bad.challenge"
           rm -rf "$tmp" .fi
       - name: Enforcement receipt round trip
+        env:
+          FI_ENFORCE_KEY: ${{ secrets.FI_ENFORCE_KEY }}
         run: |
           set -euo pipefail
           tmp="$(mktemp -d)"
@@ -83,7 +85,12 @@ jobs:
           )"
           seal="$(printf '%s' "$body" | sha256sum | cut -d' ' -f1)"
           printf '%s\nseal\t%s\n' "$body" "$seal" > "$tmp/receipt"
-          key="ci-test-key-0123456789abcdef"
+          key="${FI_ENFORCE_KEY:-ci-test-key-0123456789abcdef}"
+          if [ -n "${FI_ENFORCE_KEY:-}" ]; then
+            echo "using CI attestation key"
+          else
+            echo "using CI test attestation key"
+          fi
           json="$(FI_ENFORCE_KEY="$key" cargo run --quiet --release -p fi-cli -- enforce "$tmp/bad.fi" --receipt "$tmp/receipt" --attest "$tmp/receipt.attest" --json)"
           echo "$json"
           echo "$json" | grep -q '"status":"passed"'
