@@ -242,7 +242,7 @@ pub const DIAGNOSTIC_CATALOG: &[(&str, &str)] = &[
     ("E0707", "Enforcement attestation does not match the receipt. Recreate the attestation from the verified receipt."),
     ("E0708", "Missing or invalid challenge MAC. Let CI create the challenge with `FI_ENFORCE_KEY` set, or unset the key for local checks."),
     ("E0709", "Missing or invalid receipt MAC. Let CI sign the receipt with `FI_ENFORCE_KEY`, or unset the key for local checks."),
-    ("E0801", "Unsupported extern ABI. Phase B supports only `extern "C" from "..." { ... }`."),
+    ("E0801", "Unsupported extern ABI. Phase B supports only `extern \"C\" from \"...\" { ... }`."),
     ("E0802", "Unsupported extern type. Phase B extern supports int, float, bool, and unit in C ABI signatures."),
     ("R0001", "Stack underflow inside the Fi VM. This usually indicates a compiler bug."),
     ("R0002", "Invalid runtime operand. A value of the wrong kind reached an operation."),
