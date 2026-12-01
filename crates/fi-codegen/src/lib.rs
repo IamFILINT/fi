@@ -681,7 +681,11 @@ fn compile_extern(ext: &ExternBlock, func: &fi_syntax::ExternFunction) -> IrFunc
         ret,
     });
     code.push(Op::Ret);
-    IrFunction { name: func.name.name.clone(), slots: func.params.len() as u16, code }
+    IrFunction {
+        name: func.name.name.clone(),
+        slots: func.params.len() as u16,
+        code,
+    }
 }
 
 fn extern_type(ty: &TypeRef) -> fi_ir::ExternType {
