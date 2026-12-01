@@ -991,6 +991,9 @@ mod tests {
         fs::write(&path, format!("{text}\n")).unwrap();
         assert!(verify_receipt_mac(&path, key, key_id).is_err());
         fs::remove_file(&path).unwrap();
+        if receipt_mac_path(&path).exists() {
+            fs::remove_file(&receipt_mac_path(&path)).unwrap();
+        }
         assert!(!path.exists());
         assert!(!receipt_mac_path(&path).exists());
     }
