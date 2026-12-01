@@ -231,7 +231,12 @@ fn encode_op(writer: &mut Writer, op: &Op) {
             writer.u8(32);
             writer.string(name);
         }
-        Op::CallExtern { lib, symbol, args, ret } => {
+        Op::CallExtern {
+            lib,
+            symbol,
+            args,
+            ret,
+        } => {
             writer.u8(33);
             writer.string(lib);
             writer.string(symbol);

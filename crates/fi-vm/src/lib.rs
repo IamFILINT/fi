@@ -1493,7 +1493,6 @@ mod tests {
     }
 }
 
-
 fn call_extern(
     lib: &str,
     symbol: &str,
