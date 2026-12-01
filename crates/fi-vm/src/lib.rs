@@ -1753,7 +1753,10 @@ fn main() -> int effects ffi { add_i64(1, 2) }
         let lib = dir.join("libffi_math.so");
         std::fs::write(&lib, b"").unwrap();
         let allowed_abs = vec![lib.to_string_lossy().to_string()];
-        assert!(ffi_lib_allowed(lib.to_string_lossy().as_ref(), &allowed_abs));
+        assert!(ffi_lib_allowed(
+            lib.to_string_lossy().as_ref(),
+            &allowed_abs
+        ));
         assert!(ffi_lib_allowed("./libffi_math.so", &allowed_abs));
         let _ = std::fs::remove_file(&lib);
         let _ = std::fs::remove_dir(&dir);
