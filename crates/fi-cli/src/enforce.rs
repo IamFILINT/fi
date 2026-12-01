@@ -50,7 +50,6 @@ pub struct Resolution {
     pub tests: Vec<String>,
 }
 
-
 pub fn hash_source(source: &str) -> String {
     sha256_hex(source.as_bytes())
 }
