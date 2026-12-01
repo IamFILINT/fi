@@ -741,6 +741,7 @@ impl Vm<'_> {
                     trace_jsonl: false,
                     stream: false,
                     seed: self.options.seed,
+                    allow_ffi: self.options.allow_ffi,
                 };
                 let result = run_tool_frame(
                     self.program,
