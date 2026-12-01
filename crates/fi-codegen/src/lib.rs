@@ -544,6 +544,37 @@ fn substitute_block(block: &Block, params: &[String], args: &[Expr]) -> Block {
     }
 }
 
+fn compile_extern(ext: &ExternBlock, func: &fi_syntax::ExternFunction) -> IrFunction {
+    let mut code = Vec::new();
+    for i in 0..func.params.len() {
+        code.push(Op::Load(i as u16));
+    }
+    let args = func.params.iter().map(|p| extern_type(&p.ty)).collect();
+    let ret = extern_type(&func.ret);
+    code.push(Op::CallExtern {
+        lib: ext.library.clone(),
+        symbol: func.name.name.clone(),
+        args,
+        ret,
+    });
+    code.push(Op::Ret);
+    IrFunction {
+        name: func.name.name.clone(),
+        slots: func.params.len() as u16,
+        code,
+    }
+}
+
+fn extern_type(ty: &TypeRef) -> fi_ir::ExternType {
+    match &ty.kind {
+        TypeKind::Int => fi_ir::ExternType::Int,
+        TypeKind::Float => fi_ir::ExternType::Float,
+        TypeKind::Bool => fi_ir::ExternType::Bool,
+        TypeKind::Unit => fi_ir::ExternType::Unit,
+        _ => fi_ir::ExternType::Int,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -664,36 +695,5 @@ mod tests {
         };
         assert!(matches!(&*callee, Expr::Var(id) if id.name == "helper"));
         assert!(matches!(&args[0], Expr::Str(value, _) if value == "argument"));
-    }
-}
-
-fn compile_extern(ext: &ExternBlock, func: &fi_syntax::ExternFunction) -> IrFunction {
-    let mut code = Vec::new();
-    for i in 0..func.params.len() {
-        code.push(Op::Load(i as u16));
-    }
-    let args = func.params.iter().map(|p| extern_type(&p.ty)).collect();
-    let ret = extern_type(&func.ret);
-    code.push(Op::CallExtern {
-        lib: ext.library.clone(),
-        symbol: func.name.name.clone(),
-        args,
-        ret,
-    });
-    code.push(Op::Ret);
-    IrFunction {
-        name: func.name.name.clone(),
-        slots: func.params.len() as u16,
-        code,
-    }
-}
-
-fn extern_type(ty: &TypeRef) -> fi_ir::ExternType {
-    match &ty.kind {
-        TypeKind::Int => fi_ir::ExternType::Int,
-        TypeKind::Float => fi_ir::ExternType::Float,
-        TypeKind::Bool => fi_ir::ExternType::Bool,
-        TypeKind::Unit => fi_ir::ExternType::Unit,
-        _ => fi_ir::ExternType::Int,
     }
 }
