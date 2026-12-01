@@ -300,11 +300,12 @@ challenge and the current source:
 `fi enforce <file.fi> --receipt <receipt> --attest <file>` writes a CI-authority
 attestation after the receipt passes. `--attest-verify <file>` verifies an
 attestation against the current receipt while the challenge still exists.
-`fi verify-attestation <file> --receipt <receipt>` verifies the attestation and
-receipt without needing the challenge, which is the release-gate form. All
-attestation commands require the CI-only `FI_ENFORCE_KEY` environment variable,
-which must be at least 16 bytes. The attestation is line-oriented and
-tab-separated:
+`fi verify-attestation <file> --receipt <receipt> [--source <source>]` verifies
+the attestation and receipt without needing the challenge, which is the
+release-gate form. Passing `--source` also binds the attestation to the current
+source hash. All attestation commands require the CI-only `FI_ENFORCE_KEY`
+environment variable, which must be at least 16 bytes. The attestation is
+line-oriented and tab-separated:
 
 ```
 fi-attest-v1

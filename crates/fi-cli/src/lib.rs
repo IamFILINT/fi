@@ -363,7 +363,11 @@ pub fn run_cli() -> u8 {
             0
         }
         "verify-attestation" => {
-            if let Err(code) = validate_flags(&args, &["--receipt", "--json"], &["--receipt"]) {
+            if let Err(code) = validate_flags(
+                &args,
+                &["--receipt", "--source", "--json"],
+                &["--receipt", "--source"],
+            ) {
                 return code;
             }
             let json = args.iter().any(|arg| arg == "--json");
@@ -383,10 +387,18 @@ pub fn run_cli() -> u8 {
                     return usage(&message);
                 }
             };
-            let Some(path) = positional_args(&args, "verify-attestation", &["--receipt"])
-                .first()
-                .cloned()
-            else {
+            let source_path = match flag_path(&args, "--source") {
+                Ok(path) => path,
+                Err(message) => {
+                    if json {
+                        return enforcement_failure(json, "E0704", message);
+                    }
+                    return usage(&message);
+                }
+            };
+            let positional =
+                positional_args(&args, "verify-attestation", &["--receipt", "--source"]);
+            let Some(path) = positional.first().cloned() else {
                 if json {
                     return enforcement_failure(
                         json,
@@ -424,6 +436,36 @@ pub fn run_cli() -> u8 {
                     }
                 }
                 return 1;
+            }
+            if let Some(source_path) = source_path {
+                let source = match fs::read_to_string(&source_path) {
+                    Ok(source) => source,
+                    Err(error) => {
+                        return enforcement_failure(
+                            json,
+                            "E0704",
+                            format!("cannot read `{}`: {error}", source_path),
+                        );
+                    }
+                };
+                let source_hash = enforce::hash_source(&source);
+                if source_hash != receipt.source {
+                    let errors = vec![(
+                        "E0707".to_string(),
+                        format!(
+                            "source hash `{source_hash}` does not match receipt `{}`",
+                            receipt.source
+                        ),
+                    )];
+                    if json {
+                        println!("{}", enforce::errors_json(&errors));
+                    } else {
+                        for (code, message) in &errors {
+                            eprintln!("error[{code}]: {message}");
+                        }
+                    }
+                    return 1;
+                }
             }
             if json {
                 println!(
@@ -1002,7 +1044,7 @@ fn print_help() {
     println!(
         "                             fail-closed repair gate, receipt, and attestation check"
     );
-    println!("  fi verify-attestation <file> --receipt <file> [--json]");
+    println!("  fi verify-attestation <file> --receipt <file> [--source <file>] [--json]");
     println!("                             verify a CI-authority receipt attestation");
     println!("  fi optimize <file.fi> [--write]");
     println!("                             score prompt candidates against test metrics");

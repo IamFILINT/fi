@@ -60,7 +60,7 @@ cargo run -p fi-cli -- test examples/tests.fi
 cargo run -p fi-cli -- enforce examples/tests.fi
 cargo run -p fi-cli -- enforce examples/tests.fi --json
 FI_ENFORCE_KEY=ci-only-key-at-least-16-bytes cargo run -p fi-cli -- enforce examples/tests.fi --receipt receipt --attest receipt.attest
-FI_ENFORCE_KEY=ci-only-key-at-least-16-bytes cargo run -p fi-cli -- verify-attestation receipt.attest --receipt receipt
+FI_ENFORCE_KEY=ci-only-key-at-least-16-bytes cargo run -p fi-cli -- verify-attestation receipt.attest --receipt receipt --source examples/tests.fi
 cargo run -p fi-cli -- optimize examples/optimize.fi
 cargo run -p fi-cli -- run examples/hello.fi
 cargo run -p fi-cli -- run examples/tools.fi --trace-jsonl --seed 0

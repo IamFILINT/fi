@@ -93,9 +93,15 @@ jobs:
           fi
           test -f "$tmp/receipt.attest"
           test ! -f "$challenge"
-          attest_json="$(FI_ENFORCE_KEY="$key" cargo run --quiet --release -p fi-cli -- verify-attestation "$tmp/receipt.attest" --receipt "$tmp/receipt" --json)"
+          attest_json="$(FI_ENFORCE_KEY="$key" cargo run --quiet --release -p fi-cli -- verify-attestation "$tmp/receipt.attest" --receipt "$tmp/receipt" --source "$tmp/bad.fi" --json)"
           echo "$attest_json"
           echo "$attest_json" | grep -q '"status":"passed"'
+          cp "$tmp/bad.fi" "$tmp/tampered.fi"
+          printf '\n' >> "$tmp/tampered.fi"
+          if FI_ENFORCE_KEY="$key" cargo run --quiet --release -p fi-cli -- verify-attestation "$tmp/receipt.attest" --receipt "$tmp/receipt" --source "$tmp/tampered.fi" --json > /dev/null; then
+            echo "expected tampered source attestation to fail"
+            exit 1
+          fi
           rm -rf "$tmp" .fi
       - name: Optimize prompts
         run: cargo run --quiet --release -p fi-cli -- optimize examples/optimize.fi

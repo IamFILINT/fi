@@ -25,7 +25,8 @@ Semantic Versioning.
 - `fi enforce --attest <file>` and `--attest-verify <file>`, plus
   `fi verify-attestation`, add HMAC-SHA256 CI-authority attestations keyed by
   `FI_ENFORCE_KEY`, binding the toolchain, challenge, source hash, and exact
-  receipt hash.
+  receipt hash. `verify-attestation --source <file>` also binds the current
+  source.
 
 ### Changed
 
