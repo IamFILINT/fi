@@ -50,15 +50,6 @@ pub struct Resolution {
     pub tests: Vec<String>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Approval {
-    pub key_id: String,
-    pub toolchain: String,
-    pub problem: String,
-    pub source: String,
-    pub proof: String,
-    pub mac: String,
-}
 
 pub fn hash_source(source: &str) -> String {
     sha256_hex(source.as_bytes())
@@ -353,31 +344,6 @@ pub fn proof_template(problem: &Problem) -> String {
     format!("{body}\nseal\t{seal}\n")
 }
 
-pub fn serialize_proof(proof: &Proof) -> String {
-    let mut lines = vec![
-        PROOF_FORMAT.to_string(),
-        format!("toolchain\t{}", escape(&proof.toolchain)),
-        format!("problem\t{}", proof.problem),
-        format!("source\t{}", proof.source),
-    ];
-    for r in &proof.resolutions {
-        lines.push(format!(
-            "resolution\t{}\t{}\t{}",
-            r.id,
-            r.status,
-            escape(&r.summary)
-        ));
-        for t in &r.tests {
-            lines.push(format!("evidence\t{}\ttest\t{}", r.id, escape(t)));
-        }
-    }
-    let seal = seal_lines(&lines);
-    lines.push(format!("seal\t{seal}"));
-    let mut out = lines.join("\n");
-    out.push('\n');
-    out
-}
-
 pub fn parse_proof(text: &str) -> Result<Proof, String> {
     let mut lines = text.lines().map(str::to_string).collect::<Vec<_>>();
     if lines.first().map(|l| l.as_str()) != Some(PROOF_FORMAT) {
@@ -438,15 +404,6 @@ pub fn read_proof(path: &Path) -> Result<(Proof, String), String> {
         fs::read_to_string(path).map_err(|e| format!("cannot read `{}`: {e}", path.display()))?;
     let proof = parse_proof(&text)?;
     Ok((proof, text))
-}
-
-pub fn write_proof(path: &Path, proof: &Proof) -> Result<(), String> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)
-            .map_err(|e| format!("cannot create `{}`: {e}", parent.display()))?;
-    }
-    fs::write(path, serialize_proof(proof))
-        .map_err(|e| format!("cannot write `{}`: {e}", path.display()))
 }
 
 pub fn verify_proof(
@@ -564,116 +521,6 @@ pub fn write_approval(path: &Path, text: &str) -> Result<(), String> {
             .map_err(|e| format!("cannot create `{}`: {e}", parent.display()))?;
     }
     fs::write(path, text).map_err(|e| format!("cannot write `{}`: {e}", path.display()))
-}
-
-fn parse_approval(text: &str, key: &str) -> Result<Approval, String> {
-    let mut lines = text.lines().map(str::to_string).collect::<Vec<_>>();
-    if lines.first().map(String::as_str) != Some(APPROVAL_FORMAT) {
-        return Err("not a fi approval".to_string());
-    }
-    let mac_line = lines.pop().ok_or_else(|| "empty approval".to_string())?;
-    let mac = mac_line
-        .strip_prefix("mac\t")
-        .ok_or_else(|| "approval is missing a mac".to_string())?;
-    let expected = hmac_sha256_hex(key.as_bytes(), lines.join("\n").as_bytes());
-    if !constant_time_eq(&expected, mac) {
-        return Err("approval mac mismatch".to_string());
-    }
-    let mut a = Approval {
-        key_id: String::new(),
-        toolchain: String::new(),
-        problem: String::new(),
-        source: String::new(),
-        proof: String::new(),
-        mac: mac.to_string(),
-    };
-    for line in lines.iter().skip(1) {
-        let fields = line.split('\t').collect::<Vec<_>>();
-        match fields.first().copied() {
-            Some("key_id") if fields.len() == 2 => a.key_id = unescape(fields[1])?,
-            Some("toolchain") if fields.len() == 2 => a.toolchain = unescape(fields[1])?,
-            Some("problem") if fields.len() == 2 => a.problem = fields[1].to_string(),
-            Some("source") if fields.len() == 2 => a.source = fields[1].to_string(),
-            Some("proof") if fields.len() == 2 => a.proof = fields[1].to_string(),
-            _ => return Err(format!("invalid approval line `{line}`")),
-        }
-    }
-    if a.key_id.is_empty()
-        || a.toolchain.is_empty()
-        || a.problem.is_empty()
-        || a.source.is_empty()
-        || a.proof.is_empty()
-    {
-        return Err("approval is missing required fields".to_string());
-    }
-    Ok(a)
-}
-
-pub fn verify_approval(
-    approval_text: &str,
-    proof: &Proof,
-    proof_text: &str,
-    key: &str,
-    key_id: &str,
-) -> Vec<(String, String)> {
-    if key.len() < KEY_MIN_BYTES {
-        return vec![(
-            "E0706".to_string(),
-            format!("{KEY_ENV} must be at least {KEY_MIN_BYTES} bytes"),
-        )];
-    }
-    let approval = match parse_approval(approval_text, key) {
-        Ok(a) => a,
-        Err(e) => return vec![("E0706".to_string(), e)],
-    };
-    let mut errors = Vec::new();
-    if approval.key_id != key_id {
-        errors.push((
-            "E0706".to_string(),
-            format!(
-                "approval key id `{}` does not match `{key_id}`",
-                approval.key_id
-            ),
-        ));
-    }
-    if approval.toolchain != proof.toolchain {
-        errors.push((
-            "E0707".to_string(),
-            format!(
-                "approval toolchain `{}` does not match proof `{}`",
-                approval.toolchain, proof.toolchain
-            ),
-        ));
-    }
-    if approval.problem != proof.problem {
-        errors.push((
-            "E0707".to_string(),
-            format!(
-                "approval problem `{}` does not match proof `{}`",
-                approval.problem, proof.problem
-            ),
-        ));
-    }
-    if approval.source != proof.source {
-        errors.push((
-            "E0707".to_string(),
-            format!(
-                "approval source `{}` does not match proof `{}`",
-                approval.source, proof.source
-            ),
-        ));
-    }
-    let proof_hash = sha256_hex(proof_text.as_bytes());
-    if approval.proof != proof_hash {
-        errors.push((
-            "E0707".to_string(),
-            format!(
-                "approval proof `{}` does not match `{proof_hash}`",
-                approval.proof
-            ),
-        ));
-    }
-    errors
 }
 
 pub fn json_escape(value: &str) -> String {
