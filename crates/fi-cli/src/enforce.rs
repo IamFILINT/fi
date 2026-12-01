@@ -228,7 +228,12 @@ pub fn serialize_problem(problem: &Problem) -> String {
     for d in &problem.diagnostics {
         lines.push(format!(
             "diagnostic\t{}\t{}\t{}\t{}\t{}\t{}",
-            d.id, d.code, d.severity, d.span_start, d.span_end, escape(&d.message)
+            d.id,
+            d.code,
+            d.severity,
+            d.span_start,
+            d.span_end,
+            escape(&d.message)
         ));
         if let Some(help) = &d.help {
             lines.push(format!("help\t{}\t{}", d.id, escape(help)));
