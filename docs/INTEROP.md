@@ -1,0 +1,190 @@
+# Fi Interop - Rust and Python Without Modification (Draft v0)
+
+> Status: **DRAFT**. This document defines how Fi should reuse existing Rust modules/crates and Python libraries **without modifying upstream source**. It aligns with `docs/VISION.md`: native systems language, C ABI first, agent features core-but-secondary, no hidden behavior.
+>
+> Related: [VISION.md](VISION.md), [ENFORCEMENT_PLAN.md](ENFORCEMENT_PLAN.md), [VERSIONING.md](VERSIONING.md).
+> Last updated: 2026-12-01
+
+## 1. Goal
+
+Allow Fi programs to call existing ecosystems without forking or patching them:
+
+- **Rust:** reuse crates/modules/libraries as compiled artifacts.
+- **Python:** reuse packages/libraries as runtime modules.
+- **No-modification rule:** upstream Rust/Python source is unchanged; integration lives in Fi bindings, manifests, generated wrappers, or build config.
+
+## 2. Non-Goals (v0)
+
+- Source-level Rust embedding in Fi (`rust { ... }` blocks) is not the default.
+- Automatic semantic mapping of Rust traits/macros/generics/lifetimes into Fi.
+- Zero-cost transparent Python object model inside Fi native code.
+- Rewriting Python/Rust package managers.
+
+## 3. Design Principles
+
+1. **No modification upstream.** Bindings/wrappers are separate artifacts.
+2. **Explicit boundaries.** FFI/bridge crossings are visible in type/effect signatures.
+3. **Fail-closed.** Missing bindings, ABI mismatches, marshal errors, or Python exceptions become explicit errors.
+4. **C ABI first for Rust.** Stable boundary; avoid Rust ABI fragility.
+5. **Capability-gated Python.** Python runtime access is `io`/`ffi`/`agent-runtime` capability, never silent.
+6. **Deterministic interface, explicit runtime.** Rust/C ABI calls can be pure if declared; Python calls are effectful unless proven otherwise.
+
+## 4. Rust Interop
+
+### 4.1 Model
+
+Rust crates are compiled normally by Cargo/rustc. Fi consumes them through:
+
+- **C ABI export** from Rust (`extern "C"`, `#[no_mangle]`, `cdylib`/`staticlib`).
+- **Fi binding manifest** describing symbols, types, ownership, and error mapping.
+- **Optional generated wrapper** in Fi or C for crates that do not expose C ABI.
+
+Upstream crate remains unchanged when it already exposes C ABI or when a separate adapter crate wraps it. The adapter crate is new code; the upstream crate is unmodified.
+
+### 4.2 Syntax Sketch
+
+```fi
+# Package/binding import (name TBD)
+use rust "pkg:my_rust_lib@1" as my
+
+fn main() -> Result[int, str]:
+    let v: int = my.add(20, 22)?
+    return Ok(v)
+```
+
+Lower-level explicit FFI declaration:
+
+```fi
+extern "C" from "libmy_rust_lib.so":
+    fn add(a: i64, b: i64) -> i64
+    fn parse_json(input: ptr[u8], len: usize) -> ptr[u8]
+
+fn main() -> int !ffi:
+    unsafe:
+        return add(20, 22)
+```
+
+### 4.3 Semantics
+
+- **ABI:** C ABI only at boundary. Rust ABI is unsupported.
+- **Types:** map primitive scalars directly (`i32/u64/f64/bool`); strings/bytes/slices/structs require explicit layout contract.
+- **Ownership:** every foreign handle has an explicit owner and destructor (`free_*`/`drop_*`). No implicit free.
+- **Errors:** Rust `Result<T,E>` crossing C ABI must be represented as status+out params or opaque error handle; Fi sees `Result[T, E]`.
+- **Panics:** must not unwind across C ABI; adapter catches panics and returns error codes.
+- **Effects:** `ffi` effect required for raw extern calls; safe wrapper may be pure if proven/declared.
+
+### 4.4 Binding Manifest (sketch)
+
+```toml
+[package]
+name = "my_rust_lib"
+version = "1.0.0"
+kind = "rust-cabi"
+
+[lib]
+linux = "libmy_rust_lib.so"
+darwin = "libmy_rust_lib.dylib"
+windows = "my_rust_lib.dll"
+
+[[symbols]]
+fi = "add"
+c = "my_add"
+params = ["i64", "i64"]
+ret = "i64"
+effect = "pure"
+```
+
+## 5. Python Interop
+
+### 5.1 Model
+
+Python libraries are loaded through a Python runtime bridge. Upstream Python package is installed normally (`pip`, `uv`, venv, system package) and imported by name.
+
+Two implementation options:
+
+1. **Embedded CPython** - Fi links/libloads CPython; lower latency; complex packaging.
+2. **Bridge process** - Fi talks to a Python worker over IPC; stronger isolation; higher call overhead.
+
+v0 recommendation: **bridge process first** for safety/isolation and simpler ABI, with embedded CPython as future optimization.
+
+### 5.2 Syntax Sketch
+
+```fi
+use py "pkg:requests" as requests
+
+fn fetch(url: str) -> Result[str, str] !io:
+    let r = requests.get(url)?
+    return Ok(r.text()?)
+```
+
+Explicit typed boundary:
+
+```fi
+py module requests:
+    fn get(url: str) -> Response !io
+    record Response:
+        fn text(self) -> str !io
+        status_code: int
+```
+
+### 5.3 Semantics
+
+- **Dynamic by runtime, explicit at boundary.** Calls cross into Python runtime; return values are marshaled or opaque handles.
+- **Errors:** Python exceptions map to `Result[..., PyError]` or Fi error type; never silent.
+- **Effects:** Python calls default to `!io, !py` (or `!ffi`/`!runtime`); pure claims require explicit proof/wrapper contract.
+- **Types:** primitives, str/bytes, lists/maps, records/dataclasses map via adapters; unsupported objects become opaque handles.
+- **Ownership/lifetime:** opaque Py handles are refcount-managed by bridge; explicit `drop`/scope release.
+- **No source modification:** use normal Python packages; optional stub/binding files describe typed surface.
+
+## 6. Common Interop Rules
+
+| Concern | Rust/C ABI | Python bridge |
+|---|---|---|
+| Upstream modified | No | No |
+| Boundary | C ABI symbols | Python runtime/module calls |
+| Default safety | `unsafe` for raw FFI | runtime-checked, capability-gated |
+| Errors | status/error handle/Result | exception -> Result/Error |
+| Performance | near-native | bridge overhead; batch/buffer APIs |
+| Determinism | possible if declared | generally non-deterministic/effectful |
+| Packaging | shared/static lib + manifest | Python env + package + stubs |
+
+## 7. Security / Agent Containment
+
+- Interop capabilities must be explicit in CLI/policy (`--allow-ffi`, `--allow-py`, or project policy).
+- `fi enforce`/agent runs should treat FFI/Python calls as evidence-relevant effects.
+- Bridge process should run with least privilege; no ambient network/fs unless allowed.
+- ABI/layout mismatches are hard errors, not warnings.
+
+## 8. Implementation Plan
+
+### Phase A - Design (0.5.x planning)
+- Finalize this doc as accepted direction.
+- Define manifest schema, type mapping table, error mapping, effect/capability names.
+- Decide initial Rust target: `extern "C"` + manual manifest.
+
+### Phase B - Rust C ABI prototype
+- Add `extern "C"` declarations or manifest-driven imports in parser/typeck/codegen.
+- Runtime loader for shared libs (`dlopen`/`LoadLibrary`).
+- Support scalar args/returns and opaque handles.
+- CI test: compile small Rust cdylib, call from Fi without modifying Rust crate.
+
+### Phase C - Python bridge prototype
+- Python worker protocol (JSON/msgpack over stdio/socket).
+- `use py "pkg:..."` import, function call, primitive marshal, exception mapping.
+- CI test: import stdlib `json`/simple package in venv, call from Fi.
+
+### Phase D - Binding tooling
+- `fi bind rust` / `fi bind py` generate manifests/stubs.
+- Package metadata in `fi.toml`/project config.
+- Docs, diagnostics codes, and VERSIONING entries.
+
+## 9. Open Decisions
+
+1. Syntax: `use rust ...` / `use py ...` vs `import` vs manifest-only.
+2. Rust boundary: manual `extern "C"` first, or bindgen-like generation first?
+3. Python runtime: embedded CPython vs bridge process as default.
+4. Type mapping: how much automatic conversion for records/classes/dicts?
+5. Effects/capabilities: `ffi`, `py`, `io` naming and policy.
+6. Packaging: how Fi project declares native/Python dependencies.
+7. Determinism: can any Python/Rust wrapper be marked pure?
+8. Ownership: opaque handle destructors and borrow rules across FFI.

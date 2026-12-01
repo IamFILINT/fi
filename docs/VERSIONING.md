@@ -109,6 +109,8 @@ Status: `Implemented`, `Deferred`, `Planned`, `Removed`, `Changed`.
 | Native backend | 0.6.0+ | Planned | LLVM/Cranelift/machine code target. | new diagnostics range TBD. |
 | Ownership/borrow model | 0.7.0+ | Planned | No GC, compile-time memory safety. | new diagnostics range TBD. |
 | C ABI first interop | 0.7.0+ | Planned | Call/export C ABI; C++ via wrappers later. | FFI diagnostics TBD. |
+| Rust interop without upstream modification | 0.7.0+ | Planned | Reuse existing Rust crates/modules via C ABI exports + Fi bindings/manifests; no upstream source changes. | FFI diagnostics TBD. |
+| Python interop without upstream modification | 0.8.0+ | Planned | Reuse existing Python packages via capability-gated bridge/runtime; no upstream source changes. | runtime/FFI diagnostics TBD. |
 
 ### 3.2 CLI Features
 
