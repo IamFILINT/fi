@@ -184,6 +184,15 @@ pub fn run_cli() -> u8 {
                         return enforcement_failure(json, code, error);
                     }
                 };
+                let enforcement_key = match enforcement_key_optional() {
+                    Ok(key) => key,
+                    Err(error) => return enforcement_failure(json, "E0706", error),
+                };
+                if let Some(key) = &enforcement_key {
+                    if let Err(error) = enforce::verify_challenge_mac(&challenge_path, key) {
+                        return enforcement_failure(json, "E0708", error);
+                    }
+                }
                 let (receipt, receipt_text) = match enforce::read_receipt(Path::new(&receipt_path))
                 {
                     Ok(receipt) => receipt,
@@ -235,20 +244,26 @@ pub fn run_cli() -> u8 {
                     return 1;
                 }
                 if let Some(path) = attest_path {
-                    let key = match enforcement_key() {
-                        Ok(key) => key,
-                        Err(error) => return enforcement_failure(json, "E0706", error),
+                    let Some(key) = enforcement_key.as_ref() else {
+                        return enforcement_failure(
+                            json,
+                            "E0706",
+                            format!("{} is not set", enforce::KEY_ENV),
+                        );
                     };
                     let key_id = enforcement_key_id();
-                    let text = enforce::attestation_for(&receipt, &receipt_text, &key, &key_id);
+                    let text = enforce::attestation_for(&receipt, &receipt_text, key, &key_id);
                     if let Err(error) = enforce::write_attestation(Path::new(&path), &text) {
                         return enforcement_failure(json, "E0706", error);
                     }
                 }
                 if let Some(path) = attest_verify_path {
-                    let key = match enforcement_key() {
-                        Ok(key) => key,
-                        Err(error) => return enforcement_failure(json, "E0706", error),
+                    let Some(key) = enforcement_key.as_ref() else {
+                        return enforcement_failure(
+                            json,
+                            "E0706",
+                            format!("{} is not set", enforce::KEY_ENV),
+                        );
                     };
                     let text = match fs::read_to_string(&path) {
                         Ok(text) => text,
@@ -262,7 +277,7 @@ pub fn run_cli() -> u8 {
                     };
                     let key_id = enforcement_key_id();
                     let errors =
-                        enforce::verify_attestation(&text, &receipt, &receipt_text, &key, &key_id);
+                        enforce::verify_attestation(&text, &receipt, &receipt_text, key, &key_id);
                     if !errors.is_empty() {
                         if json {
                             println!("{}", enforce::errors_json(&errors));
@@ -274,7 +289,7 @@ pub fn run_cli() -> u8 {
                         return 1;
                     }
                 }
-                if let Err(error) = fs::remove_file(&challenge_path) {
+                if let Err(error) = enforce::remove_challenge(&challenge_path) {
                     eprintln!(
                         "fi: warning: could not remove challenge `{}`: {}",
                         challenge_path.display(),
@@ -306,9 +321,19 @@ pub fn run_cli() -> u8 {
                         ),
                     );
                 }
+                let enforcement_key = match enforcement_key_optional() {
+                    Ok(key) => key,
+                    Err(error) => return enforcement_failure(json, "E0706", error),
+                };
                 let challenge = enforce::challenge_from(&source, program.as_ref(), &diagnostics);
                 if let Err(error) = enforce::write_challenge(&challenge_path, &challenge) {
                     return enforcement_failure(json, "E0701", error);
+                }
+                if let Some(key) = &enforcement_key {
+                    if let Err(error) = enforce::sign_challenge(&challenge_path, key) {
+                        let _ = enforce::remove_challenge(&challenge_path);
+                        return enforcement_failure(json, "E0706", error);
+                    }
                 }
                 report(&diagnostics, &source, &path);
                 if json {
@@ -989,17 +1014,24 @@ fn flag_path(args: &[String], flag: &str) -> Result<Option<String>, String> {
     }
 }
 
-fn enforcement_key() -> Result<String, String> {
-    let key =
-        std::env::var(enforce::KEY_ENV).map_err(|_| format!("{} is not set", enforce::KEY_ENV))?;
-    if key.len() < enforce::KEY_MIN_BYTES {
-        return Err(format!(
-            "{} must be at least {} bytes",
-            enforce::KEY_ENV,
-            enforce::KEY_MIN_BYTES
-        ));
+fn enforcement_key_optional() -> Result<Option<String>, String> {
+    match std::env::var(enforce::KEY_ENV) {
+        Ok(key) if !key.is_empty() => {
+            if key.len() < enforce::KEY_MIN_BYTES {
+                return Err(format!(
+                    "{} must be at least {} bytes",
+                    enforce::KEY_ENV,
+                    enforce::KEY_MIN_BYTES
+                ));
+            }
+            Ok(Some(key))
+        }
+        _ => Ok(None),
     }
-    Ok(key)
+}
+
+fn enforcement_key() -> Result<String, String> {
+    enforcement_key_optional()?.ok_or_else(|| format!("{} is not set", enforce::KEY_ENV))
 }
 
 fn enforcement_key_id() -> String {

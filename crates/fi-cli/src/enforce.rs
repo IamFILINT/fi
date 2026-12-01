@@ -9,6 +9,7 @@ pub const CHALLENGE_FORMAT: &str = "fi-enforce-v2";
 pub const RECEIPT_FORMAT: &str = "fi-receipt-v2";
 pub const ENFORCE_DIR: &str = ".fi/enforce";
 pub const ATTEST_FORMAT: &str = "fi-attest-v1";
+pub const CHALLENGE_MAC_FORMAT: &str = "fi-challenge-mac-v1";
 pub const KEY_ENV: &str = "FI_ENFORCE_KEY";
 pub const KEY_ID_ENV: &str = "FI_ENFORCE_KEY_ID";
 pub const DEFAULT_KEY_ID: &str = "default";
@@ -269,6 +270,56 @@ pub fn write_challenge(path: &Path, challenge: &Challenge) -> Result<(), String>
     }
     fs::write(path, serialize_challenge(challenge))
         .map_err(|error| format!("cannot write `{}`: {error}", path.display()))
+}
+
+pub fn challenge_mac_path(path: &Path) -> PathBuf {
+    let mut mac_path = path.as_os_str().to_os_string();
+    mac_path.push(".mac");
+    PathBuf::from(mac_path)
+}
+
+pub fn sign_challenge(path: &Path, key: &str) -> Result<(), String> {
+    let challenge = fs::read(path)
+        .map_err(|error| format!("cannot read `{}`: {error}", path.display()))?;
+    let mac = hmac_sha256_hex(key.as_bytes(), &challenge);
+    let text = format!("{CHALLENGE_MAC_FORMAT}\nmac\t{mac}\n");
+    let mac_path = challenge_mac_path(path);
+    fs::write(&mac_path, text)
+        .map_err(|error| format!("cannot write `{}`: {error}", mac_path.display()))
+}
+
+pub fn verify_challenge_mac(path: &Path, key: &str) -> Result<(), String> {
+    let challenge = fs::read(path)
+        .map_err(|error| format!("cannot read `{}`: {error}", path.display()))?;
+    let mac_path = challenge_mac_path(path);
+    let text = fs::read_to_string(&mac_path)
+        .map_err(|error| format!("cannot read `{}`: {error}", mac_path.display()))?;
+    let mut lines = text.lines();
+    if lines.next() != Some(CHALLENGE_MAC_FORMAT) {
+        return Err("not a fi-challenge-mac".to_string());
+    }
+    let mac = lines
+        .next()
+        .and_then(|line| line.strip_prefix("mac\t"))
+        .ok_or_else(|| "challenge mac is missing".to_string())?;
+    if lines.next().is_some() {
+        return Err("invalid challenge mac".to_string());
+    }
+    let expected = hmac_sha256_hex(key.as_bytes(), &challenge);
+    if !constant_time_eq(&expected, mac) {
+        return Err("challenge mac mismatch".to_string());
+    }
+    Ok(())
+}
+
+pub fn remove_challenge(path: &Path) -> Result<(), String> {
+    fs::remove_file(path).map_err(|error| format!("cannot remove `{}`: {error}", path.display()))?;
+    let mac_path = challenge_mac_path(path);
+    if mac_path.exists() {
+        fs::remove_file(&mac_path)
+            .map_err(|error| format!("cannot remove `{}`: {error}", mac_path.display()))?;
+    }
+    Ok(())
 }
 
 pub fn read_challenge(path: &Path) -> Result<Challenge, String> {
@@ -829,6 +880,30 @@ mod tests {
         assert!(constant_time_eq("abc", "abc"));
         assert!(!constant_time_eq("abc", "abd"));
         assert!(!constant_time_eq("abc", "ab"));
+    }
+
+    #[test]
+    fn challenge_mac_round_trips() {
+        let path = std::env::temp_dir().join(format!(
+            "fi-challenge-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let challenge = sample_challenge();
+        write_challenge(&path, &challenge).unwrap();
+        let key = "0123456789abcdef0123456789abcdef";
+        sign_challenge(&path, key).unwrap();
+        assert!(verify_challenge_mac(&path, key).is_ok());
+        assert!(verify_challenge_mac(&path, "wrong-key-0123456789abcdef").is_err());
+        let text = fs::read_to_string(&path).unwrap();
+        fs::write(&path, format!("{text}\n")).unwrap();
+        assert!(verify_challenge_mac(&path, key).is_err());
+        remove_challenge(&path).unwrap();
+        assert!(!path.exists());
+        assert!(!challenge_mac_path(&path).exists());
     }
 
     #[test]

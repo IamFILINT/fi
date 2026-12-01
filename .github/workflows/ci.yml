@@ -68,12 +68,18 @@ jobs:
           FI_ENFORCE_KEY_ID: ci
         run: |
           set -euo pipefail
+          key="${FI_ENFORCE_KEY:-ci-test-key-0123456789abcdef}"
+          if [ -n "${FI_ENFORCE_KEY:-}" ]; then
+            echo "using CI attestation key"
+          else
+            echo "using CI test attestation key"
+          fi
           tmp="$(mktemp -d)"
           cat > "$tmp/bad.fi" <<'FI'
           test "old" { @@assert 1 == 1, "ok"; }
           fn main() -> int { "not an int" }
           FI
-          if json="$(cargo run --quiet --release -p fi-cli -- enforce "$tmp/bad.fi" --json)"; then
+          if json="$(FI_ENFORCE_KEY="$key" cargo run --quiet --release -p fi-cli -- enforce "$tmp/bad.fi" --json)"; then
             echo "expected initial enforcement failure"
             exit 1
           fi
@@ -82,6 +88,7 @@ jobs:
           echo "$json" | grep -q '"diagnostics"'
           challenge="$tmp/.fi/enforce/bad.challenge"
           test -f "$challenge"
+          test -f "$challenge.mac"
           toolchain="$(awk -F'\t' '$1 == "toolchain" { print $2 }' "$challenge")"
           challenge_id="$(awk -F'\t' '$1 == "id" { print $2 }' "$challenge")"
           cat > "$tmp/bad.fi" <<'FI'
@@ -100,12 +107,6 @@ jobs:
           )"
           seal="$(printf '%s' "$body" | sha256sum | cut -d' ' -f1)"
           printf '%s\nseal\t%s\n' "$body" "$seal" > "$tmp/receipt"
-          key="${FI_ENFORCE_KEY:-ci-test-key-0123456789abcdef}"
-          if [ -n "${FI_ENFORCE_KEY:-}" ]; then
-            echo "using CI attestation key"
-          else
-            echo "using CI test attestation key"
-          fi
           json="$(FI_ENFORCE_KEY="$key" cargo run --quiet --release -p fi-cli -- enforce "$tmp/bad.fi" --receipt "$tmp/receipt" --attest "$tmp/receipt.attest" --json)"
           echo "$json"
           echo "$json" | grep -q '"status":"passed"'
@@ -115,6 +116,7 @@ jobs:
           fi
           test -f "$tmp/receipt.attest"
           test ! -f "$challenge"
+          test ! -f "$challenge.mac"
           attest_json="$(FI_ENFORCE_KEY="$key" cargo run --quiet --release -p fi-cli -- verify-attestation "$tmp/receipt.attest" --receipt "$tmp/receipt" --source "$tmp/bad.fi" --json)"
           echo "$attest_json"
           echo "$attest_json" | grep -q '"status":"passed"'

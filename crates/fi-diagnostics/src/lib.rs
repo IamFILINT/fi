@@ -240,6 +240,7 @@ pub const DIAGNOSTIC_CATALOG: &[(&str, &str)] = &[
     ("E0705", "Missing enforcement challenge. Run `fi enforce <file.fi>` first and keep the generated challenge."),
     ("E0706", "Invalid enforcement attestation key, key id, or MAC. Set `FI_ENFORCE_KEY` to the CI-only value and keep attestations untampered."),
     ("E0707", "Enforcement attestation does not match the receipt. Recreate the attestation from the verified receipt."),
+    ("E0708", "Missing or invalid challenge MAC. Let CI create the challenge with `FI_ENFORCE_KEY` set, or unset the key for local checks."),
     ("R0001", "Stack underflow inside the Fi VM. This usually indicates a compiler bug."),
     ("R0002", "Invalid runtime operand. A value of the wrong kind reached an operation."),
     ("R0003", "Unknown function in bytecode. Rebuild the program from source."),
