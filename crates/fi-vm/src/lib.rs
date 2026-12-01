@@ -1279,10 +1279,18 @@ fn ffi_lib_allowed(lib: &str, allowed: &[String]) -> bool {
     }
     let lib_path = std::path::Path::new(lib);
     let lib_name = lib_path.file_name().and_then(|s| s.to_str()).unwrap_or(lib);
+    let lib_canon = std::fs::canonicalize(lib_path).ok();
     allowed.iter().any(|a| {
         let a_path = std::path::Path::new(a);
         let a_name = a_path.file_name().and_then(|s| s.to_str()).unwrap_or(a);
-        a == lib || a_name == lib_name || (a_path.is_absolute() && a_path == lib_path)
+        if a == lib || a_name == lib_name {
+            return true;
+        }
+        let a_canon = std::fs::canonicalize(a_path).ok();
+        match (&lib_canon, &a_canon) {
+            (Some(lc), Some(ac)) => lc == ac,
+            _ => a_path.is_absolute() && a_path == lib_path,
+        }
     })
 }
 
