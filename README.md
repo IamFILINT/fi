@@ -57,6 +57,7 @@ fn main() -> int {
 cargo run -p fi-cli -- check examples/hello.fi
 cargo run -p fi-cli -- test examples/tests.fi
 cargo run -p fi-cli -- enforce examples/tests.fi
+cargo run -p fi-cli -- enforce examples/tests.fi --json
 cargo run -p fi-cli -- optimize examples/optimize.fi
 cargo run -p fi-cli -- run examples/hello.fi
 cargo run -p fi-cli -- run examples/tools.fi --trace-jsonl --seed 0

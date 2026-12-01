@@ -464,6 +464,98 @@ pub fn verify_receipt(
     errors
 }
 
+pub fn json_escape(value: &str) -> String {
+    let mut output = String::new();
+    for character in value.chars() {
+        match character {
+            '"' => output.push_str("\\\""),
+            '\\' => output.push_str("\\\\"),
+            '\n' => output.push_str("\\n"),
+            '\r' => output.push_str("\\r"),
+            '\t' => output.push_str("\\t"),
+            character if character < ' ' => {
+                output.push_str(&format!("\\u{:04x}", character as u32));
+            }
+            character => output.push(character),
+        }
+    }
+    output
+}
+
+fn json_array(values: &[String]) -> String {
+    let items = values
+        .iter()
+        .map(|value| format!("\"{}\"", json_escape(value)))
+        .collect::<Vec<_>>();
+    format!("[{}]", items.join(","))
+}
+
+fn json_nullable_string(value: Option<&str>) -> String {
+    value.map_or_else(
+        || "null".to_string(),
+        |value| format!("\"{}\"", json_escape(value)),
+    )
+}
+
+pub fn error_json(code: &str, message: &str) -> String {
+    format!(
+        "{{\"status\":\"error\",\"code\":\"{}\",\"message\":\"{}\"}}",
+        json_escape(code),
+        json_escape(message)
+    )
+}
+
+pub fn errors_json(errors: &[(String, String)]) -> String {
+    let items = errors
+        .iter()
+        .map(|(code, message)| {
+            format!(
+                "{{\"code\":\"{}\",\"message\":\"{}\"}}",
+                json_escape(code),
+                json_escape(message)
+            )
+        })
+        .collect::<Vec<_>>();
+    format!("{{\"status\":\"failed\",\"errors\":[{}]}}", items.join(","))
+}
+
+pub fn passed_json(source_hash: &str, tests: &[String], challenge: Option<&str>) -> String {
+    format!(
+        "{{\"status\":\"passed\",\"source\":\"{}\",\"challenge\":{},\"tests\":{}}}",
+        json_escape(source_hash),
+        json_nullable_string(challenge),
+        json_array(tests)
+    )
+}
+
+pub fn challenge_json(challenge: &Challenge, path: &Path) -> String {
+    let diagnostics = challenge
+        .diagnostics
+        .iter()
+        .map(|diagnostic| {
+            format!(
+                "{{\"id\":\"{}\",\"code\":\"{}\",\"severity\":\"{}\",\"span\":{{\"start\":{},\"end\":{}}},\"message\":\"{}\",\"help\":{}}}",
+                json_escape(&diagnostic.id),
+                json_escape(&diagnostic.code),
+                json_escape(&diagnostic.severity),
+                diagnostic.span_start,
+                diagnostic.span_end,
+                json_escape(&diagnostic.message),
+                json_nullable_string(diagnostic.help.as_deref())
+            )
+        })
+        .collect::<Vec<_>>();
+    format!(
+        "{{\"status\":\"challenge\",\"toolchain\":\"{}\",\"challenge_id\":\"{}\",\"challenge_path\":\"{}\",\"source\":\"{}\",\"baseline_tests\":{},\"diagnostics\":[{}]}}",
+        json_escape(&challenge.toolchain),
+        json_escape(&challenge.id),
+        json_escape(&path.display().to_string()),
+        json_escape(&challenge.source_hash),
+        json_array(&challenge.baseline_tests),
+        diagnostics.join(",")
+    )
+}
+
 fn seal_lines(lines: &[String]) -> String {
     sha256_hex(lines.join("\n").as_bytes())
 }
@@ -528,6 +620,17 @@ mod tests {
         let challenge = challenge_from(source, program.as_ref(), &diagnostics);
         assert_eq!(challenge.baseline_tests, vec!["old".to_string()]);
         assert_eq!(challenge.source_hash.len(), 64);
+    }
+
+    #[test]
+    fn json_escapes_and_serializes_challenge() {
+        let challenge = sample_challenge();
+        let json = challenge_json(&challenge, Path::new(".fi/enforce/x.challenge"));
+        assert!(json.contains("\"status\":\"challenge\""));
+        assert!(json.contains("\"diagnostics\""));
+        assert_eq!(json_escape("a\tb\"c\\d"), "a\\tb\\\"c\\\\d");
+        assert!(passed_json("abc", &["t".to_string()], None).contains("\"tests\":[\"t\"]"));
+        assert!(error_json("E0701", "bad").contains("\"code\":\"E0701\""));
     }
 
     #[test]

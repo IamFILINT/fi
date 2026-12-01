@@ -56,10 +56,13 @@ jobs:
           test "old" { @@assert 1 == 1, "ok"; }
           fn main() -> int { "not an int" }
           FI
-          if cargo run --quiet --release -p fi-cli -- enforce "$tmp/bad.fi"; then
+          if json="$(cargo run --quiet --release -p fi-cli -- enforce "$tmp/bad.fi" --json)"; then
             echo "expected initial enforcement failure"
             exit 1
           fi
+          echo "$json"
+          echo "$json" | grep -q '"status":"challenge"'
+          echo "$json" | grep -q '"diagnostics"'
           challenge=".fi/enforce/bad.challenge"
           test -f "$challenge"
           toolchain="$(awk -F'\t' '$1 == "toolchain" { print $2 }' "$challenge")"
@@ -80,7 +83,9 @@ jobs:
           )"
           seal="$(printf '%s' "$body" | sha256sum | cut -d' ' -f1)"
           printf '%s\nseal\t%s\n' "$body" "$seal" > "$tmp/receipt"
-          cargo run --quiet --release -p fi-cli -- enforce "$tmp/bad.fi" --receipt "$tmp/receipt"
+          json="$(cargo run --quiet --release -p fi-cli -- enforce "$tmp/bad.fi" --receipt "$tmp/receipt" --json)"
+          echo "$json"
+          echo "$json" | grep -q '"status":"passed"'
           test ! -f "$challenge"
           rm -rf "$tmp" .fi
       - name: Optimize prompts

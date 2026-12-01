@@ -107,9 +107,10 @@ pub fn run_cli() -> u8 {
             }
         }
         "enforce" => {
-            if let Err(code) = validate_flags(&args, &["--receipt"], &["--receipt"]) {
+            if let Err(code) = validate_flags(&args, &["--receipt", "--json"], &["--receipt"]) {
                 return code;
             }
+            let json = args.iter().any(|arg| arg == "--json");
             let receipt_index = args.iter().position(|arg| arg == "--receipt");
             let receipt_path = match receipt_index {
                 Some(index) => match args.get(index + 1) {
@@ -132,28 +133,29 @@ pub fn run_cli() -> u8 {
             if let Some(receipt_path) = receipt_path {
                 let challenge = match enforce::read_challenge(&challenge_path) {
                     Ok(challenge) => challenge,
-                    Err(error) => return enforcement_failure("E0705", error),
+                    Err(error) => return enforcement_failure(json, "E0705", error),
                 };
                 let receipt = match enforce::read_receipt(Path::new(&receipt_path)) {
                     Ok(receipt) => receipt,
-                    Err(error) => return enforcement_failure("E0702", error),
+                    Err(error) => return enforcement_failure(json, "E0702", error),
                 };
                 if !diagnostics.is_empty() {
                     report(&diagnostics, &source, &path);
                     return enforcement_failure(
+                        json,
                         "E0704",
                         format!("{} diagnostic(s) remain", diagnostics.len()),
                     );
                 }
                 let Some(program) = program else {
-                    return enforcement_failure("E0704", "source did not produce a program");
+                    return enforcement_failure(json, "E0704", "source did not produce a program");
                 };
                 if program.tests.is_empty() {
-                    return enforcement_failure("E0704", "no tests found");
+                    return enforcement_failure(json, "E0704", "no tests found");
                 }
                 let (failed, passed) = run_program_tests(&program);
                 if failed > 0 {
-                    return enforcement_failure("E0704", format!("{failed} test(s) failed"));
+                    return enforcement_failure(json, "E0704", format!("{failed} test(s) failed"));
                 }
                 let tests = program
                     .tests
@@ -169,13 +171,16 @@ pub fn run_cli() -> u8 {
                     &passed,
                 );
                 if !errors.is_empty() {
-                    for error in errors {
-                        let code = if error.starts_with("toolchain mismatch") {
-                            "E0703"
-                        } else {
-                            "E0702"
-                        };
-                        eprintln!("error[{code}]: {error}");
+                    if json {
+                        let json_errors = errors
+                            .iter()
+                            .map(|error| (enforcement_error_code(error).to_string(), error.clone()))
+                            .collect::<Vec<_>>();
+                        println!("{}", enforce::errors_json(&json_errors));
+                    } else {
+                        for error in &errors {
+                            eprintln!("error[{}]: {error}", enforcement_error_code(error));
+                        }
                     }
                     return 1;
                 }
@@ -186,12 +191,24 @@ pub fn run_cli() -> u8 {
                         error
                     );
                 }
-                println!("fi: enforcement gate passed for `{}`", path);
+                if json {
+                    println!(
+                        "{}",
+                        enforce::passed_json(
+                            &enforce::hash_source(&source),
+                            &tests,
+                            Some(&challenge.id)
+                        )
+                    );
+                } else {
+                    println!("fi: enforcement gate passed for `{}`", path);
+                }
                 return 0;
             }
             if !diagnostics.is_empty() {
                 if challenge_path.exists() {
                     return enforcement_failure(
+                        json,
                         "E0701",
                         format!(
                             "open challenge `{}` exists; provide --receipt or remove it explicitly",
@@ -201,22 +218,27 @@ pub fn run_cli() -> u8 {
                 }
                 let challenge = enforce::challenge_from(&source, program.as_ref(), &diagnostics);
                 if let Err(error) = enforce::write_challenge(&challenge_path, &challenge) {
-                    return enforcement_failure("E0701", error);
+                    return enforcement_failure(json, "E0701", error);
                 }
                 report(&diagnostics, &source, &path);
-                eprintln!(
-                    "fi: enforcement challenge `{}` written to `{}`",
-                    challenge.id,
-                    challenge_path.display()
-                );
-                eprintln!(
-                    "fi: fix every diagnostic, add regression tests, then run `fi enforce {} --receipt <receipt>`",
-                    path
-                );
+                if json {
+                    println!("{}", enforce::challenge_json(&challenge, &challenge_path));
+                } else {
+                    eprintln!(
+                        "fi: enforcement challenge `{}` written to `{}`",
+                        challenge.id,
+                        challenge_path.display()
+                    );
+                    eprintln!(
+                        "fi: fix every diagnostic, add regression tests, then run `fi enforce {} --receipt <receipt>`",
+                        path
+                    );
+                }
                 return 1;
             }
             if challenge_path.exists() {
                 return enforcement_failure(
+                    json,
                     "E0701",
                     format!(
                         "open challenge `{}` exists; provide --receipt or remove it explicitly",
@@ -225,19 +247,32 @@ pub fn run_cli() -> u8 {
                 );
             }
             let Some(program) = program else {
-                return enforcement_failure("E0704", "source did not produce a program");
+                return enforcement_failure(json, "E0704", "source did not produce a program");
             };
             if program.tests.is_empty() {
                 return enforcement_failure(
+                    json,
                     "E0704",
                     "no tests found; enforcement requires at least one test",
                 );
             }
+            let tests = program
+                .tests
+                .iter()
+                .map(|test| test.name.clone())
+                .collect::<Vec<_>>();
             let (failed, _) = run_program_tests(&program);
             if failed > 0 {
-                return enforcement_failure("E0704", format!("{failed} test(s) failed"));
+                return enforcement_failure(json, "E0704", format!("{failed} test(s) failed"));
             }
-            println!("fi: enforcement gate passed for `{}`", path);
+            if json {
+                println!(
+                    "{}",
+                    enforce::passed_json(&enforce::hash_source(&source), &tests, None)
+                );
+            } else {
+                println!("fi: enforcement gate passed for `{}`", path);
+            }
             0
         }
         "optimize" => {
@@ -467,8 +502,21 @@ fn run_program_tests(program: &SyntaxProgram) -> (usize, HashSet<String>) {
     (failed, passed)
 }
 
-fn enforcement_failure(code: &str, message: impl Into<String>) -> u8 {
-    eprintln!("error[{code}]: {}", message.into());
+fn enforcement_error_code(error: &str) -> &'static str {
+    if error.starts_with("toolchain mismatch") {
+        "E0703"
+    } else {
+        "E0702"
+    }
+}
+
+fn enforcement_failure(json: bool, code: &str, message: impl Into<String>) -> u8 {
+    let message = message.into();
+    if json {
+        println!("{}", enforce::error_json(code, &message));
+    } else {
+        eprintln!("error[{code}]: {message}");
+    }
     1
 }
 
@@ -764,7 +812,7 @@ fn print_help() {
     println!("usage:");
     println!("  fi check <file.fi>          check types, effects, and tensor shapes");
     println!("  fi test <file.fi>           run source-level test blocks");
-    println!("  fi enforce <file.fi> [--receipt <file>]");
+    println!("  fi enforce <file.fi> [--receipt <file>] [--json]");
     println!("                             fail-closed repair gate and fix-receipt check");
     println!("  fi optimize <file.fi> [--write]");
     println!("                             score prompt candidates against test metrics");

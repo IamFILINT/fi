@@ -296,6 +296,12 @@ challenge and the current source:
 - every resolution must name at least one *new* passing regression test that did
   not exist in the challenge baseline.
 
+`fi enforce --json` writes machine-readable status to stdout while diagnostics stay
+on stderr. Challenge output uses `"status":"challenge"` with the challenge id,
+toolchain, source hash, baseline tests, and diagnostic records. A passing receipt
+uses `"status":"passed"`; failures use `"status":"error"` or
+`"status":"failed"` with stable codes.
+
 The receipt format is line-oriented and tab-separated:
 
 ```

@@ -28,6 +28,7 @@ large surface area of provider-specific prompting syntax.
 | Fail-closed repair gate | verifier-in-the-loop research / compiler challenges | `fi enforce file.fi` plus sealed challenge/receipt files | Implemented |
 | Locked toolchain evidence | reproducible-build supply chain practice | receipt records `fi-<version>-<rustc-fingerprint>-<catalog-fingerprint>` and a source hash | Implemented |
 | Proof-backed resolution | Dafny/Lean verifier loops | `resolution ... fixed <verifier> <summary>` | Deferred (only `fi-test` accepted) |
+| Machine-readable enforcement | agent protocol / MCP-style tooling | `fi enforce --json` | Implemented |
 
 ## Deferred
 
