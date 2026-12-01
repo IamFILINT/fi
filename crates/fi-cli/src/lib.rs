@@ -65,7 +65,10 @@ pub fn run_cli() -> u8 {
             ) {
                 return code;
             }
-            let Some(path) = positional_args(&args, "test", &["--allow-ffi-lib"]).first().cloned() else {
+            let Some(path) = positional_args(&args, "test", &["--allow-ffi-lib"])
+                .first()
+                .cloned()
+            else {
                 return usage("test needs a source file");
             };
             let allow_ffi = args.iter().any(|arg| arg == "--allow-ffi");
