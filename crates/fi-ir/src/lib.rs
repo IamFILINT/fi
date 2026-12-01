@@ -76,7 +76,12 @@ pub enum Op {
     Assert { message: String },
     Check { message: String },
     GetField(String),
-    CallExtern { lib: String, symbol: String, args: Vec<ExternType>, ret: ExternType },
+    CallExtern {
+        lib: String,
+        symbol: String,
+        args: Vec<ExternType>,
+        ret: ExternType,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

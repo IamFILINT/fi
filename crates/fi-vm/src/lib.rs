@@ -1643,10 +1643,7 @@ fn call_extern_unix(
                 let f: extern "C" fn(i64, i64) -> i64 = std::mem::transmute(sym);
                 Value::Int(f(as_i64!(args[0]), as_i64!(args[1])))
             }
-            (
-                [fi_ir::ExternType::Float, fi_ir::ExternType::Float],
-                fi_ir::ExternType::Float,
-            ) => {
+            ([fi_ir::ExternType::Float, fi_ir::ExternType::Float], fi_ir::ExternType::Float) => {
                 let f: extern "C" fn(f64, f64) -> f64 = std::mem::transmute(sym);
                 Value::Float(f(as_f64!(args[0]), as_f64!(args[1])))
             }
