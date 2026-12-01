@@ -553,13 +553,27 @@ pub fn parse_approval(text: &str) -> Result<Approval, String> {
             _ => return Err(format!("invalid approval line `{line}`")),
         }
     }
-    if [key_id.as_str(), toolchain.as_str(), problem.as_str(), source.as_str(), proof_hash.as_str(), mac.as_str()]
-        .iter()
-        .any(|v| v.is_empty())
+    if [
+        key_id.as_str(),
+        toolchain.as_str(),
+        problem.as_str(),
+        source.as_str(),
+        proof_hash.as_str(),
+        mac.as_str(),
+    ]
+    .iter()
+    .any(|v| v.is_empty())
     {
         return Err("approval is missing required fields".to_string());
     }
-    Ok(Approval { key_id, toolchain, problem, source, proof_hash, mac })
+    Ok(Approval {
+        key_id,
+        toolchain,
+        problem,
+        source,
+        proof_hash,
+        mac,
+    })
 }
 
 pub fn verify_approval(
