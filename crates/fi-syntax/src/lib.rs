@@ -80,6 +80,7 @@ pub enum Effect {
     Io,
     Agent,
     Ffi,
+    Py,
 }
 
 impl Effect {
@@ -88,6 +89,7 @@ impl Effect {
             Self::Io => "io",
             Self::Agent => "agent",
             Self::Ffi => "ffi",
+            Self::Py => "py",
         }
     }
 
@@ -96,6 +98,7 @@ impl Effect {
             "io" => Some(Self::Io),
             "agent" => Some(Self::Agent),
             "ffi" => Some(Self::Ffi),
+            "py" => Some(Self::Py),
             _ => None,
         }
     }

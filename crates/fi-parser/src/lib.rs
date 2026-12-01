@@ -353,7 +353,7 @@ impl Parser {
                         Some(effect) => effects.push(effect),
                         None => self.diagnostics.push(
                             Diagnostic::error("E0402", format!("unknown effect `{}`", name))
-                                .label(token.span, "valid effects are `io`, `agent`, and `ffi`"),
+                                .label(token.span, "valid effects are `io`, `agent`, `ffi`, and `py`"),
                         ),
                     }
                 }
@@ -365,10 +365,14 @@ impl Parser {
                     self.pos += 1;
                     effects.push(Effect::Ffi);
                 }
+                TokenKind::Py => {
+                    self.pos += 1;
+                    effects.push(Effect::Py);
+                }
                 _ => {
                     self.diagnostics.push(
                         Diagnostic::error("E0202", "expected effect name")
-                            .label(token.span, "write `io`, `agent`, or `ffi`"),
+                            .label(token.span, "write `io`, `agent`, `ffi`, or `py`"),
                     );
                     break;
                 }
