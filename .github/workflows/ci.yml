@@ -39,12 +39,23 @@ jobs:
           set -euo pipefail
           rustc --crate-type cdylib tests/fixtures/extern_c/ffi_math.rs -o ./libffi_math.so
           cargo run --quiet --release -p fi-cli -- check examples/extern_c.fi
-          output=$(cargo run --quiet --release -p fi-cli -- run --allow-ffi examples/extern_c.fi)
+          output=$(cargo run --quiet --release -p fi-cli -- run --allow-ffi --allow-ffi-lib ./libffi_math.so examples/extern_c.fi)
           echo "$output"
           case "$output" in
-            *42*3.5*true*) ;;
+            *42*3.5*true*7*6*10*4.5*) ;;
             *) echo "unexpected extern output: $output"; exit 1 ;;
           esac
+          # deny-by-default and allowlist checks
+          set +e
+          denied=$(cargo run --quiet --release -p fi-cli -- run examples/extern_c.fi 2>&1); rc=$?
+          set -e
+          if [ $rc -eq 0 ]; then echo "expected deny-by-default failure"; exit 1; fi
+          echo "$denied" | grep "R0103"
+          set +e
+          blocked=$(cargo run --quiet --release -p fi-cli -- run --allow-ffi --allow-ffi-lib ./other.so examples/extern_c.fi 2>&1); rc=$?
+          set -e
+          if [ $rc -eq 0 ]; then echo "expected allowlist failure"; exit 1; fi
+          echo "$blocked" | grep "R0103"
       - name: Source-level tests
         run: cargo run --quiet --release -p fi-cli -- test examples/tests.fi
       - name: Check all examples

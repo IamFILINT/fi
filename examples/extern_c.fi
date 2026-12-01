@@ -2,14 +2,26 @@ extern "C" from "./libffi_math.so" {
     fn add_i64(a: int, b: int) -> int;
     fn add_f64(a: float, b: float) -> float;
     fn negate_bool(v: bool) -> bool;
+    fn zero_i64() -> int;
+    fn sum3_i64(a: int, b: int, c: int) -> int;
+    fn sum4_i64(a: int, b: int, c: int, d: int) -> int;
+    fn mix_i64_f64_bool(a: int, b: float, c: bool) -> float;
 }
 
 fn main() -> int effects ffi, io {
     let a: int = add_i64(20, 22);
     let b: float = add_f64(1.5, 2.0);
     let c: bool = negate_bool(false);
+    let z: int = zero_i64();
+    let s3: int = sum3_i64(1, 2, 3);
+    let s4: int = sum4_i64(1, 2, 3, 4);
+    let m: float = mix_i64_f64_bool(1, 2.5, true);
     print(a);
     print(b);
     print(c);
+    print(z);
+    print(s3);
+    print(s4);
+    print(m);
     a
 }
