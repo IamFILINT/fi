@@ -4,8 +4,8 @@ use fi_ir::{
     test_function_name, tool_function_name, Function as IrFunction, Op, Program as IrProgram, Value,
 };
 use fi_syntax::{
-    BinOp, Block, Expr, ExternBlock, Function, Ident, Program, RecordDecl, Stmt, TestDecl, ToolDecl, TypeKind,
-    TypeRef, UnOp,
+    BinOp, Block, Expr, ExternBlock, Function, Ident, Program, RecordDecl, Stmt, TestDecl,
+    ToolDecl, TypeKind, TypeRef, UnOp,
 };
 
 pub fn compile(program: &Program) -> IrProgram {
