@@ -457,6 +457,16 @@ pub fn run_cli() -> u8 {
             let Some(path) = positional.first().cloned() else {
                 return usage("sign-receipt needs a receipt file");
             };
+            if std::env::var(enforce::KEY_ENV).is_err() && enforcement_trusted_mode() {
+                return enforcement_failure(
+                    false,
+                    "E0706",
+                    format!(
+                        "{} is required to sign receipts in trusted mode",
+                        enforce::KEY_ENV
+                    ),
+                );
+            }
             let result = enforce::sign_receipt(Path::new(&path), &key, &key_id);
             if let Err(error) = result {
                 return enforcement_failure(false, "E0709", error);
@@ -811,8 +821,27 @@ fn run_program_tests(program: &SyntaxProgram, quiet: bool) -> (usize, HashSet<St
 }
 
 fn enforcement_error_code(error: &str) -> &'static str {
-    if error.starts_with("toolchain mismatch") {
+    let lower = error.to_ascii_lowercase();
+    if lower.starts_with("toolchain mismatch") {
         "E0703"
+    } else if lower.contains("challenge mismatch")
+        || lower.contains("source mismatch")
+        || lower.contains("attestation")
+        || lower.contains("receipt hash")
+    {
+        "E0707"
+    } else if lower.contains("missing resolution")
+        || lower.contains("duplicate resolution")
+        || lower.contains("unknown diagnostic id")
+        || lower.contains("must have status")
+        || lower.contains("must use verifier")
+        || lower.contains("needs at least one regression test")
+        || lower.contains("unknown test")
+        || lower.contains("failing test")
+        || lower.contains("new regression test")
+        || lower.contains("no diagnostics")
+    {
+        "E0704"
     } else {
         "E0702"
     }
