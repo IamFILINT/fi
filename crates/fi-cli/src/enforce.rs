@@ -202,7 +202,12 @@ fn constant_time_eq(left: &str, right: &str) -> bool {
 }
 
 fn seal_lines(lines: &[String]) -> String {
-    sha256_hex(lines.join("\n").as_bytes())
+    let filtered = lines
+        .iter()
+        .filter(|l| !l.starts_with('#'))
+        .cloned()
+        .collect::<Vec<_>>();
+    sha256_hex(filtered.join("\n").as_bytes())
 }
 
 pub fn serialize_problem(problem: &Problem) -> String {
