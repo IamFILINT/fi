@@ -1,10 +1,14 @@
-# Fi Enforcement Plan - Source of Truth
+# Fi Enforcement Plan - Subsystem Source of Truth
 
-> Status: living document. This file is the canonical plan for Fi's fail-closed
-> enforcement system and the roadmap to make it a hard compiler gate that agents
-> cannot bypass or deny. It describes the system **As-Is**, the **Gaps** we know
-> about, and the **Planned** work. When enforcement behavior changes, update this
-> document in the same change.
+> Status: living document. This file is the canonical plan for Fi's **current
+> fail-closed enforcement subsystem** and the roadmap to make it a hard compiler
+> gate that agents cannot bypass or deny. It describes the system **As-Is**, the
+> **Gaps** we know about, and the **Planned** work. When enforcement behavior
+> changes, update this document in the same change.
+>
+> Related: [VISION.md](VISION.md) is the north-star source of truth for the
+> language/product redesign. Future enforcement changes must align with that
+> vision.
 >
 > Last verified against: `main` @ `f32f71c` (signed receipts milestone,
 > `838e454` + fixups), CI run `46629780130` green.

@@ -1,6 +1,8 @@
-# Fi Vision - Source of Truth (Draft v0)
+# Fi Vision - North-Star Source of Truth (Draft v0)
 
-> Status: **DRAFT / decision-driven**. This replaces the old "small experimental VM language" scope with a new north star: a C++ replacement for the agent era. It is intentionally explicit and will evolve by owner decisions.
+> Status: **DRAFT / decision-driven**. This is the canonical north-star document for Fi's language/product redesign: a C++ replacement for the agent era. It is intentionally explicit and will evolve by owner decisions.
+>
+> Related: [ENFORCEMENT_PLAN.md](ENFORCEMENT_PLAN.md) is the source of truth for the **current enforcement subsystem** (As-Is implementation and roadmap). Future enforcement changes must align with this vision.
 >
 > Last updated: 2026-12-01
 
