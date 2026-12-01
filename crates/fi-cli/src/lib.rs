@@ -949,7 +949,6 @@ fn enforcement_key_optional() -> Result<Option<String>, String> {
     }
 }
 
-
 fn enforcement_key_id() -> String {
     std::env::var(enforce::KEY_ID_ENV)
         .ok()
