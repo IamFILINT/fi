@@ -1744,6 +1744,22 @@ fn main() -> int effects ffi { add_i64(1, 2) }
     }
 
     #[test]
+    fn ffi_lib_allowlist_matches_name_and_canonical_path() {
+        let allowed = vec!["libffi_math.so".to_string()];
+        assert!(ffi_lib_allowed("./libffi_math.so", &allowed));
+        assert!(!ffi_lib_allowed("./libother.so", &allowed));
+        let dir = std::env::temp_dir().join("fi-ffi-allowlist-test");
+        let _ = std::fs::create_dir_all(&dir);
+        let lib = dir.join("libffi_math.so");
+        std::fs::write(&lib, b"").unwrap();
+        let allowed_abs = vec![lib.to_string_lossy().to_string()];
+        assert!(ffi_lib_allowed(lib.to_string_lossy().as_ref(), &allowed_abs));
+        assert!(ffi_lib_allowed("./libffi_math.so", &allowed_abs));
+        let _ = std::fs::remove_file(&lib);
+        let _ = std::fs::remove_dir(&dir);
+    }
+
+    #[test]
     fn runs_if() {
         let source = "fn main() -> int { if 1 < 2 { 10 } else { 20 } }";
         assert_eq!(run_source(source).unwrap(), Value::Int(10));
