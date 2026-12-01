@@ -227,11 +227,16 @@ impl Parser {
         self.expect(&TokenKind::Extern, "`extern`");
         let abi_token = self.peek().clone();
         let abi = match &abi_token.kind {
-            TokenKind::Str(s) => { self.pos += 1; s.clone() }
+            TokenKind::Str(s) => {
+                self.pos += 1;
+                s.clone()
+            }
             _ => {
                 self.diagnostics.push(
-                    Diagnostic::error("E0202", "expected an ABI string after `extern`")
-                        .label(abi_token.span, "write e.g. `extern \"C\" from \"lib.so\" { ... }`"),
+                    Diagnostic::error("E0202", "expected an ABI string after `extern`").label(
+                        abi_token.span,
+                        "write e.g. `extern \"C\" from \"lib.so\" { ... }`",
+                    ),
                 );
                 String::new()
             }
@@ -239,7 +244,10 @@ impl Parser {
         self.expect(&TokenKind::From, "`from` in extern block");
         let lib_token = self.peek().clone();
         let library = match &lib_token.kind {
-            TokenKind::Str(s) => { self.pos += 1; s.clone() }
+            TokenKind::Str(s) => {
+                self.pos += 1;
+                s.clone()
+            }
             _ => {
                 self.diagnostics.push(
                     Diagnostic::error("E0202", "expected a library path string after `from`")
@@ -260,7 +268,12 @@ impl Parser {
                 let ret = self.type_ref();
                 let end = self.peek().span.end;
                 self.expect(&TokenKind::Semi, "`;` after extern function declaration");
-                functions.push(ExternFunction { name, params, ret, span: Span::new(fstart, end) });
+                functions.push(ExternFunction {
+                    name,
+                    params,
+                    ret,
+                    span: Span::new(fstart, end),
+                });
             } else {
                 let token = self.peek().clone();
                 self.diagnostics.push(
@@ -272,7 +285,12 @@ impl Parser {
         }
         let end = self.peek().span.end;
         self.expect(&TokenKind::RBrace, "`}` to close extern block");
-        ExternBlock { abi, library, functions, span: Span::new(start, end) }
+        ExternBlock {
+            abi,
+            library,
+            functions,
+            span: Span::new(start, end),
+        }
     }
 
     fn string_list(&mut self, item: &str) -> Vec<String> {
