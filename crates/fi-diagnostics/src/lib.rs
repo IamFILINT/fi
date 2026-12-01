@@ -287,10 +287,16 @@ pub fn catalog_fingerprint() -> u64 {
     hash
 }
 
+pub fn rustc_fingerprint() -> String {
+    let version = option_env!("FI_RUSTC_VERSION").unwrap_or("unknown");
+    sha256_hex(version.as_bytes())[..16].to_string()
+}
+
 pub fn toolchain_fingerprint() -> String {
     format!(
-        "fi-{}-{:016x}",
+        "fi-{}-{}-{:016x}",
         env!("CARGO_PKG_VERSION"),
+        rustc_fingerprint(),
         catalog_fingerprint()
     )
 }
@@ -316,6 +322,7 @@ mod tests {
         assert_eq!(hash_bytes(b""), FNV_OFFSET);
         assert_eq!(hash_bytes(b"a"), 0xaf63_dc4c_8601_ec8c);
         assert!(toolchain_fingerprint().starts_with("fi-"));
+        assert_eq!(rustc_fingerprint().len(), 16);
     }
 
     #[test]

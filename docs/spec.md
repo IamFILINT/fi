@@ -300,7 +300,7 @@ The receipt format is line-oriented and tab-separated:
 
 ```
 fi-receipt-v2
-toolchain<TAB>fi-<version>-<catalog-fingerprint>
+toolchain<TAB>fi-<version>-<rustc-fingerprint>-<catalog-fingerprint>
 challenge<TAB><challenge-id>
 source<TAB><sha256-of-repaired-source>
 resolution<TAB><diagnostic-id><TAB>fixed<TAB>fi-test<TAB><summary>

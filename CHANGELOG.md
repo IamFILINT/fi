@@ -16,7 +16,8 @@ Semantic Versioning.
   toolchain mismatches, failed evidence, and missing challenges.
 - SHA-256 challenge and receipt seals, plus source-hash binding so a receipt
   cannot be reused with a different repaired source.
-- Toolchain fingerprints and diagnostic-catalog hashes in `fi-diagnostics`.
+- Toolchain fingerprints now include the Rust compiler version, Fi version, and
+  diagnostic-catalog hash.
 
 ### Changed
 

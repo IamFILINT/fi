@@ -26,7 +26,7 @@ large surface area of provider-specific prompting syntax.
 | Metric-driven optimization | DSPy compilers | `optimize "name" { prompt Greet; candidates "..."; metrics "test"; }` | Implemented |
 | Typed tool calls | BAML tools / DSPy tools | `tool Name(param: str) -> str { ... }` and `ask_tool("prompt", tools(Name))` | Implemented |
 | Fail-closed repair gate | verifier-in-the-loop research / compiler challenges | `fi enforce file.fi` plus sealed challenge/receipt files | Implemented |
-| Locked toolchain evidence | reproducible-build supply chain practice | receipt records `fi-<version>-<catalog-fingerprint>` and a source hash | Implemented |
+| Locked toolchain evidence | reproducible-build supply chain practice | receipt records `fi-<version>-<rustc-fingerprint>-<catalog-fingerprint>` and a source hash | Implemented |
 | Proof-backed resolution | Dafny/Lean verifier loops | `resolution ... fixed <verifier> <summary>` | Deferred (only `fi-test` accepted) |
 
 ## Deferred
