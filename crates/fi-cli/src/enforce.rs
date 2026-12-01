@@ -174,14 +174,12 @@ fn parse_challenge(text: &str) -> Result<Challenge, String> {
     if lines.first().map(|line| line.as_str()) != Some(CHALLENGE_FORMAT) {
         return Err("not a fi-enforce challenge".to_string());
     }
-    let seal_line = lines
-        .pop()
-        .ok_or_else(|| "empty challenge".to_string())?;
+    let seal_line = lines.pop().ok_or_else(|| "empty challenge".to_string())?;
     let seal = seal_line
         .strip_prefix("seal\t")
         .ok_or_else(|| "challenge is missing a seal".to_string())?;
-    let expected = u64::from_str_radix(seal, 16)
-        .map_err(|_| format!("invalid challenge seal `{seal}`"))?;
+    let expected =
+        u64::from_str_radix(seal, 16).map_err(|_| format!("invalid challenge seal `{seal}`"))?;
     if seal_lines(&lines) != expected {
         return Err("challenge seal mismatch".to_string());
     }
@@ -564,14 +562,10 @@ mod tests {
         };
         let tests = vec!["existing".to_string()];
         let passed = tests.iter().cloned().collect::<HashSet<_>>();
-        let errors = verify_receipt(
-            &challenge,
-            &receipt,
-            &challenge.toolchain,
-            &tests,
-            &passed,
-        );
-        assert!(errors.iter().any(|error| error.contains("new regression test")));
+        let errors = verify_receipt(&challenge, &receipt, &challenge.toolchain, &tests, &passed);
+        assert!(errors
+            .iter()
+            .any(|error| error.contains("new regression test")));
     }
 
     #[test]
@@ -594,13 +588,7 @@ mod tests {
         };
         let tests = vec!["existing".to_string(), "regression".to_string()];
         let passed = tests.iter().cloned().collect::<HashSet<_>>();
-        let errors = verify_receipt(
-            &challenge,
-            &receipt,
-            &challenge.toolchain,
-            &tests,
-            &passed,
-        );
+        let errors = verify_receipt(&challenge, &receipt, &challenge.toolchain, &tests, &passed);
         assert!(errors.is_empty(), "{}", errors.join("; "));
     }
 }
