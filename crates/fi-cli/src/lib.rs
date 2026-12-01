@@ -58,7 +58,11 @@ pub fn run_cli() -> u8 {
             0
         }
         "test" => {
-            if let Err(code) = validate_flags(&args, &["--allow-ffi", "--allow-ffi-lib"], &["--allow-ffi-lib"]) {
+            if let Err(code) = validate_flags(
+                &args,
+                &["--allow-ffi", "--allow-ffi-lib"],
+                &["--allow-ffi-lib"],
+            ) {
                 return code;
             }
             let Some(path) = positional_args(&args, "test", &["--allow-ffi-lib"]).first().cloned() else {
@@ -122,7 +126,7 @@ pub fn run_cli() -> u8 {
                 Ok(path) => path,
                 Err(message) => return enforcement_failure(json, "E0702", message),
             };
-            let Some(path) = positional_args(&args, "enforce", &["--proof","--allow-ffi-lib"])
+            let Some(path) = positional_args(&args, "enforce", &["--proof", "--allow-ffi-lib"])
                 .first()
                 .cloned()
             else {
@@ -439,7 +443,10 @@ pub fn run_cli() -> u8 {
                 },
                 None => 0,
             };
-            let Some(path) = positional_args(&args, "run", &["--seed","--allow-ffi-lib"]).first().cloned() else {
+            let Some(path) = positional_args(&args, "run", &["--seed", "--allow-ffi-lib"])
+                .first()
+                .cloned()
+            else {
                 return usage("run needs a source file");
             };
             let trace = args.iter().any(|arg| arg == "--trace");
@@ -1052,14 +1059,18 @@ fn print_help() {
     println!("fi - a language designed for machine-generated code\n");
     println!("usage:");
     println!("  fi check <file.fi>          check types, effects, and tensor shapes");
-    println!("  fi test <file.fi> [--allow-ffi] [--allow-ffi-lib <path>]    run source-level test blocks");
+    println!(
+        "  fi test <file.fi> [--allow-ffi] [--allow-ffi-lib <path>]    run source-level test blocks"
+    );
     println!("  fi enforce <file.fi> [--proof <file>] [--json] [--allow-ffi] [--allow-ffi-lib <path>]");
     println!(
         "                             fail-closed enforcement gate with readable problem/proof"
     );
     println!("  fi optimize <file.fi> [--write]");
     println!("                             score prompt candidates against test metrics");
-    println!("  fi run <file.fi> [--trace] [--trace-jsonl] [--stream] [--seed N] [--allow-ffi] [--allow-ffi-lib <path>]");
+    println!(
+        "  fi run <file.fi> [--trace] [--trace-jsonl] [--stream] [--seed N] [--allow-ffi] [--allow-ffi-lib <path>]"
+    );
     println!("                             compile and run a program");
     println!("  fi build <file.fi> -o out   emit FIBC bytecode");
     println!("  fi dis <out.fib>            disassemble bytecode");
