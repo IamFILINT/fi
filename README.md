@@ -87,8 +87,9 @@ cargo run -p fi-cli -- --version
 
 See [docs/VISION.md](docs/VISION.md) for the language/product north-star vision,
 [docs/spec.md](docs/spec.md) for the current language reference,
-[docs/ai-features.md](docs/ai-features.md) for the AI feature map, and
-[docs/ENFORCEMENT_PLAN.md](docs/ENFORCEMENT_PLAN.md) for the current enforcement subsystem plan.
+[docs/ai-features.md](docs/ai-features.md) for the AI feature map,
+[docs/ENFORCEMENT_PLAN.md](docs/ENFORCEMENT_PLAN.md) for the current enforcement subsystem plan, and
+[docs/VERSIONING.md](docs/VERSIONING.md) for feature/diagnostic/format versioning.
 
 ## License
 

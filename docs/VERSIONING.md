@@ -1,0 +1,263 @@
+# Fi Versioning Source of Truth
+
+> Status: living document. This is the canonical version map for Fi features,
+> diagnostics, formats, CLI behavior, and planned releases. When behavior
+> changes, update this document in the same change.
+>
+> Current release line: **0.4.0** (workspace/package version in `Cargo.toml`).
+> Version model: **SemVer `MAJOR.MINOR.PATCH`**, starting from `0.0.0`.
+> Last updated: 2026-12-01.
+
+## 1. Versioning Policy
+
+### 1.1 SemVer rules (pre-1.0)
+
+Fi is pre-1.0. While pre-1.0, minor versions may include breaking changes, but
+we still use SemVer intentionally:
+
+| Change | Version bump | Examples |
+|---|---:|---|
+| Breaking language/format/CLI/diagnostic behavior | MINOR (`0.x.0`) | syntax change, bytecode format bump, diagnostic meaning change, removed flag |
+| Backward-compatible feature | MINOR (`0.x.0`) during pre-1.0 | new command, new diagnostic code, new optional field |
+| Bug fix / docs / internal refactor with no contract change | PATCH (`0.x.y`) | parser bugfix, clippy fix, doc correction |
+| Stability contract lock / v1 language | MAJOR (`1.0.0`) | stable language/spec/format guarantees |
+
+### 1.2 What counts as a public contract
+
+- Language syntax and semantics (`docs/spec.md`).
+- Diagnostic codes, meanings, and fail-closed behavior.
+- CLI commands, flags, exit behavior, and JSON/text output contracts.
+- FIBC bytecode format and `FORMAT_VERSION`.
+- Enforcement artifact formats (`fi-enforce-*`, `fi-receipt-*`, `fi-attest-*`, `fi-challenge-mac-*`, `fi-receipt-mac-*`).
+- Toolchain fingerprint format.
+
+### 1.3 Diagnostic code policy
+
+- Codes are **stable identifiers** once released.
+- Never reuse a retired code for a different meaning.
+- If meaning changes materially, add a new code and document migration.
+- Error codes: `E####`. Runtime/validation diagnostics: `R####`.
+- Existing ranges:
+  - `E01xx`: lexical
+  - `E02xx`: parse/syntax
+  - `E03xx`: type/name/semantic
+  - `E04xx`: effects/capabilities
+  - `E05xx`: tensor/shape
+  - `E06xx`: tests
+  - `E07xx`: enforcement
+  - `R00xx`: runtime/validation
+
+### 1.4 Error handling model
+
+| Layer | Mechanism | Fail-closed? | User-visible form |
+|---|---|---:|---|
+| Lexer/Parser/Typeck | `DiagnosticBag` with `E####` | Yes | rendered diagnostic + exit 1 |
+| Runtime VM | `Diagnostic`/runtime error `R####` | Yes | rendered runtime diagnostic |
+| CLI validation | usage/enforcement failure | Yes | text or `--json` error |
+| Enforcement | challenge/receipt/attestation verification | Yes | `E0701`-`E0709` + JSON/text |
+| Tests/assert/check | `test` blocks, `@@assert`, `check` | `assert` fatal, `check` non-fatal trace | `R0009` / trace event |
+
+## 2. Release Timeline (Known)
+
+| Version | Date | Status | Notes |
+|---:|---|---|---|
+| 0.0.0 | - | conceptual | Pre-release starting point; no shipped contract. |
+| 0.1.0 | 2026-11-29 | released | Initial compiler pipeline, CLI, diagnostics, effects, tensors, deterministic `ask`. |
+| 0.2.0 | 2026-11-29 | released | Records/schema/ask_as, validation/check/assert, tests, traces/stream/seed, prompts/chains, FIBC v2. |
+| 0.3.0 | 2026-11-29 | released | Optimize blocks, `fi optimize`, optimizer diagnostics. |
+| 0.4.0 | 2026-11-30 | released | Typed tools/ask_tool, parser/runtime fixes, enforcement gate/challenges/receipts/attestations/MACs. |
+| 0.4.x | TBD | patch line | Bugfix/docs/CI-only changes; no contract breaks. |
+| 0.5.0 | TBD | planned | Enforcement human-first surface + policy hardening (per VISION alignment). |
+| 0.6.0 | TBD | planned | Evidence/verifier strengthening, audit ledger. |
+| 0.7.0 | TBD | planned | Agent containment/protocol, stronger crypto/ops. |
+| 1.0.0 | TBD | target | Stable native/systems-oriented Fi contract after redesign milestones. |
+
+> Dates for 0.1.0-0.4.0 come from `CHANGELOG.md`.
+
+## 3. Feature Version Matrix
+
+Status: `Implemented`, `Deferred`, `Planned`, `Removed`, `Changed`.
+
+### 3.1 Language / Compiler Features
+
+| Feature | Since | Status | Version detail / contract | Error handling |
+|---|---:|---|---|---|
+| Lexer/tokenizer | 0.1.0 | Implemented | ASCII identifiers, ints/floats/strings, comments, operators. | `E0101`-`E0103` fail-closed. |
+| Parser with recovery | 0.1.0 | Implemented | Recursive-descent parser, AST, recovery. | `E0201`-`E0203`. |
+| Core types `int/float/bool/str/unit` | 0.1.0 | Implemented | Invariant types, no implicit numeric conversion. | `E0301`. |
+| Functions/effects declarations | 0.1.0 | Implemented | `fn`, `->`, optional `effects io, agent`. | `E0401`-`E0403`. |
+| Type/effect checking | 0.1.0 | Implemented | Static checks before codegen/VM. | `E03xx`, `E04xx`. |
+| Tensor types/shapes | 0.1.0 | Implemented | `tensor[N,...]` with literal dims, static shape checks. | `E0501`-`E0503`, `R0006`. |
+| Bytecode VM execution | 0.1.0 | Implemented | Stack VM executes FIBC. | `R0001`-`R0008`, `R0014`. |
+| Deterministic `ask` stub | 0.1.0 | Implemented | `ask(prompt)->str` in agent effect; deterministic under seed. | `E0403`, runtime validation codes. |
+| Records | 0.2.0 | Implemented | Nominal top-level `record` declarations. | `E0308`, `E0309`, `R0012`. |
+| `schema` / `ask_as` | 0.2.0 | Implemented | Typed structured model output. | `E0310`, `R0012`. |
+| `assert` / `check` | 0.2.0 | Implemented | `assert` fatal, `check` non-fatal trace-visible. | `R0009` for assert failure. |
+| Source-level `test` blocks | 0.2.0 | Implemented | `test "name" { ... }`, `fi test`. | `E0601`, `R0011`. |
+| Prompt declarations | 0.2.0 | Implemented | Pure `prompt` templates callable as functions. | `E0406` on impure prompt/tool bodies. |
+| Chain blocks | 0.2.0 | Implemented | `chain "name" { ... }` workflow grouping. | normal type/effect/runtime rules. |
+| Constraints `choices/max_tokens/stop_at/regex/decoder` | 0.2.0 | Implemented | Deterministic ask constraints. | `R0010`. |
+| Trace JSONL / streaming / seed | 0.2.0 | Implemented | `--trace-jsonl`, `--stream`, `--seed N`. | CLI validation errors; runtime trace events. |
+| String concatenation `+` | 0.2.0 | Implemented | String `+` in expressions/prompts. | type mismatch `E0301`. |
+| Optimize blocks / `fi optimize` | 0.3.0 | Implemented | Prompt candidate scoring against source tests. | `E0311`. |
+| Typed tools / `ask_tool` | 0.4.0 | Implemented | `tool`, `tools(...)`, `ask_tool(...)`, deterministic pure tools. | `E0312`, `E0406`, `R0013`. |
+| Enforcement gate | 0.4.0 | Implemented | `fi enforce` fail-closed challenge/receipt verification. | `E0701`-`E0709`. |
+| External attestation | 0.4.0 | Implemented | HMAC-SHA256 attestation over verified receipt. | `E0706`, `E0707`. |
+| Challenge/receipt MAC sidecars | 0.4.0 | Implemented | `fi-challenge-mac-v1`, `fi-receipt-mac-v1`. | `E0706`, `E0708`, `E0709`. |
+| Trusted enforcement mode | 0.4.x (unreleased) | Implemented in main | `--require-key` / `FI_ENFORCE_TRUSTED`; requires key/MACs/attestation. | `E0706`, `E0708`, `E0709`. |
+| Human-first enforcement surface | 0.5.0 | Planned | Readable problem/proof terms, hidden crypto by default. | keep fail-closed; map old codes carefully. |
+| Native backend | 0.6.0+ | Planned | LLVM/Cranelift/machine code target. | new diagnostics range TBD. |
+| Ownership/borrow model | 0.7.0+ | Planned | No GC, compile-time memory safety. | new diagnostics range TBD. |
+| C ABI first interop | 0.7.0+ | Planned | Call/export C ABI; C++ via wrappers later. | FFI diagnostics TBD. |
+
+### 3.2 CLI Features
+
+| Command / Flag | Since | Status | Behavior | Error handling |
+|---|---:|---|---|---|
+| `fi check <file>` | 0.1.0 | Implemented | Parse/type/effect/shape check. | diagnostics; exit 1 on any diagnostic. |
+| `fi run <file>` | 0.1.0 | Implemented | Compile+run VM. | diagnostics/runtime errors. |
+| `fi build <file> -o out.fib` | 0.1.0 | Implemented | Emit FIBC bytecode. | encode/write errors. |
+| `fi dis <file.fib>` | 0.1.0 | Implemented | Disassemble FIBC. | decode/read errors. |
+| `fi explain <code>` | 0.1.0 | Implemented | Explain diagnostic code. | unknown code error. |
+| `fi --version` | 0.2.0 | Implemented | Print version. | n/a. |
+| `fi test <file>` | 0.2.0 | Implemented | Run source `test` blocks. | test/runtime diagnostics. |
+| `fi run --trace-jsonl` | 0.2.0 | Implemented | JSONL trace output. | flag validation. |
+| `fi run --stream` | 0.2.0 | Implemented | Streaming events. | flag validation. |
+| `fi run --seed N` | 0.2.0 | Implemented | Deterministic seed. | flag validation. |
+| `fi optimize <file> [--write]` | 0.3.0 | Implemented | Score prompt candidates. | `E0311`/validation. |
+| `fi enforce <file>` | 0.4.0 | Implemented | Fail-closed repair gate. | `E0701`-`E0709`. |
+| `fi enforce --json` | 0.4.0 | Implemented | Machine-readable enforcement output. | JSON error objects. |
+| `fi enforce --receipt/--attest/--attest-verify` | 0.4.0 | Implemented | Receipt + attestation flow. | `E0702`-`E0709`. |
+| `fi sign-receipt <file>` | 0.4.0 | Implemented | Sign receipt MAC sidecar. | `E0706`, `E0709`. |
+| `fi verify-attestation <file>` | 0.4.0 | Implemented | Verify attestation. | `E0706`, `E0707`. |
+| `fi enforce --require-key` | 0.4.x (unreleased) | Implemented in main | Trusted mode flag. | `E0706/E0708/E0709`. |
+| `fi enforce --proof <file>` | 0.5.0 | Planned | Human-first proof file alias/replacement. | backward-compat decision needed. |
+| Old attestation/sign commands | 0.5.0 | Planned change | Hide/rename/remove per owner decision. | migration/alias policy needed. |
+
+## 4. Diagnostic Version Matrix
+
+The table below is the canonical per-code version map. "Introduced" is based on
+release evidence in `CHANGELOG.md`, docs, and current code; where a pre-existing
+code is not explicitly called out in changelog, it is marked `0.1.0*` (inferred
+from initial compiler/VM release) or `0.2.0*` as noted.
+
+### 4.1 Error Diagnostics (`E####`)
+
+| Code | Introduced | Status | Category | Meaning | Handling |
+|---|---:|---|---|---|---|
+| E0101 | 0.1.0* | Active | Lexical | Unexpected character/token input | Fail-closed; fix source character/syntax. |
+| E0102 | 0.1.0* | Active | Lexical | Unterminated string literal | Fail-closed; close/escape string. |
+| E0103 | 0.1.0* | Active | Lexical | Invalid string escape | Fail-closed; use supported escapes. |
+| E0201 | 0.1.0* | Active | Parse | Unexpected token | Fail-closed; fix syntax at span. |
+| E0202 | 0.1.0* | Active | Parse | Expected token missing | Fail-closed; add required token. |
+| E0203 | 0.1.0* | Active | Parse | Unterminated block | Fail-closed; add matching brace. |
+| E0301 | 0.1.0* | Active | Type | Type mismatch / no implicit conversion | Fail-closed; explicit cast/fix type. |
+| E0302 | 0.1.0* | Active | Name | Unknown variable | Fail-closed; declare/check spelling. |
+| E0303 | 0.1.0* | Active | Name | Unknown function | Fail-closed; declare/import/check builtin. |
+| E0304 | 0.1.0* | Active | Call | Wrong arg count | Fail-closed; match signature. |
+| E0305 | 0.1.0* | Active | Call | Invalid call target | Fail-closed; call function/builtin. |
+| E0306 | 0.1.0* | Active | Type | `if` branches type mismatch | Fail-closed; make branches same type. |
+| E0307 | 0.1.0* | Active | Scope | Duplicate binding | Fail-closed; rename/remove duplicate. |
+| E0308 | 0.2.0* | Active | Type/Record | Unknown type/record | Fail-closed; use builtin or declared record. |
+| E0309 | 0.2.0* | Active | Record | Invalid record field | Fail-closed; declare/access existing field. |
+| E0310 | 0.2.0* | Active | Schema | Invalid schema | Fail-closed; `schema("RecordName")` must exist. |
+| E0311 | 0.3.0 | Active | Optimize | Invalid optimizer block | Fail-closed; valid prompt/candidates/tests. |
+| E0312 | 0.4.0 | Active | Tool | Invalid tool declaration/call | Fail-closed; declared tools, same return type. |
+| E0401 | 0.1.0* | Active | Effect | Undeclared effect | Fail-closed; add `effects ...`. |
+| E0402 | 0.1.0* | Active | Effect | Unknown effect | Fail-closed; only `io`, `agent`. |
+| E0403 | 0.2.0* | Active | Effect/Agent | `ask/ask_as/ask_tool/emit` outside `agent` | Fail-closed; use inside agent block. |
+| E0406 | 0.4.0 | Active | Purity | Impure prompt/tool body | Fail-closed; keep pure. |
+| E0501 | 0.1.0* | Active | Tensor | Shape mismatch | Fail-closed; identical shapes required. |
+| E0502 | 0.1.0* | Active | Tensor | Dims must be integer literals | Fail-closed; literal dims. |
+| E0503 | 0.1.0* | Active | Tensor | Tensor elements must be float-compatible | Fail-closed; fix elements. |
+| E0601 | 0.2.0* | Active | Test | Duplicate test name | Fail-closed; unique test names. |
+| E0701 | 0.4.0 | Active | Enforcement | Open challenge / challenge write | Fail-closed; provide receipt or remove explicitly. |
+| E0702 | 0.4.0 | Active | Enforcement | Invalid/incomplete receipt | Fail-closed; fix receipt format/evidence. |
+| E0703 | 0.4.0 | Active | Enforcement | Toolchain mismatch | Fail-closed; rebuild receipt on same toolchain. |
+| E0704 | 0.4.0 | Active | Enforcement | Evidence failed | Fail-closed; clean diagnostics, tests pass, evidence valid. |
+| E0705 | 0.4.0 | Active | Enforcement | Missing challenge | Fail-closed; run `fi enforce <file>` first. |
+| E0706 | 0.4.0 | Active | Enforcement/Auth | Invalid attestation key/key id/MAC | Fail-closed in attestation/signing paths. |
+| E0707 | 0.4.0 | Active | Enforcement/Auth | Attestation/receipt mismatch | Fail-closed; recreate attestation. |
+| E0708 | 0.4.0 | Active | Enforcement/Auth | Missing/invalid challenge MAC | Fail-closed when key required/present. |
+| E0709 | 0.4.0 | Active | Enforcement/Auth | Missing/invalid receipt MAC | Fail-closed when key required/present. |
+
+`*` inferred introduction version; confirm when archeology is needed.
+
+### 4.2 Runtime / Validation Diagnostics (`R####`)
+
+| Code | Introduced | Status | Category | Meaning | Handling |
+|---|---:|---|---|---|---|
+| R0001 | 0.1.0* | Active | VM/Internal | Stack underflow | Runtime fail; indicates compiler/VM bug. |
+| R0002 | 0.1.0* | Active | VM/Type | Invalid runtime operand | Runtime fail; rebuild/check compiler. |
+| R0003 | 0.1.0* | Active | VM/Link | Unknown function in bytecode | Runtime fail; rebuild from source. |
+| R0004 | 0.1.0* | Active | VM/Call | Runtime arg count mismatch | Runtime fail; rebuild from source. |
+| R0005 | 0.1.0* | Active | Arithmetic | Division by zero | Runtime fail; fix input/program. |
+| R0006 | 0.1.0* | Active | Tensor | Runtime tensor shape mismatch | Runtime fail; should be static; rebuild/check. |
+| R0007 | 0.1.0* | Active | Entrypoint | No `main` | Runtime fail; add `main`. |
+| R0008 | 0.1.0* | Active | VM/Limit | Instruction limit exceeded | Runtime fail; fix non-terminating loop. |
+| R0009 | 0.2.0 | Active | Validation | Assertion failed | Fatal test/assert failure. |
+| R0010 | 0.2.0 | Active | Validation | Generation constraint failed/invalid | Runtime fail for ask constraint violation. |
+| R0011 | 0.2.0* | Active | Test | Test function missing from bytecode | Runtime/test fail; rebuild. |
+| R0012 | 0.2.0* | Active | Schema/Record | Invalid schema/field access | Runtime fail; use declared record/field. |
+| R0013 | 0.4.0 | Active | Tool | Invalid tool call/toolset | Runtime fail; valid compiled tools required. |
+| R0014 | 0.4.0 | Active | Arithmetic | Integer overflow in div/rem | Runtime fail; no wrapping. |
+
+## 5. Artifact / Format Versions
+
+| Artifact | Current version | Since | Status | Compatibility rule |
+|---|---:|---:|---|---|
+| FIBC bytecode magic | `FIBC` | 0.1.0 | Active | Must match exactly. |
+| FIBC format version | `2` | 0.2.0 | Active | Reader rejects unsupported versions. |
+| Challenge format | `fi-enforce-v2` | 0.4.0 | Active | Bump on breaking field/semantics. |
+| Receipt format | `fi-receipt-v2` | 0.4.0 | Active | Bump on breaking field/semantics. |
+| Attestation format | `fi-attest-v1` | 0.4.0 | Active | Bump on breaking field/semantics. |
+| Challenge MAC format | `fi-challenge-mac-v1` | 0.4.0 | Active | Bump on breaking field/semantics. |
+| Receipt MAC format | `fi-receipt-mac-v1` | 0.4.0 | Active | Bump on breaking field/semantics. |
+| Toolchain fingerprint | `fi-<version>-<rustc16>-<catalog16>` | 0.4.0 | Active | Any component change invalidates old receipts. |
+
+## 6. Enforcement Version Detail
+
+| Capability | Since | Status | Error handling | Notes |
+|---|---:|---:|---|---|
+| Challenge issuance | 0.4.0 | Active | E0701 | Written on diagnostics; blocks existing open challenge. |
+| Receipt verification | 0.4.0 | Active | E0702-E0705 | Re-checks source, tests, toolchain, source hash, evidence. |
+| Toolchain binding | 0.4.0 | Active | E0703 | Uses `toolchain_fingerprint()`. |
+| Source hash binding | 0.4.0 | Active | E0702/E0704 path | Receipt source must match current hash. |
+| Attestation HMAC | 0.4.0 | Active | E0706-E0707 | `FI_ENFORCE_KEY`, `FI_ENFORCE_KEY_ID`. |
+| Challenge MAC | 0.4.0 | Active | E0708 | Sidecar `<challenge>.mac`. |
+| Receipt MAC | 0.4.0 | Active | E0709 | Sidecar `<receipt>.mac`, `sign-receipt`. |
+| Trusted mode | 0.4.x (unreleased) | Active in main | E0706/E0708/E0709 | `--require-key` or `FI_ENFORCE_TRUSTED`. |
+| Human-first proof UX | 0.5.0 | Planned | TBD | Will hide crypto terms by default; preserve fail-closed. |
+
+## 7. Planned Roadmap (Versioned)
+
+This roadmap aligns with `docs/VISION.md` and `docs/ENFORCEMENT_PLAN.md`. Dates
+are TBD; versions are planning targets.
+
+| Target | Scope | Feature/versioning deliverables | Error handling deliverables |
+|---:|---|---|---|
+| 0.4.x | Patch/hardening | doc alignment, bugfixes, CI stability, no contract breaks | clarify existing E07xx messages/mapping |
+| 0.5.0 | Human-first enforcement | `--proof` UX, readable problem/proof files, hidden CI approval, migration policy | stable error-code mapping/aliases; no silent downgrade |
+| 0.6.0 | Evidence/ledger | stronger evidence binding, audit ledger, verifier extensibility design | new/extended enforcement diagnostics, versioned schemas |
+| 0.7.0 | Agent containment/crypto ops | deny/allow protocol, key rotation/multi-key, policy hooks | explicit auth/policy failure codes |
+| 0.8.0 | Native compiler MVP | native backend for small libs/CLI subset | new native/codegen/runtime diagnostic classes |
+| 0.9.0 | Systems model MVP | ownership/borrow, C ABI MVP, systems stdlib core | memory/FFI safety diagnostics |
+| 1.0.0 | Stable contract | stable syntax/spec/diagnostic/format contracts for v1 scope | compatibility/deprecation policy enforced |
+
+## 8. Change Control Checklist
+
+Any PR that changes behavior must:
+
+1. Update code and tests.
+2. Update `CHANGELOG.md`.
+3. Update this `VERSIONING.md` (feature row, diagnostic row, format row, or roadmap).
+4. Update `docs/spec.md` / `docs/ai-features.md` / `docs/ENFORCEMENT_PLAN.md` / `docs/VISION.md` when affected.
+5. Keep CI green (`cargo fmt/clippy/test`, e2e, enforcement gates).
+6. If breaking: bump MINOR/MAJOR per policy and document migration.
+
+## 9. Known Gaps
+
+- Some `0.1.0*`/`0.2.0*` diagnostic introduction versions are inferred from
+  release grouping, not per-commit archaeology.
+- `0.4.x` trusted mode is implemented on `main` but not yet in a tagged release.
+- Planned redesign versions (native/ownership/C ABI) are targets, not commitments.

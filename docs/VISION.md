@@ -2,7 +2,7 @@
 
 > Status: **DRAFT / decision-driven**. This is the canonical north-star document for Fi's language/product redesign: a C++ replacement for the agent era. It is intentionally explicit and will evolve by owner decisions.
 >
-> Related: [ENFORCEMENT_PLAN.md](ENFORCEMENT_PLAN.md) is the source of truth for the **current enforcement subsystem** (As-Is implementation and roadmap). Future enforcement changes must align with this vision.
+> Related: [ENFORCEMENT_PLAN.md](ENFORCEMENT_PLAN.md) is the source of truth for the **current enforcement subsystem** (As-Is implementation and roadmap). [VERSIONING.md](VERSIONING.md) maps every feature/diagnostic/format to versions from `0.0.0` onward. Future enforcement changes must align with this vision.
 >
 > Last updated: 2026-12-01
 

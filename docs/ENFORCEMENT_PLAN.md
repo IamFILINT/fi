@@ -7,8 +7,9 @@
 > changes, update this document in the same change.
 >
 > Related: [VISION.md](VISION.md) is the north-star source of truth for the
-> language/product redesign. Future enforcement changes must align with that
-> vision.
+> language/product redesign. [VERSIONING.md](VERSIONING.md) tracks enforcement
+> feature/diagnostic/format versions. Future enforcement changes must align with
+> that vision.
 >
 > Last verified against: `main` @ `f32f71c` (signed receipts milestone,
 > `838e454` + fixups), CI run `46629780130` green.
