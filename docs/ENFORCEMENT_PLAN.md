@@ -274,8 +274,8 @@ Each phase lists objective, scope, touchpoints, acceptance, and risks.
 - **Scope:**
   - [x] Add `--require-key` / `FI_ENFORCE_TRUSTED`; CI uses required mode.
   - [x] Require attestation in trusted mode; reject unsigned challenge/receipt.
-  - [ ] Restrict `sign-receipt` to CI/authority in trusted mode.
-  - [ ] Tighten E0702/E0703 mapping and exit semantics.
+  - [x] Restrict `sign-receipt` to CI/authority in trusted mode.
+  - [x] Tighten E0702/E0703 mapping and exit semantics.
 - **Touchpoints:** `fi-cli/src/lib.rs`, `enforce.rs`, diagnostics, CI, docs.
 - **Acceptance:** CI fails if key/attestation missing; local mode clearly
   labeled non-authoritative.

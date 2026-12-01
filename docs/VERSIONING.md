@@ -236,7 +236,7 @@ are TBD; versions are planning targets.
 
 | Target | Scope | Feature/versioning deliverables | Error handling deliverables |
 |---:|---|---|---|
-| 0.4.x | Patch/hardening | doc alignment, bugfixes, CI stability, no contract breaks | clarify existing E07xx messages/mapping |
+| 0.4.x | Patch/hardening | doc alignment, bugfixes, CI stability, no contract breaks; trusted-mode sign-receipt restriction, E0702/E0703/E0704/E0707 mapping tightened | clarify existing E07xx messages/mapping |
 | 0.5.0 | Human-first enforcement | `--proof` UX, readable problem/proof files, hidden CI approval, migration policy | stable error-code mapping/aliases; no silent downgrade |
 | 0.6.0 | Evidence/ledger | stronger evidence binding, audit ledger, verifier extensibility design | new/extended enforcement diagnostics, versioned schemas |
 | 0.7.0 | Agent containment/crypto ops | deny/allow protocol, key rotation/multi-key, policy hooks | explicit auth/policy failure codes |
