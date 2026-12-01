@@ -667,7 +667,6 @@ mod tests {
     }
 }
 
-
 fn compile_extern(ext: &ExternBlock, func: &fi_syntax::ExternFunction) -> IrFunction {
     let mut code = Vec::new();
     for i in 0..func.params.len() {
