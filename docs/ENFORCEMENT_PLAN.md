@@ -11,8 +11,7 @@
 > feature/diagnostic/format versions. Future enforcement changes must align with
 > that vision.
 >
-> Last verified against: `main` @ `f32f71c` (signed receipts milestone,
-> `838e454` + fixups), CI run `46629780130` green.
+> Last verified against: `main` @ `f6ba543`+ (0.5.0 human-first enforcement UX; FFI allowlist/extern MVP in progress). Verify current CI with `gh run list --branch main`.
 
 ---
 
@@ -20,16 +19,15 @@
 
 Fi enforcement is a fail-closed compiler gate for agent-produced repairs. When a
 source file has diagnostics (errors **or** warnings), `fi enforce` refuses to
-pass and writes a **challenge** that pins the offending diagnostics to the exact
+pass and writes a **problem** that pins the offending diagnostics to the exact
 source hash, toolchain, and baseline tests. To pass the gate, a repair must:
 
 1. Fix every diagnostic so the source re-analyzes cleanly.
 2. Keep the toolchain and source hash matching the challenge.
-3. Supply a **receipt** that resolves every challenge diagnostic.
+3. Supply a **proof** that resolves every problem diagnostic.
 4. Back each resolution with **new passing regression tests** executed by
    `fi-test`.
-5. Prove the artifacts were produced under the trusted key (challenge MAC,
-   receipt MAC, and attestation) when a key is configured.
+5. In trusted mode, CI provides `FI_ENFORCE_KEY`; Fi verifies/writes hidden approval MAC.
 
 The goal is stated plainly: **the compiler cannot be run away from or denied.**
 If evidence is missing, stale, unsigned, or tampered with, the gate fails closed
@@ -53,7 +51,7 @@ explicit, reviewed decision recorded in section 9.
 3. **Evidence, not claims.** A resolution is only accepted with verifier
    `fi-test` and at least one **new** passing regression test not present in the
    challenge baseline.
-4. **Binding.** Receipts bind to the challenge id, the current toolchain
+4. **Binding.** Receipts bind to the problem id, the current toolchain
    fingerprint, and the current source hash. Replay across files or toolchains
    fails.
 5. **Authority separation.** Trusted mode uses an HMAC key (`FI_ENFORCE_KEY`)
@@ -72,15 +70,15 @@ explicit, reviewed decision recorded in section 9.
 
 ## 3. Current Architecture (As-Is)
 
-### 3.1 Artifact Model
+### 3.1 Artifact Model (0.5.0 human-first)
 
 | Artifact | Format | Path | Fields | Integrity | Producer | Consumer |
 |---|---|---|---|---|---|---|
-| Challenge | `fi-problem-v1` | `<source_dir>/.fi/enforce/<stem>.problem.txt` | `toolchain`, `id`, `source`, `baseline`, `diagnostic...`, `seal` | SHA-256 seal over preceding lines | `fi enforce` on diagnostics | `fi enforce --receipt` |
-| Challenge MAC | `(removed)` | `<challenge>.mac` | `mac`, `key_id` | HMAC-SHA256 over challenge bytes | `fi enforce` when key set | `fi enforce` when key set |
-| Receipt | `fi-proof-v1` | caller-supplied via `--receipt` | `toolchain`, `challenge`, `source`, `resolution...`, `evidence...`, `seal` | SHA-256 seal over preceding lines | agent/author | `fi enforce --receipt` |
-| Receipt MAC | `(removed)` | `<receipt>.mac` | `mac`, `key_id` | HMAC-SHA256 over receipt bytes | `fi sign-receipt` | `fi enforce` when key set |
-| Attestation | `fi-approval-v1` | caller-supplied via `--attest` | `key_id`, `toolchain`, `challenge`, `source`, `receipt` (hash), `mac` | HMAC-SHA256 over preceding lines | `fi enforce --attest` | `fi enforce --attest-verify`, `fi verify-attestation` |
+| Problem | `fi-problem-v1` | `<source_dir>/.fi/enforce/<stem>.problem.txt` | `toolchain`, `id`, `source`, `baseline-test`, `diagnostic`, `help`, `seal` | SHA-256 seal over non-comment lines | `fi enforce` on diagnostics | `fi enforce` |
+| Proof | `fi-proof-v1` | `<source_dir>/.fi/enforce/<stem>.proof.txt` (or `--proof`) | `toolchain`, `problem`, `source`, `resolution`, `evidence`, `seal` | SHA-256 seal over non-comment lines | human/agent fills template | `fi enforce` |
+| Approval | `fi-approval-v1` | `<source_dir>/.fi/enforce/<stem>.approval` | `key_id`, `toolchain`, `problem`, `source`, `proof`, `mac` | HMAC-SHA256 | `fi enforce` with key/trusted | `fi enforce` |
+
+Old `--receipt/--attest/--attest-verify/legacy sign-receipt/verify-attestation (removed)` and MAC sidecars are removed from the CLI surface.
 
 Constants live in `crates/fi-cli/src/enforce.rs`:
 
@@ -101,67 +99,41 @@ KEY_MIN_BYTES         = 16
 
 | Command | Flags | Behavior | Failure |
 |---|---|---|---|
-| `fi enforce <file>` | `--receipt <f>`, `--attest <f>`, `--attest-verify <f>`, `--json` | Issue challenge on diagnostics; verify receipt/attestation when supplied; pass only when clean + evidence valid | exit 1, `E07xx` |
-| `fi sign-receipt <f>` | - | Writes `<receipt>.mac` using `FI_ENFORCE_KEY` | exit 1, `E0706`/`E0709` |
-| `fi verify-attestation <f>` | `--receipt <f>`, `--source <f>`, `--json` | Verify attestation MAC/key/bindings; optional source binding | exit 1, `E0706`/`E0707` |
+| `fi enforce <file>` | `--proof <f>`, `--json`, `--allow-ffi`, `--allow-ffi-lib <path>` | Issue problem/proof template on diagnostics; verify proof+approval when clean; pass only with valid evidence | exit 1, `E07xx` |
 
 Key handling:
 
 - `FI_ENFORCE_KEY` must be >= 16 bytes when present (`E0706` otherwise).
-- `FI_ENFORCE_KEY_ID` defaults to `default`; the id is bound into challenge,
-  receipt, and attestation MACs/records.
-- `--require-key` or `FI_ENFORCE_TRUSTED=1|true|yes|required` enables trusted
-  enforcement mode: challenge/receipt MAC verification requires a key and
-  attestation is required on receipt acceptance.
-- Key is **optional** locally; **required** in trusted/CI mode (see section 6, section 9).
+- `FI_ENFORCE_KEY_ID` defaults to `default`; bound into approval MAC.
+- `FI_ENFORCE_TRUSTED=1|true|yes|required` enables trusted mode: key required, approval written/verified.
+- Local no-key mode: accepts existing matching `.approval` without MAC if proof/toolchain/problem/source match; mismatch/rewrite still fail-closed.
 
 ### 3.3 Enforcement Lifecycle (As-Is)
 
-**A. Challenge issuance** (source has diagnostics):
+**A. Problem issuance** (source has diagnostics):
+1. Analyze source. Any diagnostic -> fail closed.
+2. Write `fi-problem-v1` to `.fi/enforce/<stem>.problem.txt`.
+3. Write `fi-proof-v1` template to `.proof.txt` if missing.
+4. Emit human checklist or JSON `status:"problem"`; exit 1.
 
-1. Read source, analyze (`analyze_source`).
-2. If a challenge already exists -> `E0701` (open challenge; provide receipt or
-   remove explicitly).
-3. Build challenge from source hash + toolchain fingerprint + diagnostics +
-   baseline test names; write sealed challenge.
-4. If key configured, sign challenge -> `<challenge>.mac` (key id bound).
-   On sign failure, remove challenge and fail `E0706`.
-5. Emit challenge JSON/text; exit 1.
+**B. Proof verification** (clean source + problem exists):
+1. Re-analyze source: zero diagnostics required.
+2. Run all source tests; at least one test required; all must pass.
+3. Read/verify proof: seal, toolchain, problem id, source hash.
+4. Every problem diagnostic needs exactly one `fixed` resolution and at least one evidence test that is known, passing, and new vs baseline.
+5. Approval: trusted/key-present writes/verifies HMAC approval; no-key local accepts existing matching approval (no MAC) only if proof/toolchain/problem/source match.
+6. Remove problem on success; emit PASS/json `status:"passed"`.
 
-**B. Receipt verification** (challenge exists + `--receipt`):
+**C. Clean pass** (no diagnostics, no open problem): tests pass -> PASS.
 
-1. Read challenge; if key configured, verify challenge MAC -> `E0708`.
-2. Read receipt; if key configured, verify receipt MAC -> `E0709`.
-3. Re-analyze current source; must produce a program with **zero** diagnostics
-   (any diagnostic -> `E0704` details; existing challenge still open).
-4. Require >= 1 test; run all tests; any failure -> `E0704`.
-5. `verify_receipt`: toolchain match, challenge id match, source hash match,
-   every diagnostic resolved, resolution status `fixed`, verifier `fi-test`,
-   >= 1 evidence test, >= 1 **new** passing test not in baseline, no unknown/
-   duplicate resolutions.
-6. Optional `--attest` write and/or `--attest-verify` (requires key).
-7. Remove challenge (+ MAC); emit passed JSON/text; exit 0.
+### 3.4 Validation Rules (As-Is)
 
-**C. Clean pass** (no diagnostics, no open challenge):
-
-1. Require >= 1 test; run all; all pass -> passed JSON/text; exit 0.
-
-### 3.4 Validation Rules (As-Is, exact)
-
-- Challenge must contain >= 1 diagnostic; receipt must resolve **every**
-  diagnostic id exactly once; duplicate or unknown ids fail.
-- Resolution fields: `status == "fixed"`, `verifier == "fi-test"`,
-  `tests` non-empty.
-- At least one evidence test must be **known** (in current tests), **passing**,
-  and **new** (not in challenge baseline).
-- Receipt `toolchain` must equal current `toolchain_fingerprint()`.
-- Receipt `challenge` must equal challenge `id`.
-- Receipt `source` must equal current source SHA-256.
-- Challenge/receipt MACs verified with constant-time compare when key present;
-  key id must match.
-- Attestation: MAC valid, key id matches, toolchain/challenge/source/receipt
-  hash match receipt; optional `--source` binds attestation source to current
-  source hash on `verify-attestation`.
+- Any diagnostic blocks pass.
+- Proof seal must verify; toolchain, problem id, source hash must match.
+- Every problem diagnostic resolved exactly once; `status == fixed`.
+- Each resolution needs >=1 evidence test; at least one must be known, passing, and new (not in baseline).
+- Unknown/duplicate resolution ids fail. Unknown/failing evidence tests fail.
+- Approval: trusted mode requires key and valid MAC. Key-present non-trusted writes/verifies MAC. No-key local requires existing matching approval (no MAC), mismatch fails `E0707`.
 
 ### 3.5 Diagnostic Catalog (Enforcement-Relevant)
 
@@ -174,8 +146,8 @@ Key handling:
 | E0705 | Missing challenge | Receipt supplied without challenge | Blocks pass |
 | E0706 | Invalid attestation key/key id/MAC | Key < 16 bytes, bad MAC, key id mismatch, write/read errors | Blocks attest/verify |
 | E0707 | Attestation/receipt mismatch | Toolchain/challenge/source/receipt hash mismatch | Blocks attest/verify |
-| E0708 | Missing/invalid challenge MAC | Key set but challenge MAC absent/bad | Blocks pass |
-| E0709 | Missing/invalid receipt MAC | Key set but receipt MAC absent/bad | Blocks pass |
+| E0708 | Legacy challenge MAC (removed in 0.5.0 UX) | Reserved/compat | N/A in current CLI |
+| E0709 | Legacy receipt MAC (removed in 0.5.0 UX) | Reserved/compat | N/A in current CLI |
 
 (Full language diagnostic catalog lives in
 `crates/fi-diagnostics/src/lib.rs`; enforcement codes are the `E07xx` block.)
@@ -197,8 +169,7 @@ Key handling:
    fallback `ci-test-key-0123456789abcdef` + key id `ci`:
    - initial enforce must fail with challenge JSON;
    - author a receipt resolving the diagnostic with a new passing test;
-   - `fi sign-receipt` the receipt; assert `.mac` exists;
-   - `fi enforce --receipt ... --attest ...` must pass;
+   -    - `fi enforce --proof ...` passes and writes hidden `.approval`;
    - tamper the receipt; enforce must fail.
 10. Optimize prompts, structured trace, streaming trace.
 
@@ -214,7 +185,7 @@ signing key. Local runs without the key are convenience only.
 - **Agent / untrusted worker:** can edit source, tests, receipts, and local
   `.fi/enforce` artifacts in the workspace.
 - **CI / authority:** clean checkout, holds `FI_ENFORCE_KEY`, publishes the
-  pass/fail result and attestation.
+  pass/fail result and approval.
 - **Local developer:** key optional; unsigned artifacts accepted for speed.
 
 ### 4.2 Assets
@@ -228,15 +199,15 @@ identity, and attestation authority.
 |---|---|---|---|
 | Trivial/tautological regression test | Must be new + passing + `fi-test` | Agent writes `assert 1 == 1` | Phase 2: evidence binding / quality policy |
 | Delete/rename baseline tests to dodge "new" | Baseline list recorded in challenge | Nuanced; baseline mutation not hash-bound | Phase 2: baseline test hashing |
-| Agent authors its own receipt | Receipt MAC required when key set | Local no-key mode accepts unsigned | Phase 1: require-key trusted mode |
+| Agent authors its own receipt | Legacy receipt MAC required when key set | Local no-key mode accepts unsigned | Phase 1: require-key trusted mode |
 | Delete/tamper challenge | MAC + source/toolchain binding | Local no-key deletion possible | Phase 1/4: trusted mode + audit ledger |
-| Replay receipt across source/toolchain | Source hash + toolchain + challenge id checks | None known for signed path | Keep; add tests |
+| Replay receipt across source/toolchain | Source hash + toolchain + problem id checks | None known for signed path | Keep; add tests |
 | Key leakage | Secret in CI; local env | Leak => forgery | Phase 6: rotation, least privilege |
 | Fork PR fallback key semantics | CI uses public fallback when secret absent | Forks can't truly attest | Phase 1/6: explicit policy |
 | Diagnostic-id instability/index games | Id = hash(code,message,index) | Index shifts could churn ids | Phase 2: stable id review |
 | No proof the test covers the diagnostic | Only name-based evidence | Weak semantic tie | Phase 2/3: span/symbol tie, verifiers |
 | No append-only audit trail | Artifacts are files | History can be rewritten locally | Phase 4: ledger |
-| Attestation optional in `enforce` | `--attest` opt-in | Trusted policy not globally enforced | Phase 1: require in trusted mode |
+| Attestation optional in `enforce` | hidden approval in enforce flow | Trusted policy not globally enforced | Phase 1: require in trusted mode |
 
 ---
 
@@ -250,7 +221,7 @@ identity, and attestation authority.
 5. **No immutable audit ledger.**
 6. **No test-quality/coverage/mutation policy** for touched diagnostics.
 7. **Baseline test mutation** is not hash-bound (only list comparison).
-8. **Attestation is optional** in the `enforce` flow; CI round-trip uses it but
+8. **Approval is required in trusted mode; no-key local path is limited** in the `enforce` flow; CI round-trip uses it but
    policy is not global.
 9. **`sign-receipt` is agent-accessible** when the key is present in the
    environment; trusted mode must restrict this.
@@ -340,7 +311,7 @@ help	change the annotation
 seal	<sha256>
 ```
 
-**Challenge MAC** (`<challenge>.mac`):
+**Legacy challenge/receipt MAC sidecars:** removed in 0.5.0 UX; replaced by hidden `.approval`.
 
 ```text
 (removed)
@@ -389,7 +360,7 @@ compatibility window in CI; document migrations here.
 | Invariant / Gap | Unit | CLI integration | CI e2e | Tamper/property | Status |
 |---|---|---|---|---|---|
 | Fail closed on diagnostics | OK | OK | OK | - | Done |
-| Challenge/receipt MAC | OK | OK | OK | OK | Done |
+| Approval MAC | OK | OK | OK | OK | Done (0.5.0 UX) |
 | Attestation binding | OK | OK | OK | OK | Done |
 | New passing regression test | OK | OK | OK | - | Done (weak) |
 | Baseline immutability | - | - | - | - | Planned (P2) |
@@ -403,7 +374,7 @@ compatibility window in CI; document migrations here.
 ## 9. Open Decisions
 
 1. Trusted-mode trigger: env presence vs explicit flag vs CI-only?
-2. Should `sign-receipt` be CI-only / removed from agent CLI in trusted mode?
+2. Resolved (0.5.0): old sign-receipt/verify-attestation CLI removed; approval handled inside `fi enforce`.
 3. How strong must regression evidence be (semantic tie vs heuristic vs proof)?
 4. Baseline test immutability policy (hash vs allowlist changes)?
 5. Attestation requirement default (always in CI? local opt-in?).

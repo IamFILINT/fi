@@ -8,9 +8,20 @@ Semantic Versioning.
 
 ### Added
 
-- `docs/ENFORCEMENT_PLAN.md` as the source-of-truth enforcement plan (As-Is architecture, threat model, gaps, phased roadmap).
-- `fi enforce` and `FI_ENFORCE_TRUSTED` trusted mode: requires key/MAC verification and attestation for receipt acceptance.
-- Trusted mode restricts `fi (removed sign-receipt)` to keyed authority environments and tightens enforcement error-code mapping (E0702/E0703/E0704/E0707).
+- Phase B Rust C ABI MVP hardening: `--allow-ffi-lib <path>` allowlist gate (`R0103`), generalized scalar extern dispatch (arity 0-4, int/float/bool combos), expanded extern CI e2e fixtures and deny-default/allowlist checks.
+- FFI allowlist path matching hardened (exact/basename/canonicalized absolute path).
+- `py` effect token/parser/syntax groundwork for upcoming Python bridge prototype.
+- `docs/INTEROP.md` updated with no-upstream-modification Rust/Python interop model and Phase B status.
+
+### Changed
+
+- Enforcement UX (0.5.0 main): human-first `fi enforce <file.fi> [--proof] [--json] [--allow-ffi] [--allow-ffi-lib]`; readable `.fi/enforce/*.problem.txt` + `*.proof.txt`; hidden `.approval` (HMAC when key/trusted). Removed old receipt/attestation/sign/verify CLI.
+- Docs refreshed: `README.md`, `docs/spec.md`, `docs/ai-features.md`, `docs/ENFORCEMENT_PLAN.md`, `docs/VERSIONING.md`, `docs/VISION.md`, `docs/INTEROP.md` aligned to current main behavior.
+
+### Legacy notes (0.4.x enforcement, retained in history)
+
+- `docs/ENFORCEMENT_PLAN.md` as source-of-truth enforcement plan (As-Is architecture, threat model, gaps, phased roadmap).
+- `FI_ENFORCE_TRUSTED` trusted mode; old sign-receipt/verify-attestation CLI removed in 0.5.0 UX.
 - `fi enforce` fail-closed repair gate: any diagnostic issues a sealed challenge
   beside the source under `.fi/enforce/`, and a sealed `--proof` is accepted only after the
   compiler revalidates a diagnostic-free source, all tests pass, and every
@@ -26,10 +37,10 @@ Semantic Versioning.
 - Toolchain fingerprints now include the Rust compiler version, Fi version, and
   diagnostic-catalog hash.
 - `fi enforce (removed) <file>` and `(removed) <file>`, plus
-  `fi (removed verify-attestation)`, add HMAC-SHA256 CI-authority attestations keyed by
+  `fi verify-attestation` (legacy, removed in 0.5.0 UX), add HMAC-SHA256 CI-authority attestations keyed by
   `FI_ENFORCE_KEY`, binding the toolchain, challenge, source hash, and exact
   receipt hash. `FI_ENFORCE_KEY_ID` supports key rotation, and
-  `(removed verify-attestation) --source <file>` also binds the current source. CI uses
+  `fi verify-attestation --source <file>` (legacy, removed in 0.5.0 UX) also binds the current source. CI uses
   the `FI_ENFORCE_KEY` secret when configured and falls back to a non-secret
   round-trip key for fork pull requests.
 - Enforcement challenges are now signed with HMAC-SHA256 via a
@@ -41,7 +52,7 @@ Semantic Versioning.
   `<receipt>.mac` sidecar (`(removed)`) under the `FI_ENFORCE_KEY`, and
   `fi enforce --proof` verifies the receipt MAC before accepting the sealed
   receipt. The MAC binds the key id from `FI_ENFORCE_KEY_ID` (default `default`).
-- New `fi (removed sign-receipt) <file>` command signs a receipt with the enforcement key.
+- New `fi sign-receipt <file>` command (legacy; removed in 0.5.0 UX) signed a receipt with the enforcement key.
 
 ### Changed
 

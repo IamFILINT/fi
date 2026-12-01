@@ -273,89 +273,40 @@ executed or written.
 
 ## Enforcement gate
 
-`fi enforce <file.fi>` is the repair gate for generated code. It performs the same
-strict analysis as `fi check`, then:
+`fi enforce <file.fi>` is the human-first repair gate for generated code. It
+performs strict analysis, then:
 
-1. If any diagnostic exists, writes a challenge beside the source file at
-   `<source-dir>/.fi/enforce/<name>.challenge`, listing every diagnostic with a stable
-   challenge id, code, severity, span, message, help text, and the current
-   baseline test names. It exits `1`.
+1. If any diagnostic exists, writes a readable problem and proof template under
+   `<source-dir>/.fi/enforce/` (`.problem.txt`, `.proof.txt`). It exits `1`.
 2. If the source is clean, requires at least one `test` block and runs all tests.
-   It exits `0` only when the source is diagnostic-free and every test passes.
+3. If an open problem exists, it verifies the proof against the problem,
+   toolchain fingerprint, current source hash, and all tests. Every problem
+   diagnostic must be resolved with `status=fixed` and at least one **new**
+   passing regression test not in the baseline.
+4. With `FI_ENFORCE_KEY` configured (or `FI_ENFORCE_TRUSTED`), Fi writes/verifies
+   a hidden `.approval` MAC. In trusted mode approval is required; in local
+   no-key mode an existing matching approval is accepted without MAC.
 
-A clean run with an existing open challenge must be resolved with a receipt; the
-gate does not silently overwrite an open challenge.
+Artifacts:
 
-`fi enforce <file.fi> --receipt <receipt>` verifies a fix receipt against the
-challenge and the current source:
+- `fi-problem-v1` (`.problem.txt`): toolchain, problem id, source hash,
+  baseline tests, diagnostics, SHA-256 seal.
+- `fi-proof-v1` (`.proof.txt`): toolchain, problem id, source hash,
+  `resolution <id> fixed <summary>`, `evidence <id> test <name>`, SHA-256 seal.
+- `fi-approval-v1` (`.approval`, hidden): key id, toolchain, problem, source,
+  proof hash, HMAC-SHA256 MAC. Not a human workflow artifact.
 
-- the receipt must be sealed, name the same challenge id, use the current
-  toolchain fingerprint, and bind to the current source hash;
-- the current source must have zero diagnostics;
-- every test must pass;
-- every challenge diagnostic needs a `fixed` resolution with verifier `fi-test`;
-- every resolution must name at least one *new* passing regression test that did
-  not exist in the challenge baseline.
+CLI:
 
-`fi enforce <file.fi> --receipt <receipt> --attest <file>` writes a CI-authority
-attestation after the receipt passes. `--attest-verify <file>` verifies an
-attestation against the current receipt while the challenge still exists.
-`fi verify-attestation <file> --receipt <receipt> [--source <source>]` verifies
-the attestation and receipt without needing the challenge, which is the
-release-gate form. Passing `--source` also binds the attestation to the current
-source hash. All attestation commands require the CI-only `FI_ENFORCE_KEY`
-environment variable, which must be at least 16 bytes. `FI_ENFORCE_KEY_ID`
-optionally names the key for rotation and defaults to `default`. The attestation
-is line-oriented and tab-separated:
-
-```
-fi-attest-v1
-key_id<TAB><key-id>
-toolchain<TAB><toolchain-fingerprint>
-challenge<TAB><challenge-id>
-source<TAB><sha256-of-repaired-source>
-receipt<TAB><sha256-of-receipt-file>
-mac<TAB><64-hex-digit-hmac-sha256>
+```sh
+fi enforce <file.fi>
+fi enforce <file.fi> --proof <file>
+fi enforce <file.fi> --json
+fi enforce <file.fi> --allow-ffi [--allow-ffi-lib <path>]
 ```
 
-The MAC covers every line before the `mac` line and is computed with
-HMAC-SHA256 over `FI_ENFORCE_KEY`. Verification recomputes the MAC and binds the
-toolchain, challenge id, source hash, and exact receipt hash. A local agent can
-write a receipt without the key, but cannot produce an attestation that a
-CI-held key will accept. Use `fi verify-attestation` in a release job with the
-same key after `fi enforce` has passed and removed the challenge. In GitHub
-Actions, store the key as the `FI_ENFORCE_KEY` repository secret; fork pull
-requests do not receive it, so CI falls back to a non-secret test key for the
-format round trip. Branch protection must prevent agents from editing the
-workflow that receives the secret.
-
-`fi enforce --json` writes machine-readable status to stdout while diagnostics stay
-on stderr. Challenge output uses `"status":"challenge"` with the challenge id,
-toolchain, source hash, baseline tests, and diagnostic records. A passing receipt
-uses `"status":"passed"`; failures use `"status":"error"` or
-`"status":"failed"` with stable codes, including `E0706` for attestation key or
-MAC failures and `E0707` for attestation/receipt mismatches.
-
-The receipt format is line-oriented and tab-separated:
-
-```
-fi-receipt-v2
-toolchain<TAB>fi-<version>-<rustc-fingerprint>-<catalog-fingerprint>
-challenge<TAB><challenge-id>
-source<TAB><sha256-of-repaired-source>
-resolution<TAB><diagnostic-id><TAB>fixed<TAB>fi-test<TAB><summary>
-evidence<TAB><diagnostic-id><TAB>test<TAB><test-name>
-seal<TAB><64-hex-digit-sha256>
-```
-
-Text fields escape `\\`, `\t`, `\n`, and `\r`. The seal covers every line before
-the `seal` line. Challenges use the same escaping and sealing rules. A receipt is
-accepted only when the compiler revalidates the code and tests itself; the receipt
-is an audit record, not a substitute for recompilation. Receipt seals are SHA-256
-integrity digests, not public-key signatures. Attestations use HMAC-SHA256 with a
-CI-held key. Recompilation, source-hash binding, test execution, and the CI secret
-are the security boundary; branch protection must prevent agents from editing the
-workflow that holds the key.
+`--json` emits `status: problem|passed|failed|error` with stable `E07xx` codes.
+No old `--receipt/--attest/sign-receipt/verify-attestation` commands are exposed.
 
 ## Bytecode
 

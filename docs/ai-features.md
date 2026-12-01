@@ -25,11 +25,11 @@ large surface area of provider-specific prompting syntax.
 | Source-level tests | BAML `test` blocks | `test "name" { ... @@assert ... }` | Implemented |
 | Metric-driven optimization | DSPy compilers | `optimize "name" { prompt Greet; candidates "..."; metrics "test"; }` | Implemented |
 | Typed tool calls | BAML tools / DSPy tools | `tool Name(param: str) -> str { ... }` and `ask_tool("prompt", tools(Name))` | Implemented |
-| Fail-closed repair gate | verifier-in-the-loop research / compiler challenges | `fi enforce file.fi` plus sealed challenge/receipt files | Implemented |
-| Locked toolchain evidence | reproducible-build supply chain practice | receipt records `fi-<version>-<rustc-fingerprint>-<catalog-fingerprint>` and a source hash | Implemented |
-| Proof-backed resolution | Dafny/Lean verifier loops | `resolution ... fixed <verifier> <summary>` | Deferred (only `fi-test` accepted) |
+| Fail-closed repair gate | verifier-in-the-loop research / compiler challenges | `fi enforce file.fi` writes readable problem/proof under `.fi/enforce/` | Implemented |
+| Locked toolchain evidence | reproducible-build supply chain practice | problem/proof bind toolchain fingerprint and source hash | Implemented |
+| Proof-backed resolution | Dafny/Lean verifier loops | `resolution <id> fixed <summary>` + `evidence <id> test <name>` | Implemented (fi-test evidence) |
 | Machine-readable enforcement | agent protocol / MCP-style tooling | `fi enforce --json` | Implemented |
-| CI-authority attestation | supply-chain attestation / reproducible checks | `(removed)`, `(removed)`, and `fi (removed verify-attestation)` with `FI_ENFORCE_KEY` and `FI_ENFORCE_KEY_ID` HMAC-SHA256 | Implemented |
+| Hidden CI approval | supply-chain attestation / reproducible checks | `FI_ENFORCE_KEY`/`FI_ENFORCE_TRUSTED` write/verify hidden `fi-approval-v1` MAC | Implemented |
 
 See [ENFORCEMENT_PLAN.md](ENFORCEMENT_PLAN.md) for the enforcement source-of-truth plan, threat model, and roadmap. See [VERSIONING.md](VERSIONING.md) for feature/diagnostic/format versioning from `0.0.0` onward.
 
@@ -51,4 +51,4 @@ See [ENFORCEMENT_PLAN.md](ENFORCEMENT_PLAN.md) for the enforcement source-of-tru
 - Tool bodies are pure and tool arguments are generated deterministically; impure tool bodies fail with `E0406`.
 - Regex validation is dependency-free and deliberately partial; invalid patterns and failed matches are `R0010`.
 - Optimization stays deterministic: candidate scoring uses source tests and the same VM as `fi test`; ties keep earlier candidates.
-- Enforcement is fail-closed: warnings block like errors, challenges are sealed, and receipts are accepted only after recompilation and passing regression tests. Receipt seals are SHA-256 integrity digests, not public-key signatures; trusted CI attestations use HMAC-SHA256 with a key held outside the agent.
+- Enforcement is fail-closed: warnings block like errors, problems/proofs are sealed, and proofs are accepted only after recompilation and passing regression tests. Seals are SHA-256 integrity digests; hidden CI approvals use HMAC-SHA256 with a key held outside the agent.

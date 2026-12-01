@@ -29,10 +29,10 @@ common mistakes of language models impossible to express silently.
     with source-level test metrics.
 12. **Typed tool calls.** `tool`, `tools(...)`, and `ask_tool(...)` keep agent tool
     use deterministic, pure, and return-type checked.
-13. **Fail-closed enforcement.** `fi enforce` turns diagnostics into a challenge,
-    requires passing regression tests, and accepts a sealed fix receipt only after
-    the compiler revalidates the repaired source and toolchain. CI can add an
-    HMAC-attested receipt using a key the agent does not have.
+13. **Fail-closed enforcement.** `fi enforce` turns diagnostics into a readable problem,
+    requires passing regression tests, and accepts a sealed proof only after
+    the compiler revalidates the repaired source and toolchain. With `FI_ENFORCE_KEY`
+    configured, CI writes/verifies a hidden approval.
 
 ## Pipeline
 
@@ -59,10 +59,10 @@ cargo run -p fi-cli -- check examples/hello.fi
 cargo run -p fi-cli -- test examples/tests.fi
 cargo run -p fi-cli -- enforce examples/tests.fi
 cargo run -p fi-cli -- enforce examples/tests.fi --json
-# Fix diagnostics, add regression test, update .fi/enforce/tests.proof.txt, then:
+# Fix diagnostics, add regression test, fill .fi/enforce/tests.proof.txt, then:
 FI_ENFORCE_KEY=ci-only-key-at-least-16-bytes cargo run -p fi-cli -- enforce examples/tests.fi
 cargo run -p fi-cli -- optimize examples/optimize.fi
-cargo run -p fi-cli -- run examples/hello.fi
+cargo run -p fi-cli -- run examples/hello.fi --allow-ffi
 cargo run -p fi-cli -- run examples/tools.fi --trace-jsonl --seed 0
 cargo run -p fi-cli -- run examples/validation.fi --trace-jsonl --seed 0
 cargo run -p fi-cli -- run examples/validation.fi --stream --seed 0

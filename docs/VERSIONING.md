@@ -6,7 +6,7 @@
 >
 > Current release line: **0.4.0** (workspace/package version in `Cargo.toml`).
 > Version model: **SemVer `MAJOR.MINOR.PATCH`**, starting from `0.0.0`.
-> Last updated: 2026-12-01.
+> Last updated: 2026-12-02.
 
 ## 1. Versioning Policy
 
@@ -102,10 +102,10 @@ Status: `Implemented`, `Deferred`, `Planned`, `Removed`, `Changed`.
 | Optimize blocks / `fi optimize` | 0.3.0 | Implemented | Prompt candidate scoring against source tests. | `E0311`. |
 | Typed tools / `ask_tool` | 0.4.0 | Implemented | `tool`, `tools(...)`, `ask_tool(...)`, deterministic pure tools. | `E0312`, `E0406`, `R0013`. |
 | Enforcement gate | 0.4.0 | Implemented | `fi enforce` fail-closed challenge/receipt verification. | `E0701`-`E0709`. |
-| External attestation | 0.4.0 | Implemented | HMAC-SHA256 attestation over verified receipt. | `E0706`, `E0707`. |
-| Challenge/receipt MAC sidecars | 0.4.0 | Implemented | `(removed)`, `(removed)`. | `E0706`, `E0708`, `E0709`. |
-| Trusted enforcement mode | 0.4.x (unreleased) | Implemented in main | `--require-key` / `FI_ENFORCE_TRUSTED`; requires key/MACs/attestation. | `E0706`, `E0708`, `E0709`. |
-| Human-first enforcement surface | 0.5.0 | Planned | Readable problem/proof terms, hidden crypto by default. | keep fail-closed; map old codes carefully. |
+| Hidden CI approval | 0.4.0/0.5.0 | Implemented | HMAC-SHA256 approval over verified proof when key/trusted. | `E0706`, `E0707`. |
+| Challenge/receipt MAC sidecars | 0.4.0 | Removed in 0.5.0 UX | Replaced by hidden `.approval` file. | `E0706`,`E0707`. |
+| Trusted enforcement mode | 0.4.x/0.5.0 main | Implemented | `FI_ENFORCE_TRUSTED`; requires key and valid approval MAC. | `E0706`, `E0707`. |
+| Human-first enforcement surface | 0.5.0 | Implemented on main | Readable `.problem.txt`/`.proof.txt`, hidden `.approval`, `--proof`, removed old attest/receipt CLI. | fail-closed; E07xx retained. |
 | Native backend | 0.6.0+ | Planned | LLVM/Cranelift/machine code target. | new diagnostics range TBD. |
 | Ownership/borrow model | 0.7.0+ | Planned | No GC, compile-time memory safety. | new diagnostics range TBD. |
 | C ABI first interop | 0.7.0+ | Planned | Call/export C ABI; C++ via wrappers later. | FFI diagnostics TBD. |
@@ -127,14 +127,14 @@ Status: `Implemented`, `Deferred`, `Planned`, `Removed`, `Changed`.
 | `fi run --stream` | 0.2.0 | Implemented | Streaming events. | flag validation. |
 | `fi run --seed N` | 0.2.0 | Implemented | Deterministic seed. | flag validation. |
 | `fi optimize <file> [--write]` | 0.3.0 | Implemented | Score prompt candidates. | `E0311`/validation. |
-| `fi enforce <file>` | 0.4.0 | Implemented | Fail-closed repair gate. `--allow-ffi`/`--allow-ffi-lib <path>` control extern C ABI calls in test execution. | `E0701`-`E0709`, `R0103`. |
-| `fi enforce --json` | 0.4.0 | Implemented | Machine-readable enforcement output. | JSON error objects. |
-| `fi enforce --proof/(removed)/(removed)` | 0.4.0 | Implemented | Receipt + attestation flow. | `E0702`-`E0709`. |
-| `fi (removed sign-receipt) <file>` | 0.4.0 | Implemented | Sign receipt MAC sidecar. | `E0706`, `E0709`. |
-| `fi (removed verify-attestation) <file>` | 0.4.0 | Implemented | Verify attestation. | `E0706`, `E0707`. |
-| `fi enforce` | 0.4.x (unreleased) | Implemented in main | Trusted mode flag. | `E0706/E0708/E0709`. |
-| `fi enforce --proof <file>` | 0.5.0 | Planned | Human-first proof file alias/replacement. | backward-compat decision needed. |
-| Old attestation/sign commands | 0.5.0 | Planned change | Hide/rename/remove per owner decision. | migration/alias policy needed. |
+| `fi enforce <file>` | 0.4.0 | Implemented | Fail-closed human-first gate. `--proof`, `--json`, `--allow-ffi`, `--allow-ffi-lib <path>`. | `E0701`-`E0709`, `R0103`. |
+| `fi enforce --json` | 0.4.0 | Implemented | Machine-readable problem/passed/failed/error output. | JSON error objects. |
+| `fi enforce --proof <file>` | 0.5.0 | Implemented | Uses specified proof file; default `.fi/enforce/<stem>.proof.txt`. | `E0702`,`E0704`,`E0707`. |
+| `fi sign-receipt` | 0.4.0 | Removed in 0.5.0 UX | Replaced by hidden approval in `fi enforce`. | n/a. |
+| `fi verify-attestation` | 0.4.0 | Removed in 0.5.0 UX | Replaced by hidden approval in `fi enforce`. | n/a. |
+| `FI_ENFORCE_TRUSTED` | 0.4.x/0.5.0 main | Implemented | Trusted enforcement env mode. | `E0706`,`E0707`. |
+| Old attestation/receipt commands | 0.5.0 | Removed | Clean break; see CHANGELOG. | migration by CLI update. |
+
 
 ## 4. Diagnostic Version Matrix
 
@@ -173,15 +173,15 @@ from initial compiler/VM release) or `0.2.0*` as noted.
 | E0502 | 0.1.0* | Active | Tensor | Dims must be integer literals | Fail-closed; literal dims. |
 | E0503 | 0.1.0* | Active | Tensor | Tensor elements must be float-compatible | Fail-closed; fix elements. |
 | E0601 | 0.2.0* | Active | Test | Duplicate test name | Fail-closed; unique test names. |
-| E0701 | 0.4.0 | Active | Enforcement | Open challenge / challenge write | Fail-closed; provide receipt or remove explicitly. |
-| E0702 | 0.4.0 | Active | Enforcement | Invalid/incomplete receipt | Fail-closed; fix receipt format/evidence. |
+| E0701 | 0.4.0 | Active | Enforcement | Open problem / problem write | Fail-closed; provide receipt or remove explicitly. |
+| E0702 | 0.4.0 | Active | Enforcement | Invalid/incomplete proof/receipt | Fail-closed; fix receipt format/evidence. |
 | E0703 | 0.4.0 | Active | Enforcement | Toolchain mismatch | Fail-closed; rebuild receipt on same toolchain. |
 | E0704 | 0.4.0 | Active | Enforcement | Evidence failed | Fail-closed; clean diagnostics, tests pass, evidence valid. |
-| E0705 | 0.4.0 | Active | Enforcement | Missing challenge | Fail-closed; run `fi enforce <file>` first. |
+| E0705 | 0.4.0 | Active | Enforcement | Missing problem/challenge | Fail-closed; run `fi enforce <file>` first. |
 | E0706 | 0.4.0 | Active | Enforcement/Auth | Invalid attestation key/key id/MAC | Fail-closed in attestation/signing paths. |
-| E0707 | 0.4.0 | Active | Enforcement/Auth | Attestation/receipt mismatch | Fail-closed; recreate attestation. |
-| E0708 | 0.4.0 | Active | Enforcement/Auth | Missing/invalid challenge MAC | Fail-closed when key required/present. |
-| E0709 | 0.4.0 | Active | Enforcement/Auth | Missing/invalid receipt MAC | Fail-closed when key required/present. |
+| E0707 | 0.4.0 | Active | Enforcement/Auth | Approval/proof mismatch | Fail-closed; recreate attestation. |
+| E0708 | 0.4.0 | Reserved/compat | Enforcement/Auth | Legacy challenge MAC (removed in 0.5.0 UX) | Keep code stable. |
+| E0709 | 0.4.0 | Reserved/compat | Enforcement/Auth | Legacy receipt MAC code (not used by 0.5.0 UX) | Keep code stable. |
 | E0801 | 0.4.x main | Active prototype | FFI | Unsupported extern ABI/declaration form | Fail-closed. |
 | E0802 | 0.4.x main | Active prototype | FFI | Unsupported extern ABI type mapping | Fail-closed. |
 
@@ -215,9 +215,9 @@ from initial compiler/VM release) or `0.2.0*` as noted.
 |---|---:|---:|---|---|
 | FIBC bytecode magic | `FIBC` | 0.1.0 | Active | Must match exactly. |
 | FIBC format version | `2` | 0.2.0 | Active | Reader rejects unsupported versions. |
-| Challenge format | `fi-problem-v1` | 0.4.0 | Active | Bump on breaking field/semantics. |
-| Receipt format | `fi-proof-v1` | 0.4.0 | Active | Bump on breaking field/semantics. |
-| Attestation format | `fi-approval-v1` | 0.4.0 | Active | Bump on breaking field/semantics. |
+| Problem format | `fi-problem-v1` | 0.4.0 | Active | Bump on breaking field/semantics. |
+| Proof format | `fi-proof-v1` | 0.4.0 | Active | Bump on breaking field/semantics. |
+| Approval format | `fi-approval-v1` | 0.4.0 | Active | Bump on breaking field/semantics. |
 | Challenge MAC format | `(removed)` | 0.4.0 | Active | Bump on breaking field/semantics. |
 | Receipt MAC format | `(removed)` | 0.4.0 | Active | Bump on breaking field/semantics. |
 | Toolchain fingerprint | `fi-<version>-<rustc16>-<catalog16>` | 0.4.0 | Active | Any component change invalidates old receipts. |
@@ -227,14 +227,12 @@ from initial compiler/VM release) or `0.2.0*` as noted.
 | Capability | Since | Status | Error handling | Notes |
 |---|---:|---:|---|---|
 | Challenge issuance | 0.4.0 | Active | E0701 | Written on diagnostics; blocks existing open challenge. |
-| Receipt verification | 0.4.0 | Active | E0702-E0705 | Re-checks source, tests, toolchain, source hash, evidence. |
+| Proof verification | 0.4.0 | Active | E0702-E0705/E0707 | Re-checks source, tests, toolchain, source hash, evidence, approval. |
 | Toolchain binding | 0.4.0 | Active | E0703 | Uses `toolchain_fingerprint()`. |
 | Source hash binding | 0.4.0 | Active | E0702/E0704 path | Receipt source must match current hash. |
-| Attestation HMAC | 0.4.0 | Active | E0706-E0707 | `FI_ENFORCE_KEY`, `FI_ENFORCE_KEY_ID`. |
-| Challenge MAC | 0.4.0 | Active | E0708 | Sidecar `<challenge>.mac`. |
-| Receipt MAC | 0.4.0 | Active | E0709 | Sidecar `<receipt>.mac`, `(removed sign-receipt)`. |
-| Trusted mode | 0.4.x (unreleased) | Active in main | E0706/E0708/E0709 | `--require-key` or `FI_ENFORCE_TRUSTED`. |
-| Human-first proof UX | 0.5.0 | Planned | TBD | Will hide crypto terms by default; preserve fail-closed. |
+| Approval HMAC | 0.4.0/0.5.0 | Active | E0706-E0707 | `FI_ENFORCE_KEY`, `FI_ENFORCE_KEY_ID`, `FI_ENFORCE_TRUSTED`. |
+| Trusted mode | 0.5.0 main | Active | E0706/E0707 | `FI_ENFORCE_TRUSTED` or key-present approval verification. |
+| Human-first proof UX | 0.5.0 | Active on main | E0701-E0707 | Readable problem/proof, hidden approval. |
 
 ## 7. Planned Roadmap (Versioned)
 
@@ -243,7 +241,7 @@ are TBD; versions are planning targets.
 
 | Target | Scope | Feature/versioning deliverables | Error handling deliverables |
 |---:|---|---|---|
-| 0.4.x | Patch/hardening | doc alignment, bugfixes, CI stability, no contract breaks; trusted-mode (removed sign-receipt) restriction, E0702/E0703/E0704/E0707 mapping tightened | clarify existing E07xx messages/mapping |
+| 0.4.x | Patch/hardening | doc alignment, bugfixes, CI stability, no contract breaks; legacy sign-receipt restricted then removed in 0.5.0 UX; E07xx mapping tightened | clarify existing E07xx messages/mapping |
 | 0.5.0 | Human-first enforcement | `--proof` UX, readable problem/proof files, hidden CI approval, migration policy | stable error-code mapping/aliases; no silent downgrade |
 | 0.6.0 | Evidence/ledger | stronger evidence binding, audit ledger, verifier extensibility design | new/extended enforcement diagnostics, versioned schemas |
 | 0.7.0 | Agent containment/crypto ops | deny/allow protocol, key rotation/multi-key, policy hooks | explicit auth/policy failure codes |

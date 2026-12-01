@@ -3,7 +3,7 @@
 > Status: **DRAFT**. This document defines how Fi should reuse existing Rust modules/crates and Python libraries **without modifying upstream source**. It aligns with `docs/VISION.md`: native systems language, C ABI first, agent features core-but-secondary, no hidden behavior.
 >
 > Related: [VISION.md](VISION.md), [ENFORCEMENT_PLAN.md](ENFORCEMENT_PLAN.md), [VERSIONING.md](VERSIONING.md).
-> Last updated: 2026-12-01
+> Last updated: 2026-12-02
 
 ## 1. Goal
 
@@ -187,6 +187,7 @@ py module requests:
 - Declarations checked by typeck (`E0801`, `E0802`); extern functions carry `ffi` effect.
 - VM loads symbols via `dlopen/dlsym` (Unix) and dispatches limited scalar signatures.
 - Runtime gating: FFI calls are blocked by default; `fi run/test/enforce --allow-ffi` enables them. Optional `--allow-ffi-lib <path>` restricts loaded libraries (`R0103` when blocked). Allowlist matches exact string, basename, or canonicalized absolute path when resolvable; empty allowlist means "any library once FFI is enabled".
+- Signature coverage: scalar int/float/bool args+returns, arity 0-4, generalized 3/4-arg dispatch; unit args rejected `R0102`.
 - CI e2e: builds Rust `cdylib` fixture and runs `examples/extern_c.fi` with `--allow-ffi`.
 
 **Not in MVP:** borrowed strings/bytes, structs, callbacks, generics, Rust ABI, automatic bindgen, allowlists/manifests, Windows loader, Python.
