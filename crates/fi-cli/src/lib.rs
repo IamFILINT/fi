@@ -385,7 +385,8 @@ pub fn run_cli() -> u8 {
             };
             let Some(path) = positional_args(&args, "verify-attestation", &["--receipt"])
                 .first()
-                .cloned() else {
+                .cloned()
+            else {
                 if json {
                     return enforcement_failure(
                         json,
