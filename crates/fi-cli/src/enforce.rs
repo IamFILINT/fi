@@ -289,8 +289,8 @@ pub fn sign_challenge(path: &Path, key: &str) -> Result<(), String> {
 }
 
 pub fn verify_challenge_mac(path: &Path, key: &str) -> Result<(), String> {
-    let challenge = fs::read(path)
-        .map_err(|error| format!("cannot read `{}`: {error}", path.display()))?;
+    let challenge =
+        fs::read(path).map_err(|error| format!("cannot read `{}`: {error}", path.display()))?;
     let mac_path = challenge_mac_path(path);
     let text = fs::read_to_string(&mac_path)
         .map_err(|error| format!("cannot read `{}`: {error}", mac_path.display()))?;
@@ -313,7 +313,8 @@ pub fn verify_challenge_mac(path: &Path, key: &str) -> Result<(), String> {
 }
 
 pub fn remove_challenge(path: &Path) -> Result<(), String> {
-    fs::remove_file(path).map_err(|error| format!("cannot remove `{}`: {error}", path.display()))?;
+    fs::remove_file(path)
+        .map_err(|error| format!("cannot remove `{}`: {error}", path.display()))?;
     let mac_path = challenge_mac_path(path);
     if mac_path.exists() {
         fs::remove_file(&mac_path)
