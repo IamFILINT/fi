@@ -278,17 +278,17 @@ pub fn challenge_mac_path(path: &Path) -> PathBuf {
     PathBuf::from(mac_path)
 }
 
-pub fn sign_challenge(path: &Path, key: &str) -> Result<(), String> {
+pub fn sign_challenge(path: &Path, key: &str, key_id: &str) -> Result<(), String> {
     let challenge =
         fs::read(path).map_err(|error| format!("cannot read `{}`: {error}", path.display()))?;
     let mac = hmac_sha256_hex(key.as_bytes(), &challenge);
-    let text = format!("{CHALLENGE_MAC_FORMAT}\nmac\t{mac}\n");
+    let text = format!("{CHALLENGE_MAC_FORMAT}\nmac\t{mac}\nkey_id\t{key_id}\n");
     let mac_path = challenge_mac_path(path);
     fs::write(&mac_path, text)
         .map_err(|error| format!("cannot write `{}`: {error}", mac_path.display()))
 }
 
-pub fn verify_challenge_mac(path: &Path, key: &str) -> Result<(), String> {
+pub fn verify_challenge_mac(path: &Path, key: &str, key_id: &str) -> Result<(), String> {
     let challenge =
         fs::read(path).map_err(|error| format!("cannot read `{}`: {error}", path.display()))?;
     let mac_path = challenge_mac_path(path);
@@ -302,12 +302,19 @@ pub fn verify_challenge_mac(path: &Path, key: &str) -> Result<(), String> {
         .next()
         .and_then(|line| line.strip_prefix("mac\t"))
         .ok_or_else(|| "challenge mac is missing".to_string())?;
+    let mac_key_id = lines
+        .next()
+        .and_then(|line| line.strip_prefix("key_id\t"))
+        .ok_or_else(|| "challenge mac is missing a key id".to_string())?;
     if lines.next().is_some() {
         return Err("invalid challenge mac".to_string());
     }
     let expected = hmac_sha256_hex(key.as_bytes(), &challenge);
     if !constant_time_eq(&expected, mac) {
         return Err("challenge mac mismatch".to_string());
+    }
+    if !constant_time_eq(key_id, mac_key_id) {
+        return Err("challenge mac key id mismatch".to_string());
     }
     Ok(())
 }
@@ -896,12 +903,14 @@ mod tests {
         let challenge = sample_challenge();
         write_challenge(&path, &challenge).unwrap();
         let key = "0123456789abcdef0123456789abcdef";
-        sign_challenge(&path, key).unwrap();
-        assert!(verify_challenge_mac(&path, key).is_ok());
-        assert!(verify_challenge_mac(&path, "wrong-key-0123456789abcdef").is_err());
+        let key_id = "ci";
+        sign_challenge(&path, key, key_id).unwrap();
+        assert!(verify_challenge_mac(&path, key, key_id).is_ok());
+        assert!(verify_challenge_mac(&path, "wrong-key-0123456789abcdef", key_id).is_err());
+        assert!(verify_challenge_mac(&path, key, "other").is_err());
         let text = fs::read_to_string(&path).unwrap();
         fs::write(&path, format!("{text}\n")).unwrap();
-        assert!(verify_challenge_mac(&path, key).is_err());
+        assert!(verify_challenge_mac(&path, key, key_id).is_err());
         remove_challenge(&path).unwrap();
         assert!(!path.exists());
         assert!(!challenge_mac_path(&path).exists());

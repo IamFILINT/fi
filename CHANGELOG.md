@@ -32,7 +32,8 @@ Semantic Versioning.
 - Enforcement challenges are now signed with HMAC-SHA256 via a
   `<challenge>.mac` sidecar (`fi-challenge-mac-v1`) under the `FI_ENFORCE_KEY`,
   and receipts verify the challenge MAC before accepting the sealed challenge.
-  Successful verification removes both the challenge and its MAC sidecar.
+  The MAC binds the key id from `FI_ENFORCE_KEY_ID` (default `default`). Successful
+  verification removes both the challenge and its MAC sidecar.
 
 ### Changed
 

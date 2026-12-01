@@ -189,7 +189,10 @@ pub fn run_cli() -> u8 {
                     Err(error) => return enforcement_failure(json, "E0706", error),
                 };
                 if let Some(key) = &enforcement_key {
-                    if let Err(error) = enforce::verify_challenge_mac(&challenge_path, key) {
+                    let key_id = enforcement_key_id();
+                    let verified =
+                        enforce::verify_challenge_mac(&challenge_path, key, &key_id);
+                    if let Err(error) = verified {
                         return enforcement_failure(json, "E0708", error);
                     }
                 }
@@ -330,7 +333,9 @@ pub fn run_cli() -> u8 {
                     return enforcement_failure(json, "E0701", error);
                 }
                 if let Some(key) = &enforcement_key {
-                    if let Err(error) = enforce::sign_challenge(&challenge_path, key) {
+                    let key_id = enforcement_key_id();
+                    let signed = enforce::sign_challenge(&challenge_path, key, &key_id);
+                    if let Err(error) = signed {
                         let _ = enforce::remove_challenge(&challenge_path);
                         return enforcement_failure(json, "E0706", error);
                     }
