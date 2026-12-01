@@ -344,7 +344,7 @@ pub fn sign_receipt(path: &Path, key: &str, key_id: &str) -> Result<(), String> 
     let text = format!("{RECEIPT_MAC_FORMAT}\nmac\t{mac}\nkey_id\t{key_id}\n");
     let mac_path = receipt_mac_path(path);
     fs::write(&mac_path, text)
-        .map_err(|error| format!("cannot write `{}`: {}", path.display(), mac_path.display()))
+        .map_err(|_| format!("cannot write `{}`: {}", path.display(), mac_path.display()))
 }
 
 pub fn verify_receipt_mac(path: &Path, key: &str, key_id: &str) -> Result<(), String> {
