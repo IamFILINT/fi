@@ -79,7 +79,7 @@ jobs:
             exit 1
           fi
           echo "$json"
-          grep -q '"status":"problem"' <<< "$json"
+          printf '%s' "$json" | grep -q '"status"[[:space:]]*:[[:space:]]*"problem"'
           problem="$tmp/.fi/enforce/bad.problem.txt"
           proof="$tmp/.fi/enforce/bad.proof.txt"
           test -f "$problem"
