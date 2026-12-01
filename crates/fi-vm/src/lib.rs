@@ -1402,7 +1402,10 @@ fn call_extern_unix(
         let args = arg_tys.iter().map(sig_name).collect::<Vec<_>>().join(", ");
         runtime_error(
             "R0102",
-            format!("unsupported extern signature: ({args}) -> {}", sig_name(ret)),
+            format!(
+                "unsupported extern signature: ({args}) -> {}",
+                sig_name(ret)
+            ),
         )
     }
 
@@ -1529,7 +1532,11 @@ fn call_extern_unix(
                 sym,
                 ret,
                 [i32, i32, i32],
-                [as_bool_i32!(args[0]), as_bool_i32!(args[1]), as_bool_i32!(args[2])]
+                [
+                    as_bool_i32!(args[0]),
+                    as_bool_i32!(args[1]),
+                    as_bool_i32!(args[2])
+                ]
             ),
             (T::Int, T::Float, T::Bool) => ret_call!(
                 sym,
@@ -1552,13 +1559,23 @@ fn call_extern_unix(
                 sym,
                 ret,
                 [i64, i64, i64, i64],
-                [as_i64!(args[0]), as_i64!(args[1]), as_i64!(args[2]), as_i64!(args[3])]
+                [
+                    as_i64!(args[0]),
+                    as_i64!(args[1]),
+                    as_i64!(args[2]),
+                    as_i64!(args[3])
+                ]
             ),
             (T::Float, T::Float, T::Float, T::Float) => ret_call!(
                 sym,
                 ret,
                 [f64, f64, f64, f64],
-                [as_f64!(args[0]), as_f64!(args[1]), as_f64!(args[2]), as_f64!(args[3])]
+                [
+                    as_f64!(args[0]),
+                    as_f64!(args[1]),
+                    as_f64!(args[2]),
+                    as_f64!(args[3])
+                ]
             ),
             (T::Bool, T::Bool, T::Bool, T::Bool) => ret_call!(
                 sym,
