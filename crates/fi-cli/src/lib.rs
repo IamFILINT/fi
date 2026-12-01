@@ -1065,7 +1065,9 @@ fn print_help() {
     println!(
         "  fi test <file.fi> [--allow-ffi] [--allow-ffi-lib <path>]    run source-level test blocks"
     );
-    println!("  fi enforce <file.fi> [--proof <file>] [--json] [--allow-ffi] [--allow-ffi-lib <path>]");
+    println!(
+        "  fi enforce <file.fi> [--proof <file>] [--json] [--allow-ffi] [--allow-ffi-lib <path>]"
+    );
     println!(
         "                             fail-closed enforcement gate with readable problem/proof"
     );
