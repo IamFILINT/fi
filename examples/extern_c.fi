@@ -4,7 +4,7 @@ extern "C" from "./libffi_math.so" {
     fn negate_bool(v: bool) -> bool;
 }
 
-fn main() -> int effects ffi {
+fn main() -> int effects ffi, io {
     let a: int = add_i64(20, 22);
     let b: float = add_f64(1.5, 2.0);
     let c: bool = negate_bool(false);
