@@ -338,8 +338,12 @@ mod tests {
         assert!(explain("E0301").is_some());
         assert!(explain("E0312").is_some());
         assert!(explain("E0701").is_some());
+        assert!(explain("E0801").is_some());
+        assert!(explain("E0802").is_some());
         assert!(explain("R0013").is_some());
         assert!(explain("R0014").is_some());
+        assert!(explain("R0101").is_some());
+        assert!(explain("R0102").is_some());
         assert!(explain("Z9999").is_none());
     }
 }

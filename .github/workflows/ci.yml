@@ -34,6 +34,17 @@ jobs:
           echo "$output"
           echo "$output" | grep '"kind":"tool_call"'
           echo "$output" | grep '"kind":"tool_result"'
+      - name: Extern C ABI
+        run: |
+          set -euo pipefail
+          rustc --crate-type cdylib tests/fixtures/extern_c/ffi_math.rs -o ./libffi_math.so
+          cargo run --quiet --release -p fi-cli -- check examples/extern_c.fi
+          output=$(cargo run --quiet --release -p fi-cli -- run examples/extern_c.fi)
+          echo "$output"
+          case "$output" in
+            *"42"*"/"*"3.5"*"/"*"true"*) ;;
+            *) echo "unexpected extern output: $output"; exit 1 ;;
+          esac
       - name: Source-level tests
         run: cargo run --quiet --release -p fi-cli -- test examples/tests.fi
       - name: Check all examples

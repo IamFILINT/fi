@@ -1,0 +1,15 @@
+extern "C" from "./libffi_math.so" {
+    fn add_i64(a: int, b: int) -> int;
+    fn add_f64(a: float, b: float) -> float;
+    fn negate_bool(v: bool) -> bool;
+}
+
+fn main() -> int effects ffi {
+    let a: int = add_i64(20, 22);
+    let b: float = add_f64(1.5, 2.0);
+    let c: bool = negate_bool(false);
+    print(a);
+    print(b);
+    print(c);
+    a
+}
