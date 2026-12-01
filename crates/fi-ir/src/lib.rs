@@ -66,15 +66,23 @@ pub enum Op {
     Call { name: String, argc: u16 },
     Ret,
     Trace(String),
-    TensorFill { dims: Vec<usize> },
-    TensorNew { dims: Vec<usize> },
+    TensorFill {
+        dims: Vec<usize>,
+    },
+    TensorNew {
+        dims: Vec<usize>,
+    },
     TensorAdd,
     TensorSum,
     TensorShape,
     And,
     Or,
-    Assert { message: String },
-    Check { message: String },
+    Assert {
+        message: String,
+    },
+    Check {
+        message: String,
+    },
     GetField(String),
     CallExtern {
         lib: String,
