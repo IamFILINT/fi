@@ -153,7 +153,7 @@ pub fn run_cli() -> u8 {
                 if program.tests.is_empty() {
                     return enforcement_failure(json, "E0704", "no tests found");
                 }
-                let (failed, passed) = run_program_tests(&program);
+                let (failed, passed) = run_program_tests(&program, json);
                 if failed > 0 {
                     return enforcement_failure(json, "E0704", format!("{failed} test(s) failed"));
                 }
@@ -261,7 +261,7 @@ pub fn run_cli() -> u8 {
                 .iter()
                 .map(|test| test.name.clone())
                 .collect::<Vec<_>>();
-            let (failed, _) = run_program_tests(&program);
+            let (failed, _) = run_program_tests(&program, json);
             if failed > 0 {
                 return enforcement_failure(json, "E0704", format!("{failed} test(s) failed"));
             }
@@ -475,7 +475,7 @@ fn analyze_source(source: &str) -> (Option<fi_syntax::Program>, DiagnosticBag) {
     (Some(program), diagnostics)
 }
 
-fn run_program_tests(program: &SyntaxProgram) -> (usize, HashSet<String>) {
+fn run_program_tests(program: &SyntaxProgram, quiet: bool) -> (usize, HashSet<String>) {
     let bytecode = fi_codegen::compile(program);
     let mut failed = 0;
     let mut passed = HashSet::new();
@@ -486,7 +486,9 @@ fn run_program_tests(program: &SyntaxProgram) -> (usize, HashSet<String>) {
             &VmOptions::default(),
         ) {
             Ok(_) => {
-                println!("fi: test `{}` ... ok", test.name);
+                if !quiet {
+                    println!("fi: test `{}` ... ok", test.name);
+                }
                 passed.insert(test.name.clone());
             }
             Err(diagnostic) => {

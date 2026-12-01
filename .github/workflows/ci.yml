@@ -86,6 +86,10 @@ jobs:
           json="$(cargo run --quiet --release -p fi-cli -- enforce "$tmp/bad.fi" --receipt "$tmp/receipt" --json)"
           echo "$json"
           echo "$json" | grep -q '"status":"passed"'
+          if echo "$json" | grep -q 'fi: test'; then
+            echo "JSON output was polluted by test logs"
+            exit 1
+          fi
           test ! -f "$challenge"
           rm -rf "$tmp" .fi
       - name: Optimize prompts
