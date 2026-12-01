@@ -90,7 +90,7 @@ jobs:
           fn main() -> int { 1 }
           FI
           sed -i 's/TODO_new_test_name/regression/g' "$proof"
-          python3 -c "import hashlib,sys; p=sys.argv[1]; t=open(p).read().splitlines(); t=t[:-1] if t and t[-1].startswith('seal\\t') else t; f=[l for l in t if not l.startswith('#')]; s=hashlib.sha256('\\n'.join(f).encode()).hexdigest(); open(p,'w').write('\\n'.join(t+[f'seal\\t{s}'])+'\\n')" "$proof"
+          python3 -c "import hashlib,sys; proof,src=sys.argv[1],sys.argv[2]; sh=hashlib.sha256(open(src,'rb').read()).hexdigest(); t=open(proof).read().splitlines(); t=t[:-1] if t and t[-1].startswith('seal\\t') else t; t=[(f'source\\t{sh}' if l.startswith('source\\t') else l) for l in t]; f=[l for l in t if not l.startswith('#')]; s=hashlib.sha256('\\n'.join(f).encode()).hexdigest(); open(proof,'w').write('\\n'.join(t+[f'seal\\t{s}'])+'\\n')" "$proof" "$tmp/bad.fi"
           json="$(FI_ENFORCE_KEY="$key" cargo run --quiet --release -p fi-cli -- enforce "$tmp/bad.fi" --json)" || { echo "FAILED:$?"; echo "$json"; exit 1; }
           echo "$json"
           case "$json" in *'"status":"passed"'*|*'"status": "passed"'*) ;; *) echo "unexpected json: $json"; exit 1;; esac
