@@ -1415,16 +1415,16 @@ fn call_extern_unix(
     ) -> Result<Value, Diagnostic> {
         Ok(match ret {
             fi_ir::ExternType::Int => {
-                Value::Int(std::mem::transmute::<_, extern "C" fn() -> i64>(sym)())
+                Value::Int(std::mem::transmute::<*mut std::ffi::c_void, extern "C" fn() -> i64>(sym)())
             }
             fi_ir::ExternType::Float => {
-                Value::Float(std::mem::transmute::<_, extern "C" fn() -> f64>(sym)())
+                Value::Float(std::mem::transmute::<*mut std::ffi::c_void, extern "C" fn() -> f64>(sym)())
             }
             fi_ir::ExternType::Bool => {
-                Value::Bool(std::mem::transmute::<_, extern "C" fn() -> i32>(sym)() != 0)
+                Value::Bool(std::mem::transmute::<*mut std::ffi::c_void, extern "C" fn() -> i32>(sym)() != 0)
             }
             fi_ir::ExternType::Unit => {
-                std::mem::transmute::<_, extern "C" fn()>(sym)();
+                std::mem::transmute::<*mut std::ffi::c_void, extern "C" fn()>(sym)();
                 Value::Unit
             }
         })
@@ -1434,16 +1434,16 @@ fn call_extern_unix(
         ($sym:expr, $ret:expr, [ $($aty:ty),* ], [ $($av:expr),* ]) => {{
             match $ret {
                 fi_ir::ExternType::Int => Value::Int(
-                    std::mem::transmute::<_, extern "C" fn($($aty),*) -> i64>($sym)($($av),*),
+                    std::mem::transmute::<*mut std::ffi::c_void, extern "C" fn($($aty),*) -> i64>($sym)($($av),*),
                 ),
                 fi_ir::ExternType::Float => Value::Float(
-                    std::mem::transmute::<_, extern "C" fn($($aty),*) -> f64>($sym)($($av),*),
+                    std::mem::transmute::<*mut std::ffi::c_void, extern "C" fn($($aty),*) -> f64>($sym)($($av),*),
                 ),
                 fi_ir::ExternType::Bool => Value::Bool(
-                    std::mem::transmute::<_, extern "C" fn($($aty),*) -> i32>($sym)($($av),*) != 0,
+                    std::mem::transmute::<*mut std::ffi::c_void, extern "C" fn($($aty),*) -> i32>($sym)($($av),*) != 0,
                 ),
                 fi_ir::ExternType::Unit => {
-                    std::mem::transmute::<_, extern "C" fn($($aty),*)>($sym)($($av),*);
+                    std::mem::transmute::<*mut std::ffi::c_void, extern "C" fn($($aty),*)>($sym)($($av),*);
                     Value::Unit
                 }
             }
