@@ -144,7 +144,14 @@ pub fn run_cli() -> u8 {
             if let Some(receipt_path) = receipt_path {
                 let challenge = match enforce::read_challenge(&challenge_path) {
                     Ok(challenge) => challenge,
-                    Err(error) => return enforcement_failure(json, "E0705", error),
+                    Err(error) => {
+                        let code = if challenge_path.exists() {
+                            "E0702"
+                        } else {
+                            "E0705"
+                        };
+                        return enforcement_failure(json, code, error);
+                    }
                 };
                 let receipt = match enforce::read_receipt(Path::new(&receipt_path)) {
                     Ok(receipt) => receipt,
