@@ -831,12 +831,6 @@ fn enforcement_error_code(error: &str) -> &'static str {
     let lower = error.to_ascii_lowercase();
     if lower.starts_with("toolchain mismatch") {
         "E0703"
-    } else if lower.contains("challenge mismatch")
-        || lower.contains("source mismatch")
-        || lower.contains("attestation")
-        || lower.contains("receipt hash")
-    {
-        "E0707"
     } else if lower.contains("missing resolution")
         || lower.contains("duplicate resolution")
         || lower.contains("unknown diagnostic id")
