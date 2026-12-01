@@ -76,6 +76,15 @@ pub enum Op {
     Assert { message: String },
     Check { message: String },
     GetField(String),
+    CallExtern { lib: String, symbol: String, args: Vec<ExternType>, ret: ExternType },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ExternType {
+    Int,
+    Float,
+    Bool,
+    Unit,
 }
 
 #[derive(Clone, Debug)]
@@ -221,6 +230,26 @@ fn encode_op(writer: &mut Writer, op: &Op) {
         Op::GetField(name) => {
             writer.u8(32);
             writer.string(name);
+        }
+        Op::CallExtern { lib, symbol, args, ret } => {
+            writer.u8(33);
+            writer.string(lib);
+            writer.string(symbol);
+            writer.u16(args.len() as u16);
+            for a in args {
+                writer.u8(match a {
+                    ExternType::Int => 1,
+                    ExternType::Float => 2,
+                    ExternType::Bool => 3,
+                    ExternType::Unit => 4,
+                });
+            }
+            writer.u8(match ret {
+                ExternType::Int => 1,
+                ExternType::Float => 2,
+                ExternType::Bool => 3,
+                ExternType::Unit => 4,
+            });
         }
     }
 }

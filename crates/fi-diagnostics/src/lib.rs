@@ -242,6 +242,8 @@ pub const DIAGNOSTIC_CATALOG: &[(&str, &str)] = &[
     ("E0707", "Enforcement attestation does not match the receipt. Recreate the attestation from the verified receipt."),
     ("E0708", "Missing or invalid challenge MAC. Let CI create the challenge with `FI_ENFORCE_KEY` set, or unset the key for local checks."),
     ("E0709", "Missing or invalid receipt MAC. Let CI sign the receipt with `FI_ENFORCE_KEY`, or unset the key for local checks."),
+    ("E0801", "Unsupported extern ABI. Phase B supports only `extern "C" from "..." { ... }`."),
+    ("E0802", "Unsupported extern type. Phase B extern supports int, float, bool, and unit in C ABI signatures."),
     ("R0001", "Stack underflow inside the Fi VM. This usually indicates a compiler bug."),
     ("R0002", "Invalid runtime operand. A value of the wrong kind reached an operation."),
     ("R0003", "Unknown function in bytecode. Rebuild the program from source."),
@@ -256,6 +258,8 @@ pub const DIAGNOSTIC_CATALOG: &[(&str, &str)] = &[
     ("R0012", "Invalid schema or field access. Use a declared record schema and an existing field."),
     ("R0013", "Invalid tool call. `ask_tool` expects a valid tool set from `tools(...)`, which must name compiled tool declarations."),
     ("R0014", "Integer overflow. Fi reports overflow from division and remainder instead of wrapping."),
+    ("R0101", "Extern library load/symbol lookup failed. Check the library path, ABI, and exported symbol name."),
+    ("R0102", "Extern call failed due to unsupported or mismatched signature/types at runtime."),
 ];
 
 pub fn explain(code: &str) -> Option<&'static str> {

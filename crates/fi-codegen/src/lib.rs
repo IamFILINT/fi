@@ -4,7 +4,7 @@ use fi_ir::{
     test_function_name, tool_function_name, Function as IrFunction, Op, Program as IrProgram, Value,
 };
 use fi_syntax::{
-    BinOp, Block, Expr, Function, Ident, Program, RecordDecl, Stmt, TestDecl, ToolDecl, TypeKind,
+    BinOp, Block, Expr, ExternBlock, Function, Ident, Program, RecordDecl, Stmt, TestDecl, ToolDecl, TypeKind,
     TypeRef, UnOp,
 };
 
@@ -52,6 +52,12 @@ pub fn compile(program: &Program) -> IrProgram {
     for tool in &program.tools {
         let compiled = Compiler::new(&schemas, &prompts, &tools).tool(tool);
         result.functions.insert(compiled.name.clone(), compiled);
+    }
+    for ext in &program.externs {
+        for func in &ext.functions {
+            let compiled = compile_extern(ext, func);
+            result.functions.insert(compiled.name.clone(), compiled);
+        }
     }
     result
 }
@@ -658,5 +664,33 @@ mod tests {
         };
         assert!(matches!(&*callee, Expr::Var(id) if id.name == "helper"));
         assert!(matches!(&args[0], Expr::Str(value, _) if value == "argument"));
+    }
+}
+
+
+fn compile_extern(ext: &ExternBlock, func: &fi_syntax::ExternFunction) -> IrFunction {
+    let mut code = Vec::new();
+    for i in 0..func.params.len() {
+        code.push(Op::Load(i as u16));
+    }
+    let args = func.params.iter().map(|p| extern_type(&p.ty)).collect();
+    let ret = extern_type(&func.ret);
+    code.push(Op::CallExtern {
+        lib: ext.library.clone(),
+        symbol: func.name.name.clone(),
+        args,
+        ret,
+    });
+    code.push(Op::Ret);
+    IrFunction { name: func.name.name.clone(), slots: func.params.len() as u16, code }
+}
+
+fn extern_type(ty: &TypeRef) -> fi_ir::ExternType {
+    match &ty.kind {
+        TypeKind::Int => fi_ir::ExternType::Int,
+        TypeKind::Float => fi_ir::ExternType::Float,
+        TypeKind::Bool => fi_ir::ExternType::Bool,
+        TypeKind::Unit => fi_ir::ExternType::Unit,
+        _ => fi_ir::ExternType::Int,
     }
 }

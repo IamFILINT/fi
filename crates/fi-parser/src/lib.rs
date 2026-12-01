@@ -353,7 +353,7 @@ impl Parser {
                         Some(effect) => effects.push(effect),
                         None => self.diagnostics.push(
                             Diagnostic::error("E0402", format!("unknown effect `{}`", name))
-                                .label(token.span, "valid effects are `io` and `agent`"),
+                                .label(token.span, "valid effects are `io`, `agent`, and `ffi`"),
                         ),
                     }
                 }
@@ -361,10 +361,14 @@ impl Parser {
                     self.pos += 1;
                     effects.push(Effect::Agent);
                 }
+                TokenKind::Ffi => {
+                    self.pos += 1;
+                    effects.push(Effect::Ffi);
+                }
                 _ => {
                     self.diagnostics.push(
                         Diagnostic::error("E0202", "expected effect name")
-                            .label(token.span, "write `io` or `agent`"),
+                            .label(token.span, "write `io`, `agent`, or `ffi`"),
                     );
                     break;
                 }
@@ -1107,5 +1111,16 @@ mod tests {
     fn reports_tensor_dimension_syntax_errors_as_parser_errors() {
         let (_, errors) = parse_source("fn f() -> tensor[0] { [1.0] }");
         assert!(errors.render_all("", "t.fi").contains("E0202"));
+    }
+
+    #[test]
+    fn parses_extern_c_block() {
+        let (program, errors) = parse_source(
+            "extern \"C\" from \"libm.so.6\" { fn sqrt(x: float) -> float; }\nfn main() -> float { sqrt(4.0) }",
+        );
+        assert!(!errors.has_errors(), "{}", errors.render_all("", "t.fi"));
+        assert_eq!(program.externs.len(), 1);
+        assert_eq!(program.externs[0].abi, "C");
+        assert_eq!(program.externs[0].functions[0].name.name, "sqrt");
     }
 }
