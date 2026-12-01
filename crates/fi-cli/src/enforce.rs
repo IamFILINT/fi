@@ -344,7 +344,8 @@ pub fn proof_template(problem: &Problem) -> String {
         out.push_str(&format!("evidence\t{}\ttest\tTODO_new_test_name\n", d.id));
     }
     let body = out.trim_end().to_string();
-    let seal = sha256_hex(body.as_bytes());
+    let lines = body.lines().map(str::to_string).collect::<Vec<_>>();
+    let seal = seal_lines(&lines);
     format!("{body}\nseal\t{seal}\n")
 }
 
