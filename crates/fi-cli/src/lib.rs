@@ -121,7 +121,8 @@ pub fn run_cli() -> u8 {
                 return code;
             }
             let json = args.iter().any(|arg| arg == "--json");
-            let require_key = args.iter().any(|arg| arg == "--require-key") || enforcement_trusted_mode();
+            let require_key =
+                args.iter().any(|arg| arg == "--require-key") || enforcement_trusted_mode();
             let receipt_path = match flag_path(&args, "--receipt") {
                 Ok(path) => path,
                 Err(message) => {
