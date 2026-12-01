@@ -504,6 +504,16 @@ pub fn verify_proof(
     errors
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Approval {
+    pub key_id: String,
+    pub toolchain: String,
+    pub problem: String,
+    pub source: String,
+    pub proof_hash: String,
+    pub mac: String,
+}
+
 pub fn approval_for(proof: &Proof, proof_text: &str, key: &str, key_id: &str) -> String {
     let mut lines = vec![
         APPROVAL_FORMAT.to_string(),
@@ -520,12 +530,76 @@ pub fn approval_for(proof: &Proof, proof_text: &str, key: &str, key_id: &str) ->
     out
 }
 
+pub fn parse_approval(text: &str) -> Result<Approval, String> {
+    let lines = text.lines().map(str::to_string).collect::<Vec<_>>();
+    if lines.first().map(|l| l.as_str()) != Some(APPROVAL_FORMAT) {
+        return Err("not a fi approval file".to_string());
+    }
+    let mut key_id = String::new();
+    let mut toolchain = String::new();
+    let mut problem = String::new();
+    let mut source = String::new();
+    let mut proof_hash = String::new();
+    let mut mac = String::new();
+    for line in lines.iter().skip(1) {
+        let fields = line.split('\t').collect::<Vec<_>>();
+        match fields.first().copied() {
+            Some("key_id") if fields.len() == 2 => key_id = unescape(fields[1])?,
+            Some("toolchain") if fields.len() == 2 => toolchain = unescape(fields[1])?,
+            Some("problem") if fields.len() == 2 => problem = fields[1].to_string(),
+            Some("source") if fields.len() == 2 => source = fields[1].to_string(),
+            Some("proof") if fields.len() == 2 => proof_hash = fields[1].to_string(),
+            Some("mac") if fields.len() == 2 => mac = fields[1].to_string(),
+            _ => return Err(format!("invalid approval line `{line}`")),
+        }
+    }
+    if [key_id.as_str(), toolchain.as_str(), problem.as_str(), source.as_str(), proof_hash.as_str(), mac.as_str()]
+        .iter()
+        .any(|v| v.is_empty())
+    {
+        return Err("approval is missing required fields".to_string());
+    }
+    Ok(Approval { key_id, toolchain, problem, source, proof_hash, mac })
+}
+
+pub fn verify_approval(
+    approval: &Approval,
+    proof: &Proof,
+    proof_text: &str,
+    key: Option<&str>,
+) -> Result<(), String> {
+    if approval.toolchain != proof.toolchain
+        || approval.problem != proof.problem
+        || approval.source != proof.source
+    {
+        return Err("approval does not match proof".to_string());
+    }
+    let expected_hash = sha256_hex(proof_text.as_bytes());
+    if !constant_time_eq(&approval.proof_hash, &expected_hash) {
+        return Err("approval proof hash mismatch".to_string());
+    }
+    if let Some(key) = key {
+        let expected = approval_for(proof, proof_text, key, &approval.key_id);
+        let expected = parse_approval(&expected)?;
+        if !constant_time_eq(&approval.mac, &expected.mac) {
+            return Err("approval MAC mismatch".to_string());
+        }
+    }
+    Ok(())
+}
+
 pub fn write_approval(path: &Path, text: &str) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)
             .map_err(|e| format!("cannot create `{}`: {e}", parent.display()))?;
     }
     fs::write(path, text).map_err(|e| format!("cannot write `{}`: {e}", path.display()))
+}
+
+pub fn read_approval(path: &Path) -> Result<Approval, String> {
+    let text =
+        fs::read_to_string(path).map_err(|e| format!("cannot read `{}`: {e}", path.display()))?;
+    parse_approval(&text)
 }
 
 pub fn json_escape(value: &str) -> String {

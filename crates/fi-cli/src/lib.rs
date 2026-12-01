@@ -274,6 +274,7 @@ pub fn run_cli() -> u8 {
                 return 1;
             }
 
+            let key_id = enforcement_key_id();
             let approval_ok = if trusted {
                 let Some(key) = key.as_ref() else {
                     return enforcement_failure(
@@ -282,22 +283,38 @@ pub fn run_cli() -> u8 {
                         format!("{} is required in trusted mode", enforce::KEY_ENV),
                     );
                 };
-                let key_id = enforcement_key_id();
                 let text = enforce::approval_for(&proof, &proof_text, key, &key_id);
                 if let Err(e) = enforce::write_approval(&approval_path, &text) {
                     return enforcement_failure(json, "E0706", e);
                 }
-                true
-            } else if key.is_some() {
-                let key = key.as_ref().unwrap();
-                let key_id = enforcement_key_id();
+                match enforce::read_approval(&approval_path)
+                    .and_then(|a| enforce::verify_approval(&a, &proof, &proof_text, Some(key)))
+                {
+                    Ok(()) => true,
+                    Err(e) => {
+                        return enforcement_failure(json, "E0707", e);
+                    }
+                }
+            } else if let Some(key) = key.as_ref() {
                 let text = enforce::approval_for(&proof, &proof_text, key, &key_id);
                 if let Err(e) = enforce::write_approval(&approval_path, &text) {
                     return enforcement_failure(json, "E0706", e);
                 }
-                true
+                match enforce::read_approval(&approval_path)
+                    .and_then(|a| enforce::verify_approval(&a, &proof, &proof_text, Some(key)))
+                {
+                    Ok(()) => true,
+                    Err(e) => return enforcement_failure(json, "E0707", e),
+                }
+            } else if approval_path.exists() {
+                match enforce::read_approval(&approval_path)
+                    .and_then(|a| enforce::verify_approval(&a, &proof, &proof_text, None))
+                {
+                    Ok(()) => true,
+                    Err(e) => return enforcement_failure(json, "E0707", e),
+                }
             } else {
-                approval_path.exists()
+                false
             };
 
             if !approval_ok {
