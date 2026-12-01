@@ -115,7 +115,12 @@ pub fn run_cli() -> u8 {
             let receipt_path = match receipt_index {
                 Some(index) => match args.get(index + 1) {
                     Some(path) => Some(path.clone()),
-                    None => return usage("--receipt needs a path"),
+                    None => {
+                        if json {
+                            return enforcement_failure(json, "E0702", "--receipt needs a path");
+                        }
+                        return usage("--receipt needs a path");
+                    }
                 },
                 None => None,
             };
@@ -123,9 +128,15 @@ pub fn run_cli() -> u8 {
                 .first()
                 .cloned()
             else {
+                if json {
+                    return enforcement_failure(json, "E0704", "enforce needs a source file");
+                }
                 return usage("enforce needs a source file");
             };
             let Ok(source) = fs::read_to_string(&path) else {
+                if json {
+                    return enforcement_failure(json, "E0704", format!("cannot read `{}`", path));
+                }
                 return fail(format!("cannot read `{}`", path));
             };
             let (program, diagnostics) = analyze_source(&source);
