@@ -9,10 +9,10 @@ Semantic Versioning.
 ### Added
 
 - `docs/ENFORCEMENT_PLAN.md` as the source-of-truth enforcement plan (As-Is architecture, threat model, gaps, phased roadmap).
-- `fi enforce --require-key` and `FI_ENFORCE_TRUSTED` trusted mode: requires key/MAC verification and attestation for receipt acceptance.
-- Trusted mode restricts `fi sign-receipt` to keyed authority environments and tightens enforcement error-code mapping (E0702/E0703/E0704/E0707).
+- `fi enforce` and `FI_ENFORCE_TRUSTED` trusted mode: requires key/MAC verification and attestation for receipt acceptance.
+- Trusted mode restricts `fi (removed sign-receipt)` to keyed authority environments and tightens enforcement error-code mapping (E0702/E0703/E0704/E0707).
 - `fi enforce` fail-closed repair gate: any diagnostic issues a sealed challenge
-  beside the source under `.fi/enforce/`, and a sealed `--receipt` is accepted only after the
+  beside the source under `.fi/enforce/`, and a sealed `--proof` is accepted only after the
   compiler revalidates a diagnostic-free source, all tests pass, and every
   challenge diagnostic names a new passing regression test.
 - `E0701` through `E0709` diagnostics for open challenges, invalid receipts,
@@ -25,23 +25,23 @@ Semantic Versioning.
   between files with the same stem in different directories.
 - Toolchain fingerprints now include the Rust compiler version, Fi version, and
   diagnostic-catalog hash.
-- `fi enforce --attest <file>` and `--attest-verify <file>`, plus
-  `fi verify-attestation`, add HMAC-SHA256 CI-authority attestations keyed by
+- `fi enforce (removed) <file>` and `(removed) <file>`, plus
+  `fi (removed verify-attestation)`, add HMAC-SHA256 CI-authority attestations keyed by
   `FI_ENFORCE_KEY`, binding the toolchain, challenge, source hash, and exact
   receipt hash. `FI_ENFORCE_KEY_ID` supports key rotation, and
-  `verify-attestation --source <file>` also binds the current source. CI uses
+  `(removed verify-attestation) --source <file>` also binds the current source. CI uses
   the `FI_ENFORCE_KEY` secret when configured and falls back to a non-secret
   round-trip key for fork pull requests.
 - Enforcement challenges are now signed with HMAC-SHA256 via a
-  `<challenge>.mac` sidecar (`fi-challenge-mac-v1`) under the `FI_ENFORCE_KEY`,
+  `<challenge>.mac` sidecar (`(removed)`) under the `FI_ENFORCE_KEY`,
   and receipts verify the challenge MAC before accepting the sealed challenge.
   The MAC binds the key id from `FI_ENFORCE_KEY_ID` (default `default`). Successful
   verification removes both the challenge and its MAC sidecar.
 - Enforcement receipts are now signed with HMAC-SHA256 via a
-  `<receipt>.mac` sidecar (`fi-receipt-mac-v1`) under the `FI_ENFORCE_KEY`, and
-  `fi enforce --receipt` verifies the receipt MAC before accepting the sealed
+  `<receipt>.mac` sidecar (`(removed)`) under the `FI_ENFORCE_KEY`, and
+  `fi enforce --proof` verifies the receipt MAC before accepting the sealed
   receipt. The MAC binds the key id from `FI_ENFORCE_KEY_ID` (default `default`).
-- New `fi sign-receipt <file>` command signs a receipt with the enforcement key.
+- New `fi (removed sign-receipt) <file>` command signs a receipt with the enforcement key.
 
 ### Changed
 

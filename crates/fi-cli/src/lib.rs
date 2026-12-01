@@ -107,494 +107,152 @@ pub fn run_cli() -> u8 {
             }
         }
         "enforce" => {
-            if let Err(code) = validate_flags(
-                &args,
-                &[
-                    "--receipt",
-                    "--attest",
-                    "--attest-verify",
-                    "--json",
-                    "--require-key",
-                ],
-                &["--receipt", "--attest", "--attest-verify"],
-            ) {
+            if let Err(code) = validate_flags(&args, &["--proof", "--json"], &["--proof"]) {
                 return code;
             }
             let json = args.iter().any(|arg| arg == "--json");
-            let require_key =
-                args.iter().any(|arg| arg == "--require-key") || enforcement_trusted_mode();
-            let receipt_path = match flag_path(&args, "--receipt") {
+            let proof_arg = match flag_path(&args, "--proof") {
                 Ok(path) => path,
-                Err(message) => {
-                    if json {
-                        return enforcement_failure(json, "E0702", message);
-                    }
-                    return usage(&message);
-                }
+                Err(message) => return enforcement_failure(json, "E0702", message),
             };
-            let attest_path = match flag_path(&args, "--attest") {
-                Ok(path) => path,
-                Err(message) => {
-                    if json {
-                        return enforcement_failure(json, "E0702", message);
-                    }
-                    return usage(&message);
-                }
-            };
-            let attest_verify_path = match flag_path(&args, "--attest-verify") {
-                Ok(path) => path,
-                Err(message) => {
-                    if json {
-                        return enforcement_failure(json, "E0702", message);
-                    }
-                    return usage(&message);
-                }
-            };
-            if attest_path.is_some() && attest_verify_path.is_some() {
-                return enforcement_failure(
-                    json,
-                    "E0702",
-                    "use only one of --attest or --attest-verify",
-                );
-            }
-            if receipt_path.is_none() && (attest_path.is_some() || attest_verify_path.is_some()) {
-                return enforcement_failure(json, "E0702", "attestation requires --receipt");
-            }
-            let Some(path) = positional_args(
-                &args,
-                "enforce",
-                &["--receipt", "--attest", "--attest-verify"],
-            )
-            .first()
-            .cloned() else {
-                if json {
-                    return enforcement_failure(json, "E0704", "enforce needs a source file");
-                }
-                return usage("enforce needs a source file");
+            let Some(path) = positional_args(&args, "enforce", &["--proof"])
+                .first()
+                .cloned()
+            else {
+                return enforcement_failure(json, "E0704", "enforce needs a source file");
             };
             let Ok(source) = fs::read_to_string(&path) else {
-                if json {
-                    return enforcement_failure(json, "E0704", format!("cannot read `{}`", path));
-                }
-                return fail(format!("cannot read `{}`", path));
+                return enforcement_failure(json, "E0704", format!("cannot read `{}`", path));
             };
             let (program, diagnostics) = analyze_source(&source);
-            let challenge_path = enforce::challenge_path(&path);
-            if let Some(receipt_path) = receipt_path {
-                let challenge = match enforce::read_challenge(&challenge_path) {
-                    Ok(challenge) => challenge,
-                    Err(error) => {
-                        let code = if challenge_path.exists() {
-                            "E0702"
-                        } else {
-                            "E0705"
-                        };
-                        return enforcement_failure(json, code, error);
-                    }
-                };
-                let enforcement_key = match enforcement_key_optional() {
-                    Ok(key) => key,
-                    Err(error) => return enforcement_failure(json, "E0706", error),
-                };
-                if let Some(key) = &enforcement_key {
-                    let key_id = enforcement_key_id();
-                    let verified = enforce::verify_challenge_mac(&challenge_path, key, &key_id);
-                    if let Err(error) = verified {
-                        return enforcement_failure(json, "E0708", error);
-                    }
-                } else if require_key {
-                    return enforcement_failure(
-                        json,
-                        "E0708",
-                        format!(
-                            "{} is required to verify challenge MAC in trusted mode",
-                            enforce::KEY_ENV
-                        ),
-                    );
-                }
-                let (receipt, receipt_text) = match enforce::read_receipt(Path::new(&receipt_path))
-                {
-                    Ok(receipt) => receipt,
-                    Err(error) => return enforcement_failure(json, "E0702", error),
-                };
-                if let Some(key) = &enforcement_key {
-                    let key_id = enforcement_key_id();
-                    let receipt_verified =
-                        enforce::verify_receipt_mac(Path::new(&receipt_path), key, &key_id);
-                    if let Err(error) = receipt_verified {
-                        return enforcement_failure(json, "E0709", error);
-                    }
-                } else if require_key {
-                    return enforcement_failure(
-                        json,
-                        "E0709",
-                        format!(
-                            "{} is required to verify receipt MAC in trusted mode",
-                            enforce::KEY_ENV
-                        ),
-                    );
-                }
-                if !diagnostics.is_empty() {
-                    report(&diagnostics, &source, &path);
-                    return enforcement_failure(
-                        json,
-                        "E0704",
-                        format!("{} diagnostic(s) remain", diagnostics.len()),
-                    );
-                }
-                let Some(program) = program else {
-                    return enforcement_failure(json, "E0704", "source did not produce a program");
-                };
-                if program.tests.is_empty() {
-                    return enforcement_failure(json, "E0704", "no tests found");
-                }
-                let (failed, passed) = run_program_tests(&program, json);
-                if failed > 0 {
-                    return enforcement_failure(json, "E0704", format!("{failed} test(s) failed"));
-                }
-                let tests = program
-                    .tests
-                    .iter()
-                    .map(|test| test.name.clone())
-                    .collect::<Vec<_>>();
-                let errors = enforce::verify_receipt(
-                    &challenge,
-                    &receipt,
-                    &fi_diagnostics::toolchain_fingerprint(),
-                    &enforce::hash_source(&source),
-                    &tests,
-                    &passed,
-                );
-                if !errors.is_empty() {
-                    if json {
-                        let json_errors = errors
-                            .iter()
-                            .map(|error| (enforcement_error_code(error).to_string(), error.clone()))
-                            .collect::<Vec<_>>();
-                        println!("{}", enforce::errors_json(&json_errors));
-                    } else {
-                        for error in &errors {
-                            eprintln!("error[{}]: {error}", enforcement_error_code(error));
-                        }
-                    }
-                    return 1;
-                }
-                if let Some(path) = attest_path {
-                    let Some(key) = enforcement_key.as_ref() else {
-                        return enforcement_failure(
-                            json,
-                            "E0706",
-                            format!("{} is not set", enforce::KEY_ENV),
-                        );
-                    };
-                    let key_id = enforcement_key_id();
-                    let text = enforce::attestation_for(&receipt, &receipt_text, key, &key_id);
-                    if let Err(error) = enforce::write_attestation(Path::new(&path), &text) {
-                        return enforcement_failure(json, "E0706", error);
-                    }
-                } else if require_key {
-                    return enforcement_failure(
-                        json,
-                        "E0706",
-                        "attestation is required in trusted enforcement mode; use --attest <file>",
-                    );
-                }
-                if let Some(path) = attest_verify_path {
-                    let Some(key) = enforcement_key.as_ref() else {
-                        return enforcement_failure(
-                            json,
-                            "E0706",
-                            format!("{} is not set", enforce::KEY_ENV),
-                        );
-                    };
-                    let text = match fs::read_to_string(&path) {
-                        Ok(text) => text,
-                        Err(error) => {
-                            return enforcement_failure(
-                                json,
-                                "E0706",
-                                format!("cannot read `{}`: {error}", path),
-                            );
-                        }
-                    };
-                    let key_id = enforcement_key_id();
-                    let errors =
-                        enforce::verify_attestation(&text, &receipt, &receipt_text, key, &key_id);
-                    if !errors.is_empty() {
-                        if json {
-                            println!("{}", enforce::errors_json(&errors));
-                        } else {
-                            for (code, message) in &errors {
-                                eprintln!("error[{code}]: {message}");
-                            }
-                        }
-                        return 1;
-                    }
-                }
-                if let Err(error) = enforce::remove_challenge(&challenge_path) {
-                    eprintln!(
-                        "fi: warning: could not remove challenge `{}`: {}",
-                        challenge_path.display(),
-                        error
-                    );
-                }
-                if json {
-                    println!(
-                        "{}",
-                        enforce::passed_json(
-                            &enforce::hash_source(&source),
-                            &tests,
-                            Some(&challenge.id)
-                        )
-                    );
-                } else {
-                    println!("fi: enforcement gate passed for `{}`", path);
-                }
-                return 0;
-            }
+            let problem_path = enforce::problem_path(&path);
+            let proof_path = proof_arg
+                .as_ref()
+                .map(PathBuf::from)
+                .unwrap_or_else(|| enforce::proof_path(&path));
+            let approval_path = enforce::approval_path(&path);
+            let trusted = enforcement_trusted_mode();
+            let key = match enforcement_key_optional() {
+                Ok(k) => k,
+                Err(e) => return enforcement_failure(json, "E0706", e),
+            };
+
             if !diagnostics.is_empty() {
-                if challenge_path.exists() {
-                    return enforcement_failure(
-                        json,
-                        "E0701",
-                        format!(
-                            "open challenge `{}` exists; provide --receipt or remove it explicitly",
-                            challenge_path.display()
-                        ),
-                    );
-                }
-                let enforcement_key = match enforcement_key_optional() {
-                    Ok(key) => key,
-                    Err(error) => return enforcement_failure(json, "E0706", error),
-                };
-                let challenge = enforce::challenge_from(&source, program.as_ref(), &diagnostics);
-                if let Err(error) = enforce::write_challenge(&challenge_path, &challenge) {
-                    return enforcement_failure(json, "E0701", error);
-                }
-                if let Some(key) = &enforcement_key {
-                    let key_id = enforcement_key_id();
-                    let signed = enforce::sign_challenge(&challenge_path, key, &key_id);
-                    if let Err(error) = signed {
-                        let _ = enforce::remove_challenge(&challenge_path);
-                        return enforcement_failure(json, "E0706", error);
-                    }
-                } else if require_key {
-                    let _ = enforce::remove_challenge(&challenge_path);
-                    return enforcement_failure(
-                        json,
-                        "E0706",
-                        format!(
-                            "{} is required to sign challenges in trusted mode",
-                            enforce::KEY_ENV
-                        ),
-                    );
-                }
                 report(&diagnostics, &source, &path);
+                let problem = enforce::problem_from(&source, program.as_ref(), &diagnostics);
+                if let Err(e) = enforce::write_problem(&problem_path, &problem) {
+                    return enforcement_failure(json, "E0701", e);
+                }
+                if !proof_path.exists() {
+                    let template = enforce::proof_template(&problem);
+                    if let Err(e) = fs::create_dir_all(proof_path.parent().unwrap_or(Path::new(".")))
+                        .and_then(|_| fs::write(&proof_path, template))
+                    {
+                        return enforcement_failure(json, "E0701", format!("cannot write `{}`: {e}", proof_path.display()));
+                    }
+                }
                 if json {
-                    println!("{}", enforce::challenge_json(&challenge, &challenge_path));
+                    println!("{}", enforce::problem_json(&problem, &problem_path));
                 } else {
-                    eprintln!(
-                        "fi: enforcement challenge `{}` written to `{}`",
-                        challenge.id,
-                        challenge_path.display()
-                    );
-                    eprintln!(
-                        "fi: fix every diagnostic, add regression tests, then run `fi enforce {} --receipt <receipt>`",
-                        path
-                    );
+                    print_enforcement_checklist(&path, &problem, &problem_path, &proof_path, false, &[], &[], None);
                 }
                 return 1;
             }
-            if challenge_path.exists() {
-                return enforcement_failure(
-                    json,
-                    "E0701",
-                    format!(
-                        "open challenge `{}` exists; provide --receipt or remove it explicitly",
-                        challenge_path.display()
-                    ),
-                );
-            }
+
             let Some(program) = program else {
                 return enforcement_failure(json, "E0704", "source did not produce a program");
             };
-            if program.tests.is_empty() {
-                return enforcement_failure(
-                    json,
-                    "E0704",
-                    "no tests found; enforcement requires at least one test",
-                );
+            let tests = program.tests.iter().map(|t| t.name.clone()).collect::<Vec<_>>();
+            if tests.is_empty() {
+                if json {
+                    return enforcement_failure(json, "E0704", "no tests found; enforcement requires at least one test");
+                }
+                print_enforcement_checklist(&path, &enforce::problem_from(&source, Some(&program), &DiagnosticBag::new()), &problem_path, &proof_path, false, &[], &["no tests found; enforcement requires at least one test".to_string()], None);
+                return 1;
             }
-            let tests = program
-                .tests
-                .iter()
-                .map(|test| test.name.clone())
-                .collect::<Vec<_>>();
-            let (failed, _) = run_program_tests(&program, json);
+            let (failed, passed) = run_program_tests(&program, json);
             if failed > 0 {
                 return enforcement_failure(json, "E0704", format!("{failed} test(s) failed"));
             }
-            if json {
-                println!(
-                    "{}",
-                    enforce::passed_json(&enforce::hash_source(&source), &tests, None)
-                );
-            } else {
-                println!("fi: enforcement gate passed for `{}`", path);
-            }
-            0
-        }
-        "sign-receipt" => {
-            if let Err(code) = validate_flags(&args, &[], &[]) {
-                return code;
-            }
-            let positional = positional_args(&args, "sign-receipt", &[]);
-            let Some(path) = positional.first().cloned() else {
-                return usage("sign-receipt needs a receipt file");
-            };
-            let key = match enforcement_key_optional() {
-                Ok(Some(key)) => key,
-                Ok(None) => {
-                    if enforcement_trusted_mode() {
-                        return enforcement_failure(
-                            false,
-                            "E0706",
-                            format!(
-                                "{} is required to sign receipts in trusted mode",
-                                enforce::KEY_ENV
-                            ),
-                        );
-                    }
-                    return enforcement_failure(
-                        false,
-                        "E0706",
-                        format!("{} is not set", enforce::KEY_ENV),
-                    );
-                }
-                Err(error) => return enforcement_failure(false, "E0706", error),
-            };
-            let key_id = enforcement_key_id();
-            let result = enforce::sign_receipt(Path::new(&path), &key, &key_id);
-            if let Err(error) = result {
-                return enforcement_failure(false, "E0709", error);
-            }
-            println!("fi: signed receipt `{}` with key id `{}`", path, key_id);
-            0
-        }
-        "verify-attestation" => {
-            if let Err(code) = validate_flags(
-                &args,
-                &["--receipt", "--source", "--json"],
-                &["--receipt", "--source"],
-            ) {
-                return code;
-            }
-            let json = args.iter().any(|arg| arg == "--json");
-            let receipt_path = match flag_path(&args, "--receipt") {
-                Ok(Some(path)) => path,
-                Ok(None) => {
-                    return enforcement_failure(
-                        json,
-                        "E0702",
-                        "verify-attestation requires --receipt",
-                    );
-                }
-                Err(message) => {
-                    if json {
-                        return enforcement_failure(json, "E0702", message);
-                    }
-                    return usage(&message);
-                }
-            };
-            let source_path = match flag_path(&args, "--source") {
-                Ok(path) => path,
-                Err(message) => {
-                    if json {
-                        return enforcement_failure(json, "E0704", message);
-                    }
-                    return usage(&message);
-                }
-            };
-            let positional =
-                positional_args(&args, "verify-attestation", &["--receipt", "--source"]);
-            let Some(path) = positional.first().cloned() else {
+
+            if !problem_path.exists() {
                 if json {
-                    return enforcement_failure(
-                        json,
-                        "E0706",
-                        "verify-attestation needs an attestation file",
-                    );
+                    println!("{}", enforce::passed_json(&enforce::hash_source(&source), &tests, None));
+                } else {
+                    println!("fi: PASS `{}`", path);
+                    println!("  [x] Checks passed");
+                    println!("  [x] Tests passed ({} test(s))", tests.len());
+                    println!("  [ ] No open problem");
                 }
-                return usage("verify-attestation needs an attestation file");
+                return 0;
+            }
+
+            let problem = match enforce::read_problem(&problem_path) {
+                Ok(p) => p,
+                Err(e) => return enforcement_failure(json, "E0702", e),
             };
-            let text = match fs::read_to_string(&path) {
-                Ok(text) => text,
-                Err(error) => {
-                    return enforcement_failure(
-                        json,
-                        "E0706",
-                        format!("cannot read `{}`: {error}", path),
-                    );
+            let (proof, proof_text) = match enforce::read_proof(&proof_path) {
+                Ok(v) => v,
+                Err(e) => {
+                    if json { return enforcement_failure(json, "E0702", e); }
+                    print_enforcement_checklist(&path, &problem, &problem_path, &proof_path, false, &[], &[e], None);
+                    return 1;
                 }
             };
-            let (receipt, receipt_text) = match enforce::read_receipt(Path::new(&receipt_path)) {
-                Ok(receipt) => receipt,
-                Err(error) => return enforcement_failure(json, "E0702", error),
-            };
-            let key = match enforcement_key() {
-                Ok(key) => key,
-                Err(error) => return enforcement_failure(json, "E0706", error),
-            };
-            let key_id = enforcement_key_id();
-            let errors = enforce::verify_attestation(&text, &receipt, &receipt_text, &key, &key_id);
+            let errors = enforce::verify_proof(
+                &problem,
+                &proof,
+                &fi_diagnostics::toolchain_fingerprint(),
+                &enforce::hash_source(&source),
+                &tests,
+                &passed,
+            );
             if !errors.is_empty() {
                 if json {
-                    println!("{}", enforce::errors_json(&errors));
+                    let json_errors = errors.iter().map(|e| (enforcement_error_code(e).to_string(), e.clone())).collect::<Vec<_>>();
+                    println!("{}", enforce::errors_json(&json_errors));
                 } else {
-                    for (code, message) in &errors {
-                        eprintln!("error[{code}]: {message}");
-                    }
+                    print_enforcement_checklist(&path, &problem, &problem_path, &proof_path, false, &[], &errors, None);
                 }
                 return 1;
             }
-            if let Some(source_path) = source_path {
-                let source = match fs::read_to_string(&source_path) {
-                    Ok(source) => source,
-                    Err(error) => {
-                        return enforcement_failure(
-                            json,
-                            "E0704",
-                            format!("cannot read `{}`: {error}", source_path),
-                        );
-                    }
+
+            let approval_ok = if trusted {
+                let Some(key) = key.as_ref() else {
+                    return enforcement_failure(json, "E0706", format!("{} is required in trusted mode", enforce::KEY_ENV));
                 };
-                let source_hash = enforce::hash_source(&source);
-                if source_hash != receipt.source {
-                    let errors = vec![(
-                        "E0707".to_string(),
-                        format!(
-                            "source hash `{source_hash}` does not match receipt `{}`",
-                            receipt.source
-                        ),
-                    )];
-                    if json {
-                        println!("{}", enforce::errors_json(&errors));
-                    } else {
-                        for (code, message) in &errors {
-                            eprintln!("error[{code}]: {message}");
-                        }
-                    }
-                    return 1;
+                let key_id = enforcement_key_id();
+                let text = enforce::approval_for(&proof, &proof_text, key, &key_id);
+                if let Err(e) = enforce::write_approval(&approval_path, &text) {
+                    return enforcement_failure(json, "E0706", e);
                 }
+                true
+            } else if key.is_some() {
+                let key = key.as_ref().unwrap();
+                let key_id = enforcement_key_id();
+                let text = enforce::approval_for(&proof, &proof_text, key, &key_id);
+                if let Err(e) = enforce::write_approval(&approval_path, &text) {
+                    return enforcement_failure(json, "E0706", e);
+                }
+                true
+            } else {
+                approval_path.exists()
+            };
+
+            if !approval_ok {
+                let msg = "CI approval missing; run in CI with enforcement key configured".to_string();
+                if json { return enforcement_failure(json, "E0706", msg); }
+                print_enforcement_checklist(&path, &problem, &problem_path, &proof_path, false, &[], &[msg], None);
+                return 1;
+            }
+
+            if let Err(e) = enforce::remove_problem(&problem_path) {
+                eprintln!("fi: warning: could not remove problem `{}`: {e}", problem_path.display());
             }
             if json {
-                println!(
-                    "{{\"status\":\"passed\",\"attestation\":\"{}\",\"receipt\":\"{}\"}}",
-                    enforce::json_escape(&path),
-                    enforce::json_escape(&receipt_path)
-                );
+                println!("{}", enforce::passed_json(&enforce::hash_source(&source), &tests, Some(&problem.id)));
             } else {
-                println!("fi: attestation verified for `{}`", path);
+                print_enforcement_checklist(&path, &problem, &problem_path, &proof_path, true, &tests, &[], Some(&problem.id));
             }
             0
         }
@@ -829,22 +487,47 @@ fn run_program_tests(program: &SyntaxProgram, quiet: bool) -> (usize, HashSet<St
 
 fn enforcement_error_code(error: &str) -> &'static str {
     let lower = error.to_ascii_lowercase();
-    if lower.starts_with("toolchain mismatch") {
-        "E0703"
-    } else if lower.contains("missing resolution")
-        || lower.contains("duplicate resolution")
-        || lower.contains("unknown diagnostic id")
-        || lower.contains("must have status")
-        || lower.contains("must use verifier")
-        || lower.contains("needs at least one regression test")
-        || lower.contains("unknown test")
-        || lower.contains("failing test")
-        || lower.contains("new regression test")
-        || lower.contains("no diagnostics")
-    {
-        "E0704"
+    if lower.starts_with("toolchain mismatch") { "E0703" }
+    else if lower.contains("problem mismatch") || lower.contains("source mismatch") || lower.contains("approval") || lower.contains("proof hash") { "E0707" }
+    else if lower.contains("missing resolution") || lower.contains("duplicate resolution") || lower.contains("unknown diagnostic id") || lower.contains("must have status") || lower.contains("needs at least one regression test") || lower.contains("unknown test") || lower.contains("failing test") || lower.contains("new regression test") || lower.contains("no diagnostics") || lower.contains("no tests found") { "E0704" }
+    else { "E0702" }
+}
+
+fn print_enforcement_checklist(
+    path: &str,
+    problem: &enforce::Problem,
+    problem_path: &Path,
+    proof_path: &Path,
+    passed: bool,
+    tests: &[String],
+    errors: &[String],
+    problem_id: Option<&str>,
+) {
+    if passed {
+        println!("fi: PASS `{}`", path);
+        println!("  [x] Checks passed");
+        println!("  [x] Tests passed ({} test(s))", tests.len());
+        println!("  [x] Proof accepted{}", problem_id.map(|id| format!(" ({id})")).unwrap_or_default());
+        println!("  [x] CI approval present");
+        return;
+    }
+    println!("fi: FAIL `{}`", path);
+    let checks_ok = problem.diagnostics.is_empty();
+    println!("  [{}] Checks passed", if checks_ok { "x" } else { " " });
+    if !checks_ok {
+        for d in &problem.diagnostics {
+            println!("      - {} {}: {}", d.id, d.code, d.message);
+        }
+        println!("  [ ] Problem file: {}", problem_path.display());
+        println!("  [ ] Proof file: {}", proof_path.display());
+        println!("  Next: fix diagnostics, add regression test(s), update proof, run `fi enforce {}`", path);
     } else {
-        "E0702"
+        println!("  [x] Tests passed");
+        println!("  [ ] Proof accepted: {}", proof_path.display());
+        for e in errors {
+            println!("      - {e}");
+        }
+        println!("  Next: update proof and run `fi enforce {}`", path);
     }
 }
 
@@ -1206,13 +889,8 @@ fn print_help() {
     println!("usage:");
     println!("  fi check <file.fi>          check types, effects, and tensor shapes");
     println!("  fi test <file.fi>           run source-level test blocks");
-    println!("  fi enforce <file.fi> [--receipt <file>] [--attest <file> | --attest-verify <file>] [--json] [--require-key]");
-    println!(
-        "                             fail-closed repair gate, receipt, and attestation check"
-    );
-    println!("  fi sign-receipt <file>          sign a receipt with the enforcement key");
-    println!("  fi verify-attestation <file> --receipt <file> [--source <file>] [--json]");
-    println!("                             verify a CI-authority receipt attestation");
+    println!("  fi enforce <file.fi> [--proof <file>] [--json]");
+    println!("                             fail-closed enforcement gate with readable problem/proof");
     println!("  fi optimize <file.fi> [--write]");
     println!("                             score prompt candidates against test metrics");
     println!("  fi run <file.fi> [--trace] [--trace-jsonl] [--stream] [--seed N]");

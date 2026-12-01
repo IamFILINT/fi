@@ -59,8 +59,8 @@ cargo run -p fi-cli -- check examples/hello.fi
 cargo run -p fi-cli -- test examples/tests.fi
 cargo run -p fi-cli -- enforce examples/tests.fi
 cargo run -p fi-cli -- enforce examples/tests.fi --json
-FI_ENFORCE_KEY=ci-only-key-at-least-16-bytes cargo run -p fi-cli -- enforce examples/tests.fi --receipt receipt --attest receipt.attest
-FI_ENFORCE_KEY=ci-only-key-at-least-16-bytes cargo run -p fi-cli -- verify-attestation receipt.attest --receipt receipt --source examples/tests.fi
+# Fix diagnostics, add regression test, update .fi/enforce/tests.proof.txt, then:
+FI_ENFORCE_KEY=ci-only-key-at-least-16-bytes cargo run -p fi-cli -- enforce examples/tests.fi
 cargo run -p fi-cli -- optimize examples/optimize.fi
 cargo run -p fi-cli -- run examples/hello.fi
 cargo run -p fi-cli -- run examples/tools.fi --trace-jsonl --seed 0
@@ -83,7 +83,7 @@ cargo run -p fi-cli -- --version
 | `fi-ir` | bytecode and binary codec |
 | `fi-codegen` | AST to bytecode |
 | `fi-vm` | register-free stack VM and host builtins |
-| `fi-cli` | `fi check / test / enforce / verify-attestation / optimize / run / build / explain` |
+| `fi-cli` | `fi check / test / enforce / optimize / run / build / explain` |
 
 See [docs/VISION.md](docs/VISION.md) for the language/product north-star vision,
 [docs/spec.md](docs/spec.md) for the current language reference,

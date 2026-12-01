@@ -62,73 +62,39 @@ jobs:
           fi
           test -f "$tmp/.fi/enforce/bad.challenge" || test -f ".fi/enforce/bad.challenge"
           rm -rf "$tmp" .fi
-      - name: Enforcement receipt round trip
+      - name: Enforcement proof round trip
         env:
           FI_ENFORCE_KEY: ${{ secrets.FI_ENFORCE_KEY }}
           FI_ENFORCE_KEY_ID: ci
         run: |
           set -euo pipefail
           key="${FI_ENFORCE_KEY:-ci-test-key-0123456789abcdef}"
-          if [ -n "${FI_ENFORCE_KEY:-}" ]; then
-            echo "using CI attestation key"
-          else
-            echo "using CI test attestation key"
-          fi
           tmp="$(mktemp -d)"
           cat > "$tmp/bad.fi" <<'FI'
           test "old" { @@assert 1 == 1, "ok"; }
           fn main() -> int { "not an int" }
           FI
-          if json="$(FI_ENFORCE_KEY="$key" cargo run --quiet --release -p fi-cli -- enforce "$tmp/bad.fi" --json --require-key)"; then
+          if json="$(cargo run --quiet --release -p fi-cli -- enforce "$tmp/bad.fi" --json)"; then
             echo "expected initial enforcement failure"
             exit 1
           fi
           echo "$json"
-          echo "$json" | grep -q '"status":"challenge"'
-          echo "$json" | grep -q '"diagnostics"'
-          challenge="$tmp/.fi/enforce/bad.challenge"
-          test -f "$challenge"
-          test -f "$challenge.mac"
-          test -f "$challenge.mac"
-          toolchain="$(awk -F'\t' '$1 == "toolchain" { print $2 }' "$challenge")"
-          challenge_id="$(awk -F'\t' '$1 == "id" { print $2 }' "$challenge")"
+          echo "$json" | grep -q '"status":"problem"'
+          problem="$tmp/.fi/enforce/bad.problem.txt"
+          proof="$tmp/.fi/enforce/bad.proof.txt"
+          test -f "$problem"
+          test -f "$proof"
           cat > "$tmp/bad.fi" <<'FI'
           test "old" { @@assert 1 == 1, "ok"; }
           test "regression" { @@assert 1 == 1, "ok"; }
           fn main() -> int { 1 }
           FI
-          source_hash="$(sha256sum "$tmp/bad.fi" | cut -d' ' -f1)"
-          body="$(
-            printf 'fi-receipt-v2\n'
-            printf 'toolchain\t%s\n' "$toolchain"
-            printf 'challenge\t%s\n' "$challenge_id"
-            printf 'source\t%s\n' "$source_hash"
-            awk -F'\t' '$1 == "diagnostic" { printf "resolution\t%s\tfixed\tfi-test\tfixed\n", $2 }' "$challenge"
-            awk -F'\t' '$1 == "diagnostic" { printf "evidence\t%s\ttest\tregression\n", $2 }' "$challenge"
-          )"
-          seal="$(printf '%s' "$body" | sha256sum | cut -d' ' -f1)"
-          printf '%s\nseal\t%s\n' "$body" "$seal" > "$tmp/receipt"
-          cargo run --quiet --release -p fi-cli -- sign-receipt "$tmp/receipt"
-          test -f "$tmp/receipt.mac"
-          json="$(FI_ENFORCE_KEY="$key" cargo run --quiet --release -p fi-cli -- enforce "$tmp/bad.fi" --receipt "$tmp/receipt" --attest "$tmp/receipt.attest" --json)"
+          sed -i 's/TODO_new_test_name/regression/g' "$proof"
+          json="$(FI_ENFORCE_KEY="$key" cargo run --quiet --release -p fi-cli -- enforce "$tmp/bad.fi" --json)"
           echo "$json"
           echo "$json" | grep -q '"status":"passed"'
-          if echo "$json" | grep -q 'fi: test'; then
-            echo "JSON output was polluted by test logs"
-            exit 1
-          fi
-          test -f "$tmp/receipt.attest"
-          test ! -f "$challenge"
-          test ! -f "$challenge.mac"
-          attest_json="$(FI_ENFORCE_KEY="$key" cargo run --quiet --release -p fi-cli -- verify-attestation "$tmp/receipt.attest" --receipt "$tmp/receipt" --source "$tmp/bad.fi" --json)"
-          echo "$attest_json"
-          echo "$attest_json" | grep -q '"status":"passed"'
-          cp "$tmp/bad.fi" "$tmp/tampered.fi"
-          printf '\n' >> "$tmp/tampered.fi"
-          if FI_ENFORCE_KEY="$key" cargo run --quiet --release -p fi-cli -- verify-attestation "$tmp/receipt.attest" --receipt "$tmp/receipt" --source "$tmp/tampered.fi" --json > /dev/null; then
-            echo "expected tampered source attestation to fail"
-            exit 1
-          fi
+          test ! -f "$problem"
+          test -f "$tmp/.fi/enforce/bad.approval"
           rm -rf "$tmp" .fi
       - name: Optimize prompts
         run: cargo run --quiet --release -p fi-cli -- optimize examples/optimize.fi

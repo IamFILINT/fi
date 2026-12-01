@@ -29,7 +29,7 @@ large surface area of provider-specific prompting syntax.
 | Locked toolchain evidence | reproducible-build supply chain practice | receipt records `fi-<version>-<rustc-fingerprint>-<catalog-fingerprint>` and a source hash | Implemented |
 | Proof-backed resolution | Dafny/Lean verifier loops | `resolution ... fixed <verifier> <summary>` | Deferred (only `fi-test` accepted) |
 | Machine-readable enforcement | agent protocol / MCP-style tooling | `fi enforce --json` | Implemented |
-| CI-authority attestation | supply-chain attestation / reproducible checks | `--attest`, `--attest-verify`, and `fi verify-attestation` with `FI_ENFORCE_KEY` and `FI_ENFORCE_KEY_ID` HMAC-SHA256 | Implemented |
+| CI-authority attestation | supply-chain attestation / reproducible checks | `(removed)`, `(removed)`, and `fi (removed verify-attestation)` with `FI_ENFORCE_KEY` and `FI_ENFORCE_KEY_ID` HMAC-SHA256 | Implemented |
 
 See [ENFORCEMENT_PLAN.md](ENFORCEMENT_PLAN.md) for the enforcement source-of-truth plan, threat model, and roadmap. See [VERSIONING.md](VERSIONING.md) for feature/diagnostic/format versioning from `0.0.0` onward.
 

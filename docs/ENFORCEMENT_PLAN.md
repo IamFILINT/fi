@@ -76,20 +76,20 @@ explicit, reviewed decision recorded in section 9.
 
 | Artifact | Format | Path | Fields | Integrity | Producer | Consumer |
 |---|---|---|---|---|---|---|
-| Challenge | `fi-enforce-v2` | `<source_dir>/.fi/enforce/<stem>.challenge` | `toolchain`, `id`, `source`, `baseline`, `diagnostic...`, `seal` | SHA-256 seal over preceding lines | `fi enforce` on diagnostics | `fi enforce --receipt` |
-| Challenge MAC | `fi-challenge-mac-v1` | `<challenge>.mac` | `mac`, `key_id` | HMAC-SHA256 over challenge bytes | `fi enforce` when key set | `fi enforce` when key set |
-| Receipt | `fi-receipt-v2` | caller-supplied via `--receipt` | `toolchain`, `challenge`, `source`, `resolution...`, `evidence...`, `seal` | SHA-256 seal over preceding lines | agent/author | `fi enforce --receipt` |
-| Receipt MAC | `fi-receipt-mac-v1` | `<receipt>.mac` | `mac`, `key_id` | HMAC-SHA256 over receipt bytes | `fi sign-receipt` | `fi enforce` when key set |
-| Attestation | `fi-attest-v1` | caller-supplied via `--attest` | `key_id`, `toolchain`, `challenge`, `source`, `receipt` (hash), `mac` | HMAC-SHA256 over preceding lines | `fi enforce --attest` | `fi enforce --attest-verify`, `fi verify-attestation` |
+| Challenge | `fi-problem-v1` | `<source_dir>/.fi/enforce/<stem>.problem.txt` | `toolchain`, `id`, `source`, `baseline`, `diagnostic...`, `seal` | SHA-256 seal over preceding lines | `fi enforce` on diagnostics | `fi enforce --receipt` |
+| Challenge MAC | `(removed)` | `<challenge>.mac` | `mac`, `key_id` | HMAC-SHA256 over challenge bytes | `fi enforce` when key set | `fi enforce` when key set |
+| Receipt | `fi-proof-v1` | caller-supplied via `--receipt` | `toolchain`, `challenge`, `source`, `resolution...`, `evidence...`, `seal` | SHA-256 seal over preceding lines | agent/author | `fi enforce --receipt` |
+| Receipt MAC | `(removed)` | `<receipt>.mac` | `mac`, `key_id` | HMAC-SHA256 over receipt bytes | `fi sign-receipt` | `fi enforce` when key set |
+| Attestation | `fi-approval-v1` | caller-supplied via `--attest` | `key_id`, `toolchain`, `challenge`, `source`, `receipt` (hash), `mac` | HMAC-SHA256 over preceding lines | `fi enforce --attest` | `fi enforce --attest-verify`, `fi verify-attestation` |
 
 Constants live in `crates/fi-cli/src/enforce.rs`:
 
 ```text
-CHALLENGE_FORMAT      = fi-enforce-v2
-RECEIPT_FORMAT        = fi-receipt-v2
-ATTEST_FORMAT         = fi-attest-v1
-CHALLENGE_MAC_FORMAT  = fi-challenge-mac-v1
-RECEIPT_MAC_FORMAT    = fi-receipt-mac-v1
+PROBLEM_FORMAT      = fi-problem-v1
+PROOF_FORMAT        = fi-proof-v1
+APPROVAL_FORMAT         = fi-approval-v1
+(removed)  = (removed)
+(removed)    = (removed)
 ENFORCE_DIR           = .fi/enforce
 KEY_ENV               = FI_ENFORCE_KEY
 KEY_ID_ENV            = FI_ENFORCE_KEY_ID
@@ -327,10 +327,10 @@ Each phase lists objective, scope, touchpoints, acceptance, and risks.
 
 Canonical examples (abridged; see code for exact serialization):
 
-**Challenge** (`.fi/enforce/<stem>.challenge`):
+**Challenge** (`.fi/enforce/<stem>.problem.txt`):
 
 ```text
-fi-enforce-v2
+fi-problem-v1
 toolchain	fi-0.4.0-deadbeef
 id	<challenge-id>
 source	<sha256>
@@ -343,15 +343,15 @@ seal	<sha256>
 **Challenge MAC** (`<challenge>.mac`):
 
 ```text
-fi-challenge-mac-v1
+(removed)
 mac	<hmac>
 key_id	ci
 ```
 
-**Receipt** (`.fi/receipts/<name>.receipt` or caller path):
+**Receipt** (`.fi/receipts/<name>.proof.txt` or caller path):
 
 ```text
-fi-receipt-v2
+fi-proof-v1
 toolchain	fi-0.4.0-deadbeef
 challenge	<challenge-id>
 source	<sha256>
@@ -361,12 +361,12 @@ seal	<sha256>
 ```
 
 **Receipt MAC** (`<receipt>.mac`): same shape as challenge MAC with
-`fi-receipt-mac-v1`.
+`(removed)`.
 
-**Attestation** (`fi-attest-v1`):
+**Attestation** (`fi-approval-v1`):
 
 ```text
-fi-attest-v1
+fi-approval-v1
 key_id	ci
 toolchain	fi-0.4.0-deadbeef
 challenge	<challenge-id>
