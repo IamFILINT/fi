@@ -63,7 +63,10 @@ pub enum Op {
     Ge,
     Jump(usize),
     JumpIfFalse(usize),
-    Call { name: String, argc: u16 },
+    Call {
+        name: String,
+        argc: u16,
+    },
     Ret,
     Trace(String),
     TensorFill {
