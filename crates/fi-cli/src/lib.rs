@@ -448,25 +448,32 @@ pub fn run_cli() -> u8 {
             if let Err(code) = validate_flags(&args, &[], &[]) {
                 return code;
             }
-            let key = match enforcement_key() {
-                Ok(key) => key,
-                Err(error) => return enforcement_failure(false, "E0706", error),
-            };
-            let key_id = enforcement_key_id();
             let positional = positional_args(&args, "sign-receipt", &[]);
             let Some(path) = positional.first().cloned() else {
                 return usage("sign-receipt needs a receipt file");
             };
-            if std::env::var(enforce::KEY_ENV).is_err() && enforcement_trusted_mode() {
-                return enforcement_failure(
-                    false,
-                    "E0706",
-                    format!(
-                        "{} is required to sign receipts in trusted mode",
-                        enforce::KEY_ENV
-                    ),
-                );
-            }
+            let key = match enforcement_key_optional() {
+                Ok(Some(key)) => key,
+                Ok(None) => {
+                    if enforcement_trusted_mode() {
+                        return enforcement_failure(
+                            false,
+                            "E0706",
+                            format!(
+                                "{} is required to sign receipts in trusted mode",
+                                enforce::KEY_ENV
+                            ),
+                        );
+                    }
+                    return enforcement_failure(
+                        false,
+                        "E0706",
+                        format!("{} is not set", enforce::KEY_ENV),
+                    );
+                }
+                Err(error) => return enforcement_failure(false, "E0706", error),
+            };
+            let key_id = enforcement_key_id();
             let result = enforce::sign_receipt(Path::new(&path), &key, &key_id);
             if let Err(error) = result {
                 return enforcement_failure(false, "E0709", error);
