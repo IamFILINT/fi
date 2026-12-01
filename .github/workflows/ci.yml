@@ -79,7 +79,7 @@ jobs:
             exit 1
           fi
           echo "$json"
-          echo "$json" | grep -q '"status":"problem"'
+          grep -q '"status":"problem"' <<< "$json"
           problem="$tmp/.fi/enforce/bad.problem.txt"
           proof="$tmp/.fi/enforce/bad.proof.txt"
           test -f "$problem"
@@ -92,7 +92,7 @@ jobs:
           sed -i 's/TODO_new_test_name/regression/g' "$proof"
           json="$(FI_ENFORCE_KEY="$key" cargo run --quiet --release -p fi-cli -- enforce "$tmp/bad.fi" --json)"
           echo "$json"
-          echo "$json" | grep -q '"status":"passed"'
+          grep -q '"status":"passed"' <<< "$json"
           test ! -f "$problem"
           test -f "$tmp/.fi/enforce/bad.approval"
           rm -rf "$tmp" .fi
