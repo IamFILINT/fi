@@ -258,7 +258,7 @@ Diagnostics use stable codes:
 - `E04xx` effects, including `E0403` agent scope and `E0406` impure prompt or tool bodies
 - `E05xx` tensor shapes
 - `E06xx` tests
-- `E07xx` enforcement challenges and fix receipts
+- `E07xx` enforcement challenges, fix receipts, and attestations
 - `R0xxx` runtime, including `R0009` assertion failure, `R0010` constraint failure,
   `R0011` missing test bytecode, `R0012` invalid schema or field access, `R0013`
   invalid tool calls, and `R0014` integer overflow
@@ -277,7 +277,7 @@ executed or written.
 strict analysis as `fi check`, then:
 
 1. If any diagnostic exists, writes a challenge beside the source file at
-   `.fi/enforce/<name>.challenge`, listing every diagnostic with a stable
+   `<source-dir>/.fi/enforce/<name>.challenge`, listing every diagnostic with a stable
    challenge id, code, severity, span, message, help text, and the current
    baseline test names. It exits `1`.
 2. If the source is clean, requires at least one `test` block and runs all tests.
@@ -297,11 +297,37 @@ challenge and the current source:
 - every resolution must name at least one *new* passing regression test that did
   not exist in the challenge baseline.
 
+`fi enforce <file.fi> --receipt <receipt> --attest <file>` writes a CI-authority
+attestation after the receipt passes. `--attest-verify <file>` verifies an
+attestation against the current receipt while the challenge still exists.
+`fi verify-attestation <file> --receipt <receipt>` verifies the attestation and
+receipt without needing the challenge, which is the release-gate form. All
+attestation commands require the CI-only `FI_ENFORCE_KEY` environment variable,
+which must be at least 16 bytes. The attestation is line-oriented and
+tab-separated:
+
+```
+fi-attest-v1
+toolchain<TAB><toolchain-fingerprint>
+challenge<TAB><challenge-id>
+source<TAB><sha256-of-repaired-source>
+receipt<TAB><sha256-of-receipt-file>
+mac<TAB><64-hex-digit-hmac-sha256>
+```
+
+The MAC covers every line before the `mac` line and is computed with
+HMAC-SHA256 over `FI_ENFORCE_KEY`. Verification recomputes the MAC and binds the
+toolchain, challenge id, source hash, and exact receipt hash. A local agent can
+write a receipt without the key, but cannot produce an attestation that a
+CI-held key will accept. Use `fi verify-attestation` in a release job with the
+same key after `fi enforce` has passed and removed the challenge.
+
 `fi enforce --json` writes machine-readable status to stdout while diagnostics stay
 on stderr. Challenge output uses `"status":"challenge"` with the challenge id,
 toolchain, source hash, baseline tests, and diagnostic records. A passing receipt
 uses `"status":"passed"`; failures use `"status":"error"` or
-`"status":"failed"` with stable codes.
+`"status":"failed"` with stable codes, including `E0706` for attestation key or
+MAC failures and `E0707` for attestation/receipt mismatches.
 
 The receipt format is line-oriented and tab-separated:
 
@@ -318,9 +344,11 @@ seal<TAB><64-hex-digit-sha256>
 Text fields escape `\\`, `\t`, `\n`, and `\r`. The seal covers every line before
 the `seal` line. Challenges use the same escaping and sealing rules. A receipt is
 accepted only when the compiler revalidates the code and tests itself; the receipt
-is an audit record, not a substitute for recompilation. The seal is a SHA-256
-integrity digest, not a public-key signature; recompilation, source-hash binding,
-and test execution are the security boundary.
+is an audit record, not a substitute for recompilation. Receipt seals are SHA-256
+integrity digests, not public-key signatures. Attestations use HMAC-SHA256 with a
+CI-held key. Recompilation, source-hash binding, test execution, and the CI secret
+are the security boundary; branch protection must prevent agents from editing the
+workflow that holds the key.
 
 ## Bytecode
 

@@ -2,12 +2,15 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use fi_diagnostics::{hash_bytes, sha256_hex, DiagnosticBag};
+use fi_diagnostics::{hash_bytes, hmac_sha256_hex, sha256_hex, DiagnosticBag};
 use fi_syntax::Program;
 
 pub const CHALLENGE_FORMAT: &str = "fi-enforce-v2";
 pub const RECEIPT_FORMAT: &str = "fi-receipt-v2";
 pub const ENFORCE_DIR: &str = ".fi/enforce";
+pub const ATTEST_FORMAT: &str = "fi-attest-v1";
+pub const KEY_ENV: &str = "FI_ENFORCE_KEY";
+pub const KEY_MIN_BYTES: usize = 16;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Challenge {
@@ -35,6 +38,15 @@ pub struct Receipt {
     pub challenge: String,
     pub source: String,
     pub resolutions: Vec<Resolution>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Attestation {
+    pub toolchain: String,
+    pub challenge: String,
+    pub source: String,
+    pub receipt: String,
+    pub mac: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -352,10 +364,135 @@ fn parse_receipt(text: &str) -> Result<Receipt, String> {
     Ok(receipt)
 }
 
-pub fn read_receipt(path: &Path) -> Result<Receipt, String> {
+pub fn read_receipt(path: &Path) -> Result<(Receipt, String), String> {
     let text = fs::read_to_string(path)
         .map_err(|error| format!("cannot read `{}`: {error}", path.display()))?;
-    parse_receipt(&text)
+    let receipt = parse_receipt(&text)?;
+    Ok((receipt, text))
+}
+
+pub fn attestation_for(receipt: &Receipt, receipt_text: &str, key: &str) -> String {
+    let mut lines = vec![
+        ATTEST_FORMAT.to_string(),
+        format!("toolchain\t{}", escape(&receipt.toolchain)),
+        format!("challenge\t{}", receipt.challenge),
+        format!("source\t{}", receipt.source),
+        format!("receipt\t{}", sha256_hex(receipt_text.as_bytes())),
+    ];
+    let mac = hmac_sha256_hex(key.as_bytes(), lines.join("\n").as_bytes());
+    lines.push(format!("mac\t{mac}"));
+    let mut output = lines.join("\n");
+    output.push('\n');
+    output
+}
+
+fn parse_attestation(text: &str, key: &str) -> Result<Attestation, String> {
+    let mut lines = text.lines().map(str::to_string).collect::<Vec<_>>();
+    if lines.first().map(String::as_str) != Some(ATTEST_FORMAT) {
+        return Err("not a fi-attestation".to_string());
+    }
+    let mac_line = lines.pop().ok_or_else(|| "empty attestation".to_string())?;
+    let mac = mac_line
+        .strip_prefix("mac\t")
+        .ok_or_else(|| "attestation is missing a mac".to_string())?;
+    let expected = hmac_sha256_hex(key.as_bytes(), lines.join("\n").as_bytes());
+    if expected != mac {
+        return Err("attestation mac mismatch".to_string());
+    }
+    let mut attestation = Attestation {
+        toolchain: String::new(),
+        challenge: String::new(),
+        source: String::new(),
+        receipt: String::new(),
+        mac: mac.to_string(),
+    };
+    for line in lines.iter().skip(1) {
+        let fields = line.split('\t').collect::<Vec<_>>();
+        match fields.first().copied() {
+            Some("toolchain") if fields.len() == 2 => {
+                attestation.toolchain = unescape(fields[1])?;
+            }
+            Some("challenge") if fields.len() == 2 => {
+                attestation.challenge = fields[1].to_string();
+            }
+            Some("source") if fields.len() == 2 => attestation.source = fields[1].to_string(),
+            Some("receipt") if fields.len() == 2 => attestation.receipt = fields[1].to_string(),
+            _ => return Err(format!("invalid attestation line `{line}`")),
+        }
+    }
+    if attestation.toolchain.is_empty()
+        || attestation.challenge.is_empty()
+        || attestation.source.is_empty()
+        || attestation.receipt.is_empty()
+    {
+        return Err("attestation is missing required fields".to_string());
+    }
+    Ok(attestation)
+}
+
+pub fn verify_attestation(
+    attestation_text: &str,
+    receipt: &Receipt,
+    receipt_text: &str,
+    key: &str,
+) -> Vec<(String, String)> {
+    if key.len() < KEY_MIN_BYTES {
+        return vec![(
+            "E0706".to_string(),
+            format!("{KEY_ENV} must be at least {KEY_MIN_BYTES} bytes"),
+        )];
+    }
+    let attestation = match parse_attestation(attestation_text, key) {
+        Ok(attestation) => attestation,
+        Err(error) => return vec![("E0706".to_string(), error)],
+    };
+    let mut errors = Vec::new();
+    if attestation.toolchain != receipt.toolchain {
+        errors.push((
+            "E0707".to_string(),
+            format!(
+                "attestation toolchain `{}` does not match receipt `{}`",
+                attestation.toolchain, receipt.toolchain
+            ),
+        ));
+    }
+    if attestation.challenge != receipt.challenge {
+        errors.push((
+            "E0707".to_string(),
+            format!(
+                "attestation challenge `{}` does not match receipt `{}`",
+                attestation.challenge, receipt.challenge
+            ),
+        ));
+    }
+    if attestation.source != receipt.source {
+        errors.push((
+            "E0707".to_string(),
+            format!(
+                "attestation source `{}` does not match receipt `{}`",
+                attestation.source, receipt.source
+            ),
+        ));
+    }
+    let receipt_hash = sha256_hex(receipt_text.as_bytes());
+    if attestation.receipt != receipt_hash {
+        errors.push((
+            "E0707".to_string(),
+            format!(
+                "attestation receipt `{}` does not match `{receipt_hash}`",
+                attestation.receipt
+            ),
+        ));
+    }
+    errors
+}
+
+pub fn write_attestation(path: &Path, text: &str) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|error| format!("cannot create `{}`: {error}", parent.display()))?;
+    }
+    fs::write(path, text).map_err(|error| format!("cannot write `{}`: {error}", path.display()))
 }
 
 pub fn verify_receipt(
@@ -677,6 +814,56 @@ mod tests {
         };
         let parsed = parse_receipt(&serialize_receipt(&receipt)).unwrap();
         assert_eq!(parsed, receipt);
+    }
+
+    #[test]
+    fn attestation_binds_receipt_and_key() {
+        let challenge = sample_challenge();
+        let receipt = Receipt {
+            toolchain: challenge.toolchain.clone(),
+            challenge: challenge.id.clone(),
+            source: challenge.source_hash.clone(),
+            resolutions: vec![Resolution {
+                id: "D0001".to_string(),
+                status: "fixed".to_string(),
+                verifier: "fi-test".to_string(),
+                summary: "fixed".to_string(),
+                tests: vec!["regression".to_string()],
+            }],
+        };
+        let receipt_text = serialize_receipt(&receipt);
+        let key = "0123456789abcdef0123456789abcdef";
+        let attestation = attestation_for(&receipt, &receipt_text, key);
+        assert!(verify_attestation(&attestation, &receipt, &receipt_text, key).is_empty());
+
+        let errors = verify_attestation(&attestation, &receipt, "tampered receipt", key);
+        assert!(errors.iter().any(|(code, _)| code == "E0707"));
+
+        let errors = verify_attestation(
+            &attestation,
+            &receipt,
+            &receipt_text,
+            "wrong-key-0123456789abcdef",
+        );
+        assert!(errors.iter().any(|(code, _)| code == "E0706"));
+
+        let tampered = attestation.replace("toolchain\t", "toolchain\t0");
+        let errors = verify_attestation(&tampered, &receipt, &receipt_text, key);
+        assert!(errors.iter().any(|(code, _)| code == "E0706"));
+    }
+
+    #[test]
+    fn attestation_requires_strong_key() {
+        let receipt = Receipt {
+            toolchain: "toolchain".to_string(),
+            challenge: "challenge".to_string(),
+            source: "source".to_string(),
+            resolutions: Vec::new(),
+        };
+        let errors = verify_attestation("", &receipt, "", "short");
+        assert!(errors
+            .iter()
+            .any(|(code, message)| code == "E0706" && message.contains("at least")));
     }
 
     #[test]

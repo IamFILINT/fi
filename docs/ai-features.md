@@ -29,6 +29,7 @@ large surface area of provider-specific prompting syntax.
 | Locked toolchain evidence | reproducible-build supply chain practice | receipt records `fi-<version>-<rustc-fingerprint>-<catalog-fingerprint>` and a source hash | Implemented |
 | Proof-backed resolution | Dafny/Lean verifier loops | `resolution ... fixed <verifier> <summary>` | Deferred (only `fi-test` accepted) |
 | Machine-readable enforcement | agent protocol / MCP-style tooling | `fi enforce --json` | Implemented |
+| CI-authority attestation | supply-chain attestation / reproducible checks | `--attest`, `--attest-verify`, and `fi verify-attestation` with `FI_ENFORCE_KEY` HMAC-SHA256 | Implemented |
 
 ## Deferred
 
@@ -48,4 +49,4 @@ large surface area of provider-specific prompting syntax.
 - Tool bodies are pure and tool arguments are generated deterministically; impure tool bodies fail with `E0406`.
 - Regex validation is dependency-free and deliberately partial; invalid patterns and failed matches are `R0010`.
 - Optimization stays deterministic: candidate scoring uses source tests and the same VM as `fi test`; ties keep earlier candidates.
-- Enforcement is fail-closed: warnings block like errors, challenges are sealed, and receipts are accepted only after recompilation and passing regression tests. Receipt seals are SHA-256 integrity digests, not public-key signatures.
+- Enforcement is fail-closed: warnings block like errors, challenges are sealed, and receipts are accepted only after recompilation and passing regression tests. Receipt seals are SHA-256 integrity digests, not public-key signatures; trusted CI attestations use HMAC-SHA256 with a key held outside the agent.

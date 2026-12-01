@@ -83,14 +83,19 @@ jobs:
           )"
           seal="$(printf '%s' "$body" | sha256sum | cut -d' ' -f1)"
           printf '%s\nseal\t%s\n' "$body" "$seal" > "$tmp/receipt"
-          json="$(cargo run --quiet --release -p fi-cli -- enforce "$tmp/bad.fi" --receipt "$tmp/receipt" --json)"
+          key="ci-test-key-0123456789abcdef"
+          json="$(FI_ENFORCE_KEY="$key" cargo run --quiet --release -p fi-cli -- enforce "$tmp/bad.fi" --receipt "$tmp/receipt" --attest "$tmp/receipt.attest" --json)"
           echo "$json"
           echo "$json" | grep -q '"status":"passed"'
           if echo "$json" | grep -q 'fi: test'; then
             echo "JSON output was polluted by test logs"
             exit 1
           fi
+          test -f "$tmp/receipt.attest"
           test ! -f "$challenge"
+          attest_json="$(FI_ENFORCE_KEY="$key" cargo run --quiet --release -p fi-cli -- verify-attestation "$tmp/receipt.attest" --receipt "$tmp/receipt" --json)"
+          echo "$attest_json"
+          echo "$attest_json" | grep -q '"status":"passed"'
           rm -rf "$tmp" .fi
       - name: Optimize prompts
         run: cargo run --quiet --release -p fi-cli -- optimize examples/optimize.fi

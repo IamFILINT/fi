@@ -76,7 +76,7 @@ const H: [u32; 8] = [
     0x5be0_cd19,
 ];
 
-fn sha256(bytes: &[u8]) -> [u8; 32] {
+pub fn sha256_bytes(bytes: &[u8]) -> [u8; 32] {
     let bit_len = (bytes.len() as u64).wrapping_mul(8);
     let mut padded = bytes.to_vec();
     padded.push(0x80);
@@ -160,7 +160,7 @@ fn sha256(bytes: &[u8]) -> [u8; 32] {
 
 pub fn sha256_hex(bytes: &[u8]) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";
-    let digest = sha256(bytes);
+    let digest = sha256_bytes(bytes);
     let mut output = String::with_capacity(64);
     for byte in digest {
         output.push(HEX[(byte >> 4) as usize] as char);
@@ -169,9 +169,28 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
     output
 }
 
+pub fn hmac_sha256_hex(key: &[u8], message: &[u8]) -> String {
+    const BLOCK: usize = 64;
+    let mut key_block = [0u8; BLOCK];
+    if key.len() > BLOCK {
+        key_block[..32].copy_from_slice(&sha256_bytes(key));
+    } else {
+        key_block[..key.len()].copy_from_slice(key);
+    }
+    let mut inner = Vec::with_capacity(BLOCK + message.len());
+    let mut outer = Vec::with_capacity(BLOCK + 32);
+    for byte in key_block {
+        inner.push(byte ^ 0x36);
+        outer.push(byte ^ 0x5c);
+    }
+    inner.extend_from_slice(message);
+    outer.extend_from_slice(&sha256_bytes(&inner));
+    sha256_hex(&outer)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::sha256_hex;
+    use super::{hmac_sha256_hex, sha256_hex};
 
     #[test]
     fn hashes_empty_input() {
@@ -194,6 +213,22 @@ mod tests {
         assert_eq!(
             sha256_hex(b"The quick brown fox jumps over the lazy dog"),
             "d7a8fbb307d7809469ca9abcb0082e4f8d5651e46d3cdb762d02d0bf37c9e592"
+        );
+    }
+
+    #[test]
+    fn hmac_matches_rfc4231_case_1() {
+        assert_eq!(
+            hmac_sha256_hex(&[0x0b; 20], b"Hi There"),
+            "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7"
+        );
+    }
+
+    #[test]
+    fn hmac_matches_rfc4231_case_2() {
+        assert_eq!(
+            hmac_sha256_hex(b"Jefe", b"what do ya want for nothing?"),
+            "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
         );
     }
 
