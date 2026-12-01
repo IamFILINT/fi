@@ -1503,7 +1503,10 @@ fn call_extern(
     #[cfg(not(unix))]
     {
         let _ = (lib, symbol, arg_tys, ret, args);
-        Err(runtime_error("R0101", "extern C ABI not supported on this platform"))
+        Err(runtime_error(
+            "R0101",
+            "extern C ABI not supported on this platform",
+        ))
     }
 }
 
@@ -1525,35 +1528,143 @@ fn call_extern_unix(
     const RTLD_NOW: c_int = 2;
     unsafe fn last_dlerror(fallback: &str) -> String {
         let p = dlerror();
-        if p.is_null() { fallback.to_string() } else { std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned() }
+        if p.is_null() {
+            fallback.to_string()
+        } else {
+            std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned()
+        }
     }
     let lib_c = CString::new(lib).map_err(|_| runtime_error("R0101", "invalid library path"))?;
     let sym_c = CString::new(symbol).map_err(|_| runtime_error("R0101", "invalid symbol name"))?;
     let handle = unsafe { dlopen(lib_c.as_ptr(), RTLD_NOW) };
     if handle.is_null() {
-        return Err(runtime_error("R0101", unsafe { last_dlerror("dlopen failed") }));
+        return Err(runtime_error("R0101", unsafe {
+            last_dlerror("dlopen failed")
+        }));
     }
     let sym = unsafe { dlsym(handle, sym_c.as_ptr()) };
     if sym.is_null() {
-        return Err(runtime_error("R0101", unsafe { last_dlerror("dlsym failed") }));
+        return Err(runtime_error("R0101", unsafe {
+            last_dlerror("dlsym failed")
+        }));
     }
-    if arg_tys.len() != args.len() { return Err(runtime_error("R0102","extern arg count mismatch")); }
+    if arg_tys.len() != args.len() {
+        return Err(runtime_error("R0102", "extern arg count mismatch"));
+    }
     // Phase B MVP: support scalar signatures with 0-4 args: int/float/bool -> int/float/bool/unit
-    macro_rules! as_i64 { ($v:expr) => { match &$v { Value::Int(x)=>*x, Value::Bool(x)=> if *x {1} else {0}, other=> return Err(runtime_error("R0102", format!("extern expected int/bool, got {}", other.type_name()))) } }; }
-    macro_rules! as_f64 { ($v:expr) => { match &$v { Value::Float(x)=>*x, Value::Int(x)=>*x as f64, other=> return Err(runtime_error("R0102", format!("extern expected float, got {}", other.type_name()))) } }; }
-    macro_rules! as_bool_i32 { ($v:expr) => { match &$v { Value::Bool(x)=> if *x {1i32} else {0i32}, Value::Int(x)=> if *x!=0 {1i32} else {0i32}, other=> return Err(runtime_error("R0102", format!("extern expected bool, got {}", other.type_name()))) } }; }
+    macro_rules! as_i64 {
+        ($v:expr) => {
+            match &$v {
+                Value::Int(x) => *x,
+                Value::Bool(x) => {
+                    if *x {
+                        1
+                    } else {
+                        0
+                    }
+                }
+                other => {
+                    return Err(runtime_error(
+                        "R0102",
+                        format!("extern expected int/bool, got {}", other.type_name()),
+                    ))
+                }
+            }
+        };
+    }
+    macro_rules! as_f64 {
+        ($v:expr) => {
+            match &$v {
+                Value::Float(x) => *x,
+                Value::Int(x) => *x as f64,
+                other => {
+                    return Err(runtime_error(
+                        "R0102",
+                        format!("extern expected float, got {}", other.type_name()),
+                    ))
+                }
+            }
+        };
+    }
+    macro_rules! as_bool_i32 {
+        ($v:expr) => {
+            match &$v {
+                Value::Bool(x) => {
+                    if *x {
+                        1i32
+                    } else {
+                        0i32
+                    }
+                }
+                Value::Int(x) => {
+                    if *x != 0 {
+                        1i32
+                    } else {
+                        0i32
+                    }
+                }
+                other => {
+                    return Err(runtime_error(
+                        "R0102",
+                        format!("extern expected bool, got {}", other.type_name()),
+                    ))
+                }
+            }
+        };
+    }
     unsafe {
         let ret_val = match (arg_tys, ret) {
-            ([], fi_ir::ExternType::Int) => { let f: extern "C" fn()->i64 = std::mem::transmute(sym); Value::Int(f()) }
-            ([], fi_ir::ExternType::Float) => { let f: extern "C" fn()->f64 = std::mem::transmute(sym); Value::Float(f()) }
-            ([], fi_ir::ExternType::Bool) => { let f: extern "C" fn()->i32 = std::mem::transmute(sym); Value::Bool(f()!=0) }
-            ([], fi_ir::ExternType::Unit) => { let f: extern "C" fn() = std::mem::transmute(sym); f(); Value::Unit }
-            ([fi_ir::ExternType::Int], fi_ir::ExternType::Int) => { let f: extern "C" fn(i64)->i64 = std::mem::transmute(sym); Value::Int(f(as_i64!(args[0]))) }
-            ([fi_ir::ExternType::Int, fi_ir::ExternType::Int], fi_ir::ExternType::Int) => { let f: extern "C" fn(i64,i64)->i64 = std::mem::transmute(sym); Value::Int(f(as_i64!(args[0]), as_i64!(args[1]))) }
-            ([fi_ir::ExternType::Float, fi_ir::ExternType::Float], fi_ir::ExternType::Float) => { let f: extern "C" fn(f64,f64)->f64 = std::mem::transmute(sym); Value::Float(f(as_f64!(args[0]), as_f64!(args[1]))) }
-            ([fi_ir::ExternType::Bool], fi_ir::ExternType::Bool) => { let f: extern "C" fn(i32)->i32 = std::mem::transmute(sym); Value::Bool(f(as_bool_i32!(args[0]))!=0) }
-            ([fi_ir::ExternType::Int], fi_ir::ExternType::Unit) => { let f: extern "C" fn(i64) = std::mem::transmute(sym); f(as_i64!(args[0])); Value::Unit }
-            _ => return Err(runtime_error("R0102", format!("unsupported extern signature: {} args -> {:?}", arg_tys.len(), ret))),
+            ([], fi_ir::ExternType::Int) => {
+                let f: extern "C" fn() -> i64 = std::mem::transmute(sym);
+                Value::Int(f())
+            }
+            ([], fi_ir::ExternType::Float) => {
+                let f: extern "C" fn() -> f64 = std::mem::transmute(sym);
+                Value::Float(f())
+            }
+            ([], fi_ir::ExternType::Bool) => {
+                let f: extern "C" fn() -> i32 = std::mem::transmute(sym);
+                Value::Bool(f() != 0)
+            }
+            ([], fi_ir::ExternType::Unit) => {
+                let f: extern "C" fn() = std::mem::transmute(sym);
+                f();
+                Value::Unit
+            }
+            ([fi_ir::ExternType::Int], fi_ir::ExternType::Int) => {
+                let f: extern "C" fn(i64) -> i64 = std::mem::transmute(sym);
+                Value::Int(f(as_i64!(args[0])))
+            }
+            ([fi_ir::ExternType::Int, fi_ir::ExternType::Int], fi_ir::ExternType::Int) => {
+                let f: extern "C" fn(i64, i64) -> i64 = std::mem::transmute(sym);
+                Value::Int(f(as_i64!(args[0]), as_i64!(args[1])))
+            }
+            (
+                [fi_ir::ExternType::Float, fi_ir::ExternType::Float],
+                fi_ir::ExternType::Float,
+            ) => {
+                let f: extern "C" fn(f64, f64) -> f64 = std::mem::transmute(sym);
+                Value::Float(f(as_f64!(args[0]), as_f64!(args[1])))
+            }
+            ([fi_ir::ExternType::Bool], fi_ir::ExternType::Bool) => {
+                let f: extern "C" fn(i32) -> i32 = std::mem::transmute(sym);
+                Value::Bool(f(as_bool_i32!(args[0])) != 0)
+            }
+            ([fi_ir::ExternType::Int], fi_ir::ExternType::Unit) => {
+                let f: extern "C" fn(i64) = std::mem::transmute(sym);
+                f(as_i64!(args[0]));
+                Value::Unit
+            }
+            _ => {
+                return Err(runtime_error(
+                    "R0102",
+                    format!(
+                        "unsupported extern signature: {} args -> {:?}",
+                        arg_tys.len(),
+                        ret
+                    ),
+                ))
+            }
         };
         Ok(ret_val)
     }
