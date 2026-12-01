@@ -190,8 +190,7 @@ pub fn run_cli() -> u8 {
                 };
                 if let Some(key) = &enforcement_key {
                     let key_id = enforcement_key_id();
-                    let verified =
-                        enforce::verify_challenge_mac(&challenge_path, key, &key_id);
+                    let verified = enforce::verify_challenge_mac(&challenge_path, key, &key_id);
                     if let Err(error) = verified {
                         return enforcement_failure(json, "E0708", error);
                     }
