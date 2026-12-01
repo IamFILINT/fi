@@ -1414,15 +1414,17 @@ fn call_extern_unix(
         ret: &fi_ir::ExternType,
     ) -> Result<Value, Diagnostic> {
         Ok(match ret {
-            fi_ir::ExternType::Int => {
-                Value::Int(std::mem::transmute::<*mut std::ffi::c_void, extern "C" fn() -> i64>(sym)())
-            }
-            fi_ir::ExternType::Float => {
-                Value::Float(std::mem::transmute::<*mut std::ffi::c_void, extern "C" fn() -> f64>(sym)())
-            }
-            fi_ir::ExternType::Bool => {
-                Value::Bool(std::mem::transmute::<*mut std::ffi::c_void, extern "C" fn() -> i32>(sym)() != 0)
-            }
+            fi_ir::ExternType::Int => Value::Int(std::mem::transmute::<
+                *mut std::ffi::c_void,
+                extern "C" fn() -> i64,
+            >(sym)()),
+            fi_ir::ExternType::Float => Value::Float(std::mem::transmute::<
+                *mut std::ffi::c_void,
+                extern "C" fn() -> f64,
+            >(sym)()),
+            fi_ir::ExternType::Bool => Value::Bool(
+                std::mem::transmute::<*mut std::ffi::c_void, extern "C" fn() -> i32>(sym)() != 0,
+            ),
             fi_ir::ExternType::Unit => {
                 std::mem::transmute::<*mut std::ffi::c_void, extern "C" fn()>(sym)();
                 Value::Unit
