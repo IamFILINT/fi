@@ -82,13 +82,12 @@ pub fn run_cli() -> u8 {
             }
             let bytecode = fi_codegen::compile(&program);
             let mut failed = 0;
-            let options = VmOptions { allow_ffi, ..VmOptions::default() };
+            let options = VmOptions {
+                allow_ffi,
+                ..VmOptions::default()
+            };
             for test in &program.tests {
-                match run_function(
-                    &bytecode,
-                    &test_function_name(&test.name),
-                    &options,
-                ) {
+                match run_function(&bytecode, &test_function_name(&test.name), &options) {
                     Ok(_) => println!("fi: test `{}` ... ok", test.name),
                     Err(diagnostic) => {
                         eprintln!("fi: test `{}` ... FAILED", test.name);
@@ -109,7 +108,9 @@ pub fn run_cli() -> u8 {
             }
         }
         "enforce" => {
-            if let Err(code) = validate_flags(&args, &["--proof", "--json", "--allow-ffi"], &["--proof"]) {
+            if let Err(code) =
+                validate_flags(&args, &["--proof", "--json", "--allow-ffi"], &["--proof"])
+            {
                 return code;
             }
             let json = args.iter().any(|arg| arg == "--json");
@@ -413,7 +414,13 @@ pub fn run_cli() -> u8 {
         "run" => {
             if let Err(code) = validate_flags(
                 &args,
-                &["--trace", "--trace-jsonl", "--stream", "--seed", "--allow-ffi"],
+                &[
+                    "--trace",
+                    "--trace-jsonl",
+                    "--stream",
+                    "--seed",
+                    "--allow-ffi",
+                ],
                 &["--seed"],
             ) {
                 return code;
@@ -577,11 +584,7 @@ fn run_program_tests(
     let mut failed = 0;
     let mut passed = HashSet::new();
     for test in &program.tests {
-        match run_function(
-            &bytecode,
-            &test_function_name(&test.name),
-            options,
-        ) {
+        match run_function(&bytecode, &test_function_name(&test.name), options) {
             Ok(_) => {
                 if !quiet {
                     println!("fi: test `{}` ... ok", test.name);

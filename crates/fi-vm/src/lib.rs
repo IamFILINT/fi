@@ -322,9 +322,7 @@ impl Vm<'_> {
                     if !self.options.allow_ffi {
                         return Err(runtime_error(
                             "R0103",
-                            format!(
-                                "FFI call to `{symbol}` is disabled; run with FFI enabled"
-                            ),
+                            format!("FFI call to `{symbol}` is disabled; run with FFI enabled"),
                         ));
                     }
                     let mut args = self.pop_args(arg_tys.len() as u16)?;
