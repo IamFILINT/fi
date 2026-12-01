@@ -29,6 +29,10 @@ Semantic Versioning.
   `verify-attestation --source <file>` also binds the current source. CI uses
   the `FI_ENFORCE_KEY` secret when configured and falls back to a non-secret
   round-trip key for fork pull requests.
+- Enforcement challenges are now signed with HMAC-SHA256 via a
+  `<challenge>.mac` sidecar (`fi-challenge-mac-v1`) under the `FI_ENFORCE_KEY`,
+  and receipts verify the challenge MAC before accepting the sealed challenge.
+  Successful verification removes both the challenge and its MAC sidecar.
 
 ### Changed
 
