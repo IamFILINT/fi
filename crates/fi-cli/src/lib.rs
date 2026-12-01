@@ -145,16 +145,30 @@ pub fn run_cli() -> u8 {
                 }
                 if !proof_path.exists() {
                     let template = enforce::proof_template(&problem);
-                    if let Err(e) = fs::create_dir_all(proof_path.parent().unwrap_or(Path::new(".")))
-                        .and_then(|_| fs::write(&proof_path, template))
+                    if let Err(e) =
+                        fs::create_dir_all(proof_path.parent().unwrap_or(Path::new(".")))
+                            .and_then(|_| fs::write(&proof_path, template))
                     {
-                        return enforcement_failure(json, "E0701", format!("cannot write `{}`: {e}", proof_path.display()));
+                        return enforcement_failure(
+                            json,
+                            "E0701",
+                            format!("cannot write `{}`: {e}", proof_path.display()),
+                        );
                     }
                 }
                 if json {
                     println!("{}", enforce::problem_json(&problem, &problem_path));
                 } else {
-                    print_enforcement_checklist(&path, &problem, &problem_path, &proof_path, false, &[], &[], None);
+                    print_enforcement_checklist(
+                        &path,
+                        &problem,
+                        &problem_path,
+                        &proof_path,
+                        false,
+                        &[],
+                        &[],
+                        None,
+                    );
                 }
                 return 1;
             }
@@ -162,12 +176,29 @@ pub fn run_cli() -> u8 {
             let Some(program) = program else {
                 return enforcement_failure(json, "E0704", "source did not produce a program");
             };
-            let tests = program.tests.iter().map(|t| t.name.clone()).collect::<Vec<_>>();
+            let tests = program
+                .tests
+                .iter()
+                .map(|t| t.name.clone())
+                .collect::<Vec<_>>();
             if tests.is_empty() {
                 if json {
-                    return enforcement_failure(json, "E0704", "no tests found; enforcement requires at least one test");
+                    return enforcement_failure(
+                        json,
+                        "E0704",
+                        "no tests found; enforcement requires at least one test",
+                    );
                 }
-                print_enforcement_checklist(&path, &enforce::problem_from(&source, Some(&program), &DiagnosticBag::new()), &problem_path, &proof_path, false, &[], &["no tests found; enforcement requires at least one test".to_string()], None);
+                print_enforcement_checklist(
+                    &path,
+                    &enforce::problem_from(&source, Some(&program), &DiagnosticBag::new()),
+                    &problem_path,
+                    &proof_path,
+                    false,
+                    &[],
+                    &["no tests found; enforcement requires at least one test".to_string()],
+                    None,
+                );
                 return 1;
             }
             let (failed, passed) = run_program_tests(&program, json);
@@ -177,7 +208,10 @@ pub fn run_cli() -> u8 {
 
             if !problem_path.exists() {
                 if json {
-                    println!("{}", enforce::passed_json(&enforce::hash_source(&source), &tests, None));
+                    println!(
+                        "{}",
+                        enforce::passed_json(&enforce::hash_source(&source), &tests, None)
+                    );
                 } else {
                     println!("fi: PASS `{}`", path);
                     println!("  [x] Checks passed");
@@ -194,8 +228,19 @@ pub fn run_cli() -> u8 {
             let (proof, proof_text) = match enforce::read_proof(&proof_path) {
                 Ok(v) => v,
                 Err(e) => {
-                    if json { return enforcement_failure(json, "E0702", e); }
-                    print_enforcement_checklist(&path, &problem, &problem_path, &proof_path, false, &[], &[e], None);
+                    if json {
+                        return enforcement_failure(json, "E0702", e);
+                    }
+                    print_enforcement_checklist(
+                        &path,
+                        &problem,
+                        &problem_path,
+                        &proof_path,
+                        false,
+                        &[],
+                        &[e],
+                        None,
+                    );
                     return 1;
                 }
             };
@@ -209,17 +254,33 @@ pub fn run_cli() -> u8 {
             );
             if !errors.is_empty() {
                 if json {
-                    let json_errors = errors.iter().map(|e| (enforcement_error_code(e).to_string(), e.clone())).collect::<Vec<_>>();
+                    let json_errors = errors
+                        .iter()
+                        .map(|e| (enforcement_error_code(e).to_string(), e.clone()))
+                        .collect::<Vec<_>>();
                     println!("{}", enforce::errors_json(&json_errors));
                 } else {
-                    print_enforcement_checklist(&path, &problem, &problem_path, &proof_path, false, &[], &errors, None);
+                    print_enforcement_checklist(
+                        &path,
+                        &problem,
+                        &problem_path,
+                        &proof_path,
+                        false,
+                        &[],
+                        &errors,
+                        None,
+                    );
                 }
                 return 1;
             }
 
             let approval_ok = if trusted {
                 let Some(key) = key.as_ref() else {
-                    return enforcement_failure(json, "E0706", format!("{} is required in trusted mode", enforce::KEY_ENV));
+                    return enforcement_failure(
+                        json,
+                        "E0706",
+                        format!("{} is required in trusted mode", enforce::KEY_ENV),
+                    );
                 };
                 let key_id = enforcement_key_id();
                 let text = enforce::approval_for(&proof, &proof_text, key, &key_id);
@@ -240,19 +301,46 @@ pub fn run_cli() -> u8 {
             };
 
             if !approval_ok {
-                let msg = "CI approval missing; run in CI with enforcement key configured".to_string();
-                if json { return enforcement_failure(json, "E0706", msg); }
-                print_enforcement_checklist(&path, &problem, &problem_path, &proof_path, false, &[], &[msg], None);
+                let msg =
+                    "CI approval missing; run in CI with enforcement key configured".to_string();
+                if json {
+                    return enforcement_failure(json, "E0706", msg);
+                }
+                print_enforcement_checklist(
+                    &path,
+                    &problem,
+                    &problem_path,
+                    &proof_path,
+                    false,
+                    &[],
+                    &[msg],
+                    None,
+                );
                 return 1;
             }
 
             if let Err(e) = enforce::remove_problem(&problem_path) {
-                eprintln!("fi: warning: could not remove problem `{}`: {e}", problem_path.display());
+                eprintln!(
+                    "fi: warning: could not remove problem `{}`: {e}",
+                    problem_path.display()
+                );
             }
             if json {
-                println!("{}", enforce::passed_json(&enforce::hash_source(&source), &tests, Some(&problem.id)));
+                println!(
+                    "{}",
+                    enforce::passed_json(&enforce::hash_source(&source), &tests, Some(&problem.id))
+                );
             } else {
-                print_enforcement_checklist(&path, &problem, &problem_path, &proof_path, true, &tests, &[], Some(&problem.id));
+                print_enforcement_checklist(
+                    &path,
+                    &problem,
+                    &problem_path,
+                    &proof_path,
+                    true,
+                    &tests,
+                    &[],
+                    Some(&problem.id),
+                );
             }
             0
         }
@@ -487,10 +575,29 @@ fn run_program_tests(program: &SyntaxProgram, quiet: bool) -> (usize, HashSet<St
 
 fn enforcement_error_code(error: &str) -> &'static str {
     let lower = error.to_ascii_lowercase();
-    if lower.starts_with("toolchain mismatch") { "E0703" }
-    else if lower.contains("problem mismatch") || lower.contains("source mismatch") || lower.contains("approval") || lower.contains("proof hash") { "E0707" }
-    else if lower.contains("missing resolution") || lower.contains("duplicate resolution") || lower.contains("unknown diagnostic id") || lower.contains("must have status") || lower.contains("needs at least one regression test") || lower.contains("unknown test") || lower.contains("failing test") || lower.contains("new regression test") || lower.contains("no diagnostics") || lower.contains("no tests found") { "E0704" }
-    else { "E0702" }
+    if lower.starts_with("toolchain mismatch") {
+        "E0703"
+    } else if lower.contains("problem mismatch")
+        || lower.contains("source mismatch")
+        || lower.contains("approval")
+        || lower.contains("proof hash")
+    {
+        "E0707"
+    } else if lower.contains("missing resolution")
+        || lower.contains("duplicate resolution")
+        || lower.contains("unknown diagnostic id")
+        || lower.contains("must have status")
+        || lower.contains("needs at least one regression test")
+        || lower.contains("unknown test")
+        || lower.contains("failing test")
+        || lower.contains("new regression test")
+        || lower.contains("no diagnostics")
+        || lower.contains("no tests found")
+    {
+        "E0704"
+    } else {
+        "E0702"
+    }
 }
 
 fn print_enforcement_checklist(
@@ -507,7 +614,10 @@ fn print_enforcement_checklist(
         println!("fi: PASS `{}`", path);
         println!("  [x] Checks passed");
         println!("  [x] Tests passed ({} test(s))", tests.len());
-        println!("  [x] Proof accepted{}", problem_id.map(|id| format!(" ({id})")).unwrap_or_default());
+        println!(
+            "  [x] Proof accepted{}",
+            problem_id.map(|id| format!(" ({id})")).unwrap_or_default()
+        );
         println!("  [x] CI approval present");
         return;
     }
@@ -520,7 +630,10 @@ fn print_enforcement_checklist(
         }
         println!("  [ ] Problem file: {}", problem_path.display());
         println!("  [ ] Proof file: {}", proof_path.display());
-        println!("  Next: fix diagnostics, add regression test(s), update proof, run `fi enforce {}`", path);
+        println!(
+            "  Next: fix diagnostics, add regression test(s), update proof, run `fi enforce {}`",
+            path
+        );
     } else {
         println!("  [x] Tests passed");
         println!("  [ ] Proof accepted: {}", proof_path.display());
@@ -890,7 +1003,9 @@ fn print_help() {
     println!("  fi check <file.fi>          check types, effects, and tensor shapes");
     println!("  fi test <file.fi>           run source-level test blocks");
     println!("  fi enforce <file.fi> [--proof <file>] [--json]");
-    println!("                             fail-closed enforcement gate with readable problem/proof");
+    println!(
+        "                             fail-closed enforcement gate with readable problem/proof"
+    );
     println!("  fi optimize <file.fi> [--write]");
     println!("                             score prompt candidates against test metrics");
     println!("  fi run <file.fi> [--trace] [--trace-jsonl] [--stream] [--seed N]");

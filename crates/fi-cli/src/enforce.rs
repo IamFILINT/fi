@@ -67,10 +67,7 @@ pub fn hash_source(source: &str) -> String {
 fn stem_path(source_path: &str, suffix: &str) -> PathBuf {
     let source = Path::new(source_path);
     let parent = source.parent().unwrap_or_else(|| Path::new(""));
-    let stem = source
-        .file_stem()
-        .and_then(|v| v.to_str())
-        .unwrap_or("fi");
+    let stem = source.file_stem().and_then(|v| v.to_str()).unwrap_or("fi");
     let dir = if parent.as_os_str().is_empty() {
         PathBuf::from(ENFORCE_DIR)
     } else {
@@ -277,8 +274,12 @@ pub fn parse_problem(text: &str) -> Result<Problem, String> {
                     id: fields[1].to_string(),
                     code: fields[2].to_string(),
                     severity: fields[3].to_string(),
-                    span_start: fields[4].parse().map_err(|_| "invalid span start".to_string())?,
-                    span_end: fields[5].parse().map_err(|_| "invalid span end".to_string())?,
+                    span_start: fields[4]
+                        .parse()
+                        .map_err(|_| "invalid span start".to_string())?,
+                    span_end: fields[5]
+                        .parse()
+                        .map_err(|_| "invalid span end".to_string())?,
                     message: unescape(fields[6])?,
                     help: None,
                 });
@@ -313,15 +314,14 @@ pub fn write_problem(path: &Path, problem: &Problem) -> Result<(), String> {
 }
 
 pub fn read_problem(path: &Path) -> Result<Problem, String> {
-    let text = fs::read_to_string(path)
-        .map_err(|e| format!("cannot read `{}`: {e}", path.display()))?;
+    let text =
+        fs::read_to_string(path).map_err(|e| format!("cannot read `{}`: {e}", path.display()))?;
     parse_problem(&text)
 }
 
 pub fn remove_problem(path: &Path) -> Result<(), String> {
     if path.exists() {
-        fs::remove_file(path)
-            .map_err(|e| format!("cannot remove `{}`: {e}", path.display()))?;
+        fs::remove_file(path).map_err(|e| format!("cannot remove `{}`: {e}", path.display()))?;
     }
     Ok(())
 }
@@ -429,8 +429,8 @@ pub fn parse_proof(text: &str) -> Result<Proof, String> {
 }
 
 pub fn read_proof(path: &Path) -> Result<(Proof, String), String> {
-    let text = fs::read_to_string(path)
-        .map_err(|e| format!("cannot read `{}`: {e}", path.display()))?;
+    let text =
+        fs::read_to_string(path).map_err(|e| format!("cannot read `{}`: {e}", path.display()))?;
     let proof = parse_proof(&text)?;
     Ok((proof, text))
 }
@@ -474,11 +474,22 @@ pub fn verify_proof(
             proof.source
         ));
     }
-    let current = current_tests.iter().map(String::as_str).collect::<HashSet<_>>();
-    let baseline = problem.baseline_tests.iter().map(String::as_str).collect::<HashSet<_>>();
+    let current = current_tests
+        .iter()
+        .map(String::as_str)
+        .collect::<HashSet<_>>();
+    let baseline = problem
+        .baseline_tests
+        .iter()
+        .map(String::as_str)
+        .collect::<HashSet<_>>();
     let mut seen = HashSet::new();
     for d in &problem.diagnostics {
-        let matching = proof.resolutions.iter().filter(|r| r.id == d.id).collect::<Vec<_>>();
+        let matching = proof
+            .resolutions
+            .iter()
+            .filter(|r| r.id == d.id)
+            .collect::<Vec<_>>();
         if matching.is_empty() {
             errors.push(format!("missing resolution for `{}` ({})", d.id, d.code));
             continue;
@@ -491,7 +502,10 @@ pub fn verify_proof(
                 errors.push(format!("resolution `{}` must have status `fixed`", r.id));
             }
             if r.tests.is_empty() {
-                errors.push(format!("resolution `{}` needs at least one regression test", r.id));
+                errors.push(format!(
+                    "resolution `{}` needs at least one regression test",
+                    r.id
+                ));
             }
             let mut has_new = false;
             for t in &r.tests {
@@ -508,7 +522,10 @@ pub fn verify_proof(
                 }
             }
             if !has_new {
-                errors.push(format!("resolution `{}` must add at least one new regression test", r.id));
+                errors.push(format!(
+                    "resolution `{}` must add at least one new regression test",
+                    r.id
+                ));
             }
         }
     }
@@ -576,7 +593,12 @@ fn parse_approval(text: &str, key: &str) -> Result<Approval, String> {
             _ => return Err(format!("invalid approval line `{line}`")),
         }
     }
-    if a.key_id.is_empty() || a.toolchain.is_empty() || a.problem.is_empty() || a.source.is_empty() || a.proof.is_empty() {
+    if a.key_id.is_empty()
+        || a.toolchain.is_empty()
+        || a.problem.is_empty()
+        || a.source.is_empty()
+        || a.proof.is_empty()
+    {
         return Err("approval is missing required fields".to_string());
     }
     Ok(a)
@@ -590,7 +612,10 @@ pub fn verify_approval(
     key_id: &str,
 ) -> Vec<(String, String)> {
     if key.len() < KEY_MIN_BYTES {
-        return vec![("E0706".to_string(), format!("{KEY_ENV} must be at least {KEY_MIN_BYTES} bytes"))];
+        return vec![(
+            "E0706".to_string(),
+            format!("{KEY_ENV} must be at least {KEY_MIN_BYTES} bytes"),
+        )];
     }
     let approval = match parse_approval(approval_text, key) {
         Ok(a) => a,
@@ -598,20 +623,50 @@ pub fn verify_approval(
     };
     let mut errors = Vec::new();
     if approval.key_id != key_id {
-        errors.push(("E0706".to_string(), format!("approval key id `{}` does not match `{key_id}`", approval.key_id)));
+        errors.push((
+            "E0706".to_string(),
+            format!(
+                "approval key id `{}` does not match `{key_id}`",
+                approval.key_id
+            ),
+        ));
     }
     if approval.toolchain != proof.toolchain {
-        errors.push(("E0707".to_string(), format!("approval toolchain `{}` does not match proof `{}`", approval.toolchain, proof.toolchain)));
+        errors.push((
+            "E0707".to_string(),
+            format!(
+                "approval toolchain `{}` does not match proof `{}`",
+                approval.toolchain, proof.toolchain
+            ),
+        ));
     }
     if approval.problem != proof.problem {
-        errors.push(("E0707".to_string(), format!("approval problem `{}` does not match proof `{}`", approval.problem, proof.problem)));
+        errors.push((
+            "E0707".to_string(),
+            format!(
+                "approval problem `{}` does not match proof `{}`",
+                approval.problem, proof.problem
+            ),
+        ));
     }
     if approval.source != proof.source {
-        errors.push(("E0707".to_string(), format!("approval source `{}` does not match proof `{}`", approval.source, proof.source)));
+        errors.push((
+            "E0707".to_string(),
+            format!(
+                "approval source `{}` does not match proof `{}`",
+                approval.source, proof.source
+            ),
+        ));
     }
     let proof_hash = sha256_hex(proof_text.as_bytes());
     if approval.proof != proof_hash {
-        errors.push(("E0707".to_string(), format!("approval proof `{}` does not match `{proof_hash}`", approval.proof)));
+        errors.push((
+            "E0707".to_string(),
+            format!(
+                "approval proof `{}` does not match `{proof_hash}`",
+                approval.proof
+            ),
+        ));
     }
     errors
 }
