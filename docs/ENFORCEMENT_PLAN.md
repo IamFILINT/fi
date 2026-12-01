@@ -105,6 +105,9 @@ Key handling:
 - `FI_ENFORCE_KEY` must be >= 16 bytes when present (`E0706` otherwise).
 - `FI_ENFORCE_KEY_ID` defaults to `default`; the id is bound into challenge,
   receipt, and attestation MACs/records.
+- `--require-key` or `FI_ENFORCE_TRUSTED=1|true|yes|required` enables trusted
+  enforcement mode: challenge/receipt MAC verification requires a key and
+  attestation is required on receipt acceptance.
 - Key is **optional** locally; **required** in trusted/CI mode (see section 6, section 9).
 
 ### 3.3 Enforcement Lifecycle (As-Is)
@@ -260,14 +263,14 @@ Each phase lists objective, scope, touchpoints, acceptance, and risks.
 - **Deliverable:** `docs/ENFORCEMENT_PLAN.md`.
 - **Acceptance:** As-Is, Gaps, Roadmap, Decisions template present.
 
-### Phase 1 - Policy Hardening (fail-closed defaults)
+### Phase 1 - Policy Hardening (fail-closed defaults) (In Progress)
 
 - **Objective:** make trusted mode explicit and non-optional in CI.
 - **Scope:**
-  - Add `--require-key` / policy env; CI defaults to required.
-  - Require attestation in trusted mode; reject unsigned challenge/receipt.
-  - Restrict `sign-receipt` to CI/authority in trusted mode.
-  - Tighten E0702/E0703 mapping and exit semantics.
+  - [x] Add `--require-key` / `FI_ENFORCE_TRUSTED`; CI uses required mode.
+  - [x] Require attestation in trusted mode; reject unsigned challenge/receipt.
+  - [ ] Restrict `sign-receipt` to CI/authority in trusted mode.
+  - [ ] Tighten E0702/E0703 mapping and exit semantics.
 - **Touchpoints:** `fi-cli/src/lib.rs`, `enforce.rs`, diagnostics, CI, docs.
 - **Acceptance:** CI fails if key/attestation missing; local mode clearly
   labeled non-authoritative.

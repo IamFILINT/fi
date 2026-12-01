@@ -79,7 +79,7 @@ jobs:
           test "old" { @@assert 1 == 1, "ok"; }
           fn main() -> int { "not an int" }
           FI
-          if json="$(FI_ENFORCE_KEY="$key" cargo run --quiet --release -p fi-cli -- enforce "$tmp/bad.fi" --json)"; then
+          if json="$(FI_ENFORCE_KEY="$key" cargo run --quiet --release -p fi-cli -- enforce "$tmp/bad.fi" --json --require-key)"; then
             echo "expected initial enforcement failure"
             exit 1
           fi
@@ -88,6 +88,7 @@ jobs:
           echo "$json" | grep -q '"diagnostics"'
           challenge="$tmp/.fi/enforce/bad.challenge"
           test -f "$challenge"
+          test -f "$challenge.mac"
           test -f "$challenge.mac"
           toolchain="$(awk -F'\t' '$1 == "toolchain" { print $2 }' "$challenge")"
           challenge_id="$(awk -F'\t' '$1 == "id" { print $2 }' "$challenge")"

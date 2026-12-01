@@ -109,12 +109,19 @@ pub fn run_cli() -> u8 {
         "enforce" => {
             if let Err(code) = validate_flags(
                 &args,
-                &["--receipt", "--attest", "--attest-verify", "--json"],
+                &[
+                    "--receipt",
+                    "--attest",
+                    "--attest-verify",
+                    "--json",
+                    "--require-key",
+                ],
                 &["--receipt", "--attest", "--attest-verify"],
             ) {
                 return code;
             }
             let json = args.iter().any(|arg| arg == "--json");
+            let require_key = args.iter().any(|arg| arg == "--require-key") || enforcement_trusted_mode();
             let receipt_path = match flag_path(&args, "--receipt") {
                 Ok(path) => path,
                 Err(message) => {
@@ -194,6 +201,15 @@ pub fn run_cli() -> u8 {
                     if let Err(error) = verified {
                         return enforcement_failure(json, "E0708", error);
                     }
+                } else if require_key {
+                    return enforcement_failure(
+                        json,
+                        "E0708",
+                        format!(
+                            "{} is required to verify challenge MAC in trusted mode",
+                            enforce::KEY_ENV
+                        ),
+                    );
                 }
                 let (receipt, receipt_text) = match enforce::read_receipt(Path::new(&receipt_path))
                 {
@@ -207,6 +223,15 @@ pub fn run_cli() -> u8 {
                     if let Err(error) = receipt_verified {
                         return enforcement_failure(json, "E0709", error);
                     }
+                } else if require_key {
+                    return enforcement_failure(
+                        json,
+                        "E0709",
+                        format!(
+                            "{} is required to verify receipt MAC in trusted mode",
+                            enforce::KEY_ENV
+                        ),
+                    );
                 }
                 if !diagnostics.is_empty() {
                     report(&diagnostics, &source, &path);
@@ -266,6 +291,12 @@ pub fn run_cli() -> u8 {
                     if let Err(error) = enforce::write_attestation(Path::new(&path), &text) {
                         return enforcement_failure(json, "E0706", error);
                     }
+                } else if require_key {
+                    return enforcement_failure(
+                        json,
+                        "E0706",
+                        "attestation is required in trusted enforcement mode; use --attest <file>",
+                    );
                 }
                 if let Some(path) = attest_verify_path {
                     let Some(key) = enforcement_key.as_ref() else {
@@ -346,6 +377,16 @@ pub fn run_cli() -> u8 {
                         let _ = enforce::remove_challenge(&challenge_path);
                         return enforcement_failure(json, "E0706", error);
                     }
+                } else if require_key {
+                    let _ = enforce::remove_challenge(&challenge_path);
+                    return enforcement_failure(
+                        json,
+                        "E0706",
+                        format!(
+                            "{} is required to sign challenges in trusted mode",
+                            enforce::KEY_ENV
+                        ),
+                    );
                 }
                 report(&diagnostics, &source, &path);
                 if json {
@@ -1046,6 +1087,16 @@ fn flag_path(args: &[String], flag: &str) -> Result<Option<String>, String> {
     }
 }
 
+fn enforcement_trusted_mode() -> bool {
+    std::env::var("FI_ENFORCE_TRUSTED")
+        .ok()
+        .map(|value| {
+            let value = value.trim().to_ascii_lowercase();
+            matches!(value.as_str(), "1" | "true" | "yes" | "required")
+        })
+        .unwrap_or(false)
+}
+
 fn enforcement_key_optional() -> Result<Option<String>, String> {
     match std::env::var(enforce::KEY_ENV) {
         Ok(key) if !key.is_empty() => {
@@ -1058,7 +1109,16 @@ fn enforcement_key_optional() -> Result<Option<String>, String> {
             }
             Ok(Some(key))
         }
-        _ => Ok(None),
+        _ => {
+            if enforcement_trusted_mode() {
+                Err(format!(
+                    "{} is required in trusted enforcement mode",
+                    enforce::KEY_ENV
+                ))
+            } else {
+                Ok(None)
+            }
+        }
     }
 }
 
@@ -1115,7 +1175,7 @@ fn print_help() {
     println!("usage:");
     println!("  fi check <file.fi>          check types, effects, and tensor shapes");
     println!("  fi test <file.fi>           run source-level test blocks");
-    println!("  fi enforce <file.fi> [--receipt <file>] [--attest <file> | --attest-verify <file>] [--json]");
+    println!("  fi enforce <file.fi> [--receipt <file>] [--attest <file> | --attest-verify <file>] [--json] [--require-key]");
     println!(
         "                             fail-closed repair gate, receipt, and attestation check"
     );

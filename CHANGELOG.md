@@ -9,6 +9,7 @@ Semantic Versioning.
 ### Added
 
 - `docs/ENFORCEMENT_PLAN.md` as the source-of-truth enforcement plan (As-Is architecture, threat model, gaps, phased roadmap).
+- `fi enforce --require-key` and `FI_ENFORCE_TRUSTED` trusted mode: requires key/MAC verification and attestation for receipt acceptance.
 - `fi enforce` fail-closed repair gate: any diagnostic issues a sealed challenge
   beside the source under `.fi/enforce/`, and a sealed `--receipt` is accepted only after the
   compiler revalidates a diagnostic-free source, all tests pass, and every
