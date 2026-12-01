@@ -600,6 +600,7 @@ fn enforcement_error_code(error: &str) -> &'static str {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn print_enforcement_checklist(
     path: &str,
     problem: &enforce::Problem,
