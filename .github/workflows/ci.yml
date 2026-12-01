@@ -90,6 +90,16 @@ jobs:
           fn main() -> int { 1 }
           FI
           sed -i 's/TODO_new_test_name/regression/g' "$proof"
+          python3 - "$proof" <<'PYSEAL'
+import hashlib, sys
+path = sys.argv[1]
+text = open(path).read().splitlines()
+if text and text[-1].startswith('seal\t'):
+    text = text[:-1]
+filtered = [l for l in text if not l.startswith('#')]
+seal = hashlib.sha256('\n'.join(filtered).encode()).hexdigest()
+open(path, 'w').write('\n'.join(text + [f'seal\t{seal}']) + '\n')
+PYSEAL
           json="$(FI_ENFORCE_KEY="$key" cargo run --quiet --release -p fi-cli -- enforce "$tmp/bad.fi" --json)" || { echo "FAILED:$?"; echo "$json"; exit 1; }
           echo "$json"
           case "$json" in *'"status":"passed"'*|*'"status": "passed"'*) ;; *) echo "unexpected json: $json"; exit 1;; esac
