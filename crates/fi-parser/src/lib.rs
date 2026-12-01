@@ -352,8 +352,10 @@ impl Parser {
                     match Effect::parse(name) {
                         Some(effect) => effects.push(effect),
                         None => self.diagnostics.push(
-                            Diagnostic::error("E0402", format!("unknown effect `{}`", name))
-                                .label(token.span, "valid effects are `io`, `agent`, `ffi`, and `py`"),
+                            Diagnostic::error("E0402", format!("unknown effect `{}`", name)).label(
+                                token.span,
+                                "valid effects are `io`, `agent`, `ffi`, and `py`",
+                            ),
                         ),
                     }
                 }
