@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::env;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use fi_diagnostics::{explain, DiagnosticBag};
 use fi_ir::{decode, disassemble, encode, test_function_name};
