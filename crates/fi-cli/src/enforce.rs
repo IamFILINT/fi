@@ -521,6 +521,9 @@ pub fn verify_receipt(
     passed_tests: &HashSet<String>,
 ) -> Vec<String> {
     let mut errors = Vec::new();
+    if challenge.diagnostics.is_empty() {
+        errors.push("challenge has no diagnostics".to_string());
+    }
     if receipt.toolchain != current_toolchain {
         errors.push(format!(
             "toolchain mismatch: receipt `{}`, current `{current_toolchain}`",
@@ -905,6 +908,28 @@ mod tests {
         assert!(errors
             .iter()
             .any(|(code, message)| code == "E0706" && message.contains("at least")));
+    }
+
+    #[test]
+    fn verification_rejects_empty_challenges() {
+        let challenge = challenge_from("fn main() -> int { 1 }", None, &DiagnosticBag::new());
+        let receipt = Receipt {
+            toolchain: challenge.toolchain.clone(),
+            challenge: challenge.id.clone(),
+            source: challenge.source_hash.clone(),
+            resolutions: Vec::new(),
+        };
+        let tests = vec!["regression".to_string()];
+        let passed = tests.iter().cloned().collect::<HashSet<_>>();
+        let errors = verify_receipt(
+            &challenge,
+            &receipt,
+            &challenge.toolchain,
+            &challenge.source_hash,
+            &tests,
+            &passed,
+        );
+        assert!(errors.iter().any(|error| error.contains("no diagnostics")));
     }
 
     #[test]
