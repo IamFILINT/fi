@@ -1438,7 +1438,7 @@ else:
         ));
     }
     let stdout = String::from_utf8_lossy(&output.stdout);
-    let text = stdout.trim_end_matches(|c| c == '\n' || c == '\r');
+    let text = stdout.trim_end_matches(['\n', '\r']);
     let Some(prefix) = text.chars().next() else {
         return Err(runtime_error("R0101", "Python bridge returned no output"));
     };
@@ -1973,7 +1973,6 @@ fn main() -> int effects py { factorial(5) }
         assert_eq!(err.code, "R0103");
     }
 
-    #[test]
     fn python_available() -> bool {
         std::process::Command::new("python3")
             .arg("--version")
@@ -1986,6 +1985,7 @@ fn main() -> int effects py { factorial(5) }
             .is_ok()
     }
 
+    #[test]
     #[test]
     fn python_bridge_calls_scalar_function() {
         if !python_available() {
