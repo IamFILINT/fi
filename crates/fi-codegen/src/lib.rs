@@ -549,21 +549,19 @@ fn compile_extern(ext: &ExternBlock, func: &fi_syntax::ExternFunction) -> IrFunc
     for i in 0..func.params.len() {
         code.push(Op::Load(i as u16));
     }
-    let args = func.params.iter().map(|p| extern_type(&p.ty)).collect();
-    let ret = extern_type(&func.ret);
     if is_py_abi(&ext.abi) {
         code.push(Op::CallPy {
             module: ext.library.clone(),
             symbol: func.name.name.clone(),
-            args,
-            ret,
+            args: func.params.iter().map(|p| py_type(&p.ty)).collect(),
+            ret: py_type(&func.ret),
         });
     } else {
         code.push(Op::CallExtern {
             lib: ext.library.clone(),
             symbol: func.name.name.clone(),
-            args,
-            ret,
+            args: func.params.iter().map(|p| extern_type(&p.ty)).collect(),
+            ret: extern_type(&func.ret),
         });
     }
     code.push(Op::Ret);
@@ -585,6 +583,17 @@ fn extern_type(ty: &TypeRef) -> fi_ir::ExternType {
         TypeKind::Bool => fi_ir::ExternType::Bool,
         TypeKind::Unit => fi_ir::ExternType::Unit,
         _ => fi_ir::ExternType::Int,
+    }
+}
+
+fn py_type(ty: &TypeRef) -> fi_ir::PyType {
+    match &ty.kind {
+        TypeKind::Int => fi_ir::PyType::Int,
+        TypeKind::Float => fi_ir::PyType::Float,
+        TypeKind::Bool => fi_ir::PyType::Bool,
+        TypeKind::Str => fi_ir::PyType::Str,
+        TypeKind::Unit => fi_ir::PyType::Unit,
+        _ => fi_ir::PyType::Int,
     }
 }
 

@@ -1356,8 +1356,8 @@ fn call_extern(
 fn call_py(
     module: &str,
     symbol: &str,
-    arg_tys: &[fi_ir::ExternType],
-    ret: &fi_ir::ExternType,
+    arg_tys: &[fi_ir::PyType],
+    ret: &fi_ir::PyType,
     args: &[Value],
 ) -> Result<Value, Diagnostic> {
     if arg_tys.len() != args.len() {
@@ -1367,7 +1367,7 @@ fn call_py(
     for (value, ty) in args.iter().zip(arg_tys) {
         encoded.push(py_arg(value, ty)?);
     }
-    let sig: String = arg_tys.iter().map(extern_char).collect();
+    let sig: String = arg_tys.iter().map(py_char).collect();
     let script = r#"import sys, importlib
 module = importlib.import_module(sys.argv[1])
 function = getattr(module, sys.argv[2])
@@ -1383,6 +1383,8 @@ try:
             args.append(float(value))
         elif kind == "b":
             args.append(value == "1")
+        elif kind == "s":
+            args.append(value)
     result = function(*args)
 except BaseException as error:
     sys.stdout.write("E" + type(error).__name__ + ": " + str(error))
@@ -1393,6 +1395,8 @@ elif ret == "f":
     sys.stdout.write("F" + repr(float(result)))
 elif ret == "b":
     sys.stdout.write("B" + ("1" if result else "0"))
+elif ret == "s":
+    sys.stdout.write("S" + str(result))
 else:
     sys.stdout.write("U")
 "#;
@@ -1402,7 +1406,7 @@ else:
         .arg(script)
         .arg(module)
         .arg(symbol)
-        .arg(extern_char(ret).to_string())
+        .arg(py_char(ret).to_string())
         .arg(&sig);
     command.args(&encoded);
     let output = match command.output() {
@@ -1413,7 +1417,7 @@ else:
                 .arg(script)
                 .arg(module)
                 .arg(symbol)
-                .arg(extern_char(ret).to_string())
+                .arg(py_char(ret).to_string())
                 .arg(&sig)
                 .args(&encoded)
                 .output()
@@ -1434,7 +1438,7 @@ else:
         ));
     }
     let stdout = String::from_utf8_lossy(&output.stdout);
-    let text = stdout.trim();
+    let text = stdout.trim_end_matches(|c| c == '\n' || c == '\r');
     let Some(prefix) = text.chars().next() else {
         return Err(runtime_error("R0101", "Python bridge returned no output"));
     };
@@ -1457,6 +1461,7 @@ else:
             )
         }),
         'B' => Ok(Value::Bool(rest == "1")),
+        'S' => Ok(Value::Str(rest.to_string())),
         'U' => Ok(Value::Unit),
         _ => Err(runtime_error(
             "R0102",
@@ -1465,18 +1470,19 @@ else:
     }
 }
 
-fn extern_char(ty: &fi_ir::ExternType) -> char {
+fn py_char(ty: &fi_ir::PyType) -> char {
     match ty {
-        fi_ir::ExternType::Int => 'i',
-        fi_ir::ExternType::Float => 'f',
-        fi_ir::ExternType::Bool => 'b',
-        fi_ir::ExternType::Unit => 'u',
+        fi_ir::PyType::Int => 'i',
+        fi_ir::PyType::Float => 'f',
+        fi_ir::PyType::Bool => 'b',
+        fi_ir::PyType::Unit => 'u',
+        fi_ir::PyType::Str => 's',
     }
 }
 
-fn py_arg(value: &Value, ty: &fi_ir::ExternType) -> Result<String, Diagnostic> {
+fn py_arg(value: &Value, ty: &fi_ir::PyType) -> Result<String, Diagnostic> {
     match ty {
-        fi_ir::ExternType::Int => match value {
+        fi_ir::PyType::Int => match value {
             Value::Int(value) => Ok(value.to_string()),
             Value::Bool(value) => Ok((if *value { "1" } else { "0" }).to_string()),
             other => Err(runtime_error(
@@ -1484,7 +1490,7 @@ fn py_arg(value: &Value, ty: &fi_ir::ExternType) -> Result<String, Diagnostic> {
                 format!("Python expected int/bool, got {}", other.type_name()),
             )),
         },
-        fi_ir::ExternType::Float => match value {
+        fi_ir::PyType::Float => match value {
             Value::Float(value) => Ok(value.to_string()),
             Value::Int(value) => Ok((*value as f64).to_string()),
             other => Err(runtime_error(
@@ -1492,7 +1498,7 @@ fn py_arg(value: &Value, ty: &fi_ir::ExternType) -> Result<String, Diagnostic> {
                 format!("Python expected float, got {}", other.type_name()),
             )),
         },
-        fi_ir::ExternType::Bool => match value {
+        fi_ir::PyType::Bool => match value {
             Value::Bool(value) => Ok((if *value { "1" } else { "0" }).to_string()),
             Value::Int(value) => Ok((if *value != 0 { "1" } else { "0" }).to_string()),
             other => Err(runtime_error(
@@ -1500,10 +1506,17 @@ fn py_arg(value: &Value, ty: &fi_ir::ExternType) -> Result<String, Diagnostic> {
                 format!("Python expected bool, got {}", other.type_name()),
             )),
         },
-        fi_ir::ExternType::Unit => Err(runtime_error(
+        fi_ir::PyType::Unit => Err(runtime_error(
             "R0102",
             "Python unit arguments are unsupported",
         )),
+        fi_ir::PyType::Str => match value {
+            Value::Str(value) => Ok(value.clone()),
+            other => Err(runtime_error(
+                "R0102",
+                format!("Python expected str, got {}", other.type_name()),
+            )),
+        },
     }
 }
 
@@ -1961,16 +1974,21 @@ fn main() -> int effects py { factorial(5) }
     }
 
     #[test]
-    fn python_bridge_calls_scalar_function() {
-        let python = std::process::Command::new("python3")
+    fn python_available() -> bool {
+        std::process::Command::new("python3")
             .arg("--version")
             .output()
             .or_else(|_| {
                 std::process::Command::new("python")
                     .arg("--version")
                     .output()
-            });
-        if python.is_err() {
+            })
+            .is_ok()
+    }
+
+    #[test]
+    fn python_bridge_calls_scalar_function() {
+        if !python_available() {
             return;
         }
         let source = r#"
@@ -1986,6 +2004,27 @@ fn main() -> int effects py { factorial(5) }
         assert_eq!(
             run_source_with_options(source, &options).unwrap(),
             Value::Int(120)
+        );
+    }
+
+    #[test]
+    fn python_bridge_marshals_strings() {
+        if !python_available() {
+            return;
+        }
+        let source = r#"
+extern "Python" from "os.path" {
+    fn basename(path: str) -> str;
+}
+fn main() -> str effects py { basename("/tmp/report.txt") }
+"#;
+        let options = VmOptions {
+            allow_py: true,
+            ..VmOptions::default()
+        };
+        assert_eq!(
+            run_source_with_options(source, &options).unwrap(),
+            Value::Str("report.txt".to_string())
         );
     }
 

@@ -324,7 +324,7 @@ extern "Python" from "math" {
 
 - `"C"` externs carry the `ffi` effect; `"Python"` externs carry the `py` effect.
 - Callers must declare the effect (`fn main() -> int effects ffi, py, io { ... }`).
-- Prototype scalar types: `int`, `float`, `bool` args; `int`, `float`, `bool`, `unit` returns.
+- Prototype types: C takes `int`/`float`/`bool` and returns `int`/`float`/`bool`/`unit`; Python additionally takes/returns `str`.
 - Capability gates: C calls require `--allow-ffi` (optional `--allow-ffi-lib`); Python calls require `--allow-py` (optional `--allow-py-module`). Blocked calls fail with `R0103`.
 - C uses `dlopen`/`dlsym` on Unix. Python spawns `python3`/`python` and imports the module by name; exceptions map to `R0102`, load/interpreter failures to `R0101`.
 

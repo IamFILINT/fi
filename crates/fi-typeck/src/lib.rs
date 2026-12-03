@@ -338,20 +338,38 @@ impl<'a> TypeChecker<'a> {
                     .map(|p| self.convert_type(&p.ty))
                     .collect::<Vec<_>>();
                 for (param, ty) in func.params.iter().zip(&params) {
-                    if !matches!(ty, Ty::Int | Ty::Float | Ty::Bool) {
+                    let supported = if py {
+                        matches!(ty, Ty::Int | Ty::Float | Ty::Bool | Ty::Str)
+                    } else {
+                        matches!(ty, Ty::Int | Ty::Float | Ty::Bool)
+                    };
+                    if !supported {
+                        let hint = if py {
+                            "Python extern supports int, float, bool, str params"
+                        } else {
+                            "C extern supports int, float, bool params"
+                        };
                         self.diagnostics.push(
                             Diagnostic::error("E0802", "unsupported extern parameter type")
-                                .label(param.ty.span, "extern supports int, float, bool params"),
+                                .label(param.ty.span, hint),
                         );
                     }
                 }
                 let ret = self.convert_type(&func.ret);
-                if !matches!(ret, Ty::Int | Ty::Float | Ty::Bool | Ty::Unit) {
+                let ret_supported = if py {
+                    matches!(ret, Ty::Int | Ty::Float | Ty::Bool | Ty::Str | Ty::Unit)
+                } else {
+                    matches!(ret, Ty::Int | Ty::Float | Ty::Bool | Ty::Unit)
+                };
+                if !ret_supported {
+                    let hint = if py {
+                        "Python extern supports int, float, bool, str, unit returns"
+                    } else {
+                        "C extern supports int, float, bool, unit returns"
+                    };
                     self.diagnostics.push(
-                        Diagnostic::error("E0802", "unsupported extern return type").label(
-                            func.ret.span,
-                            "extern supports int, float, bool, unit returns",
-                        ),
+                        Diagnostic::error("E0802", "unsupported extern return type")
+                            .label(func.ret.span, hint),
                     );
                 }
                 self.report_declaration_conflict(&name, func.name.span);

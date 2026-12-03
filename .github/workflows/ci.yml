@@ -63,7 +63,7 @@ jobs:
           output=$(cargo run --quiet --release -p fi-cli -- run --allow-py examples/py_bridge.fi)
           echo "$output"
           case "$output" in
-            *4.0*120*true*) ;;
+            *4.0*120*true*report.txt*reports/q1.csv*) ;;
             *) echo "unexpected python output: $output"; exit 1 ;;
           esac
           set +e

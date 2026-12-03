@@ -96,8 +96,8 @@ pub enum Op {
     CallPy {
         module: String,
         symbol: String,
-        args: Vec<ExternType>,
-        ret: ExternType,
+        args: Vec<PyType>,
+        ret: PyType,
     },
 }
 
@@ -107,6 +107,15 @@ pub enum ExternType {
     Float,
     Bool,
     Unit,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PyType {
+    Int,
+    Float,
+    Bool,
+    Unit,
+    Str,
 }
 
 #[derive(Clone, Debug)]
@@ -290,17 +299,19 @@ fn encode_op(writer: &mut Writer, op: &Op) {
             writer.u16(args.len() as u16);
             for a in args {
                 writer.u8(match a {
-                    ExternType::Int => 1,
-                    ExternType::Float => 2,
-                    ExternType::Bool => 3,
-                    ExternType::Unit => 4,
+                    PyType::Int => 1,
+                    PyType::Float => 2,
+                    PyType::Bool => 3,
+                    PyType::Unit => 4,
+                    PyType::Str => 5,
                 });
             }
             writer.u8(match ret {
-                ExternType::Int => 1,
-                ExternType::Float => 2,
-                ExternType::Bool => 3,
-                ExternType::Unit => 4,
+                PyType::Int => 1,
+                PyType::Float => 2,
+                PyType::Bool => 3,
+                PyType::Unit => 4,
+                PyType::Str => 5,
             });
         }
     }
@@ -377,8 +388,8 @@ fn decode_op(reader: &mut Reader) -> Result<Op, String> {
         34 => {
             let module = reader.string()?;
             let symbol = reader.string()?;
-            let args = decode_extern_args(reader)?;
-            let ret = decode_extern_type(reader)?;
+            let args = decode_py_args(reader)?;
+            let ret = decode_py_type(reader)?;
             Ok(Op::CallPy {
                 module,
                 symbol,
@@ -406,6 +417,26 @@ fn decode_extern_type(reader: &mut Reader) -> Result<ExternType, String> {
         3 => Ok(ExternType::Bool),
         4 => Ok(ExternType::Unit),
         other => Err(format!("unknown extern type {}", other)),
+    }
+}
+
+fn decode_py_args(reader: &mut Reader) -> Result<Vec<PyType>, String> {
+    let len = reader.u16()? as usize;
+    let mut args = Vec::with_capacity(len);
+    for _ in 0..len {
+        args.push(decode_py_type(reader)?);
+    }
+    Ok(args)
+}
+
+fn decode_py_type(reader: &mut Reader) -> Result<PyType, String> {
+    match reader.u8()? {
+        1 => Ok(PyType::Int),
+        2 => Ok(PyType::Float),
+        3 => Ok(PyType::Bool),
+        4 => Ok(PyType::Unit),
+        5 => Ok(PyType::Str),
+        other => Err(format!("unknown python type {}", other)),
     }
 }
 

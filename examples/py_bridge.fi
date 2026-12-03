@@ -4,12 +4,21 @@ extern "Python" from "math" {
     fn isclose(a: float, b: float) -> bool;
 }
 
+extern "Python" from "os.path" {
+    fn basename(path: str) -> str;
+    fn join(a: str, b: str) -> str;
+}
+
 fn main() -> int effects py, io {
     let root: float = sqrt(16.0);
     let fact: int = factorial(5);
     let same: bool = isclose(root, 4.0);
+    let base: str = basename("/tmp/report.txt");
+    let joined: str = join("reports", "q1.csv");
     print(root);
     print(fact);
     print(same);
+    print(base);
+    print(joined);
     fact
 }
