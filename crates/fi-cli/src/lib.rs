@@ -70,13 +70,10 @@ pub fn run_cli() -> u8 {
             ) {
                 return code;
             }
-            let Some(path) = positional_args(
-                &args,
-                "test",
-                &["--allow-ffi-lib", "--allow-py-module"],
-            )
-            .first()
-            .cloned()
+            let Some(path) =
+                positional_args(&args, "test", &["--allow-ffi-lib", "--allow-py-module"])
+                    .first()
+                    .cloned()
             else {
                 return usage("test needs a source file");
             };
@@ -155,8 +152,7 @@ pub fn run_cli() -> u8 {
                 &["--proof", "--allow-ffi-lib", "--allow-py-module"],
             )
             .first()
-            .cloned()
-            else {
+            .cloned() else {
                 return enforcement_failure(json, "E0704", "enforce needs a source file");
             };
             let Ok(source) = fs::read_to_string(&path) else {
@@ -480,8 +476,7 @@ pub fn run_cli() -> u8 {
                 &["--seed", "--allow-ffi-lib", "--allow-py-module"],
             )
             .first()
-            .cloned()
-            else {
+            .cloned() else {
                 return usage("run needs a source file");
             };
             let trace = args.iter().any(|arg| arg == "--trace");

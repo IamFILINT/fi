@@ -1965,7 +1965,11 @@ fn main() -> int effects py { factorial(5) }
         let python = std::process::Command::new("python3")
             .arg("--version")
             .output()
-            .or_else(|_| std::process::Command::new("python").arg("--version").output());
+            .or_else(|_| {
+                std::process::Command::new("python")
+                    .arg("--version")
+                    .output()
+            });
         if python.is_err() {
             return;
         }

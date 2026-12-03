@@ -340,10 +340,8 @@ impl<'a> TypeChecker<'a> {
                 for (param, ty) in func.params.iter().zip(&params) {
                     if !matches!(ty, Ty::Int | Ty::Float | Ty::Bool) {
                         self.diagnostics.push(
-                            Diagnostic::error("E0802", "unsupported extern parameter type").label(
-                                param.ty.span,
-                                "extern supports int, float, bool params",
-                            ),
+                            Diagnostic::error("E0802", "unsupported extern parameter type")
+                                .label(param.ty.span, "extern supports int, float, bool params"),
                         );
                     }
                 }
