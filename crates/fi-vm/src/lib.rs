@@ -1403,7 +1403,7 @@ else:
         .arg(module)
         .arg(symbol)
         .arg(extern_char(ret).to_string())
-        .arg(sig);
+        .arg(&sig);
     command.args(&encoded);
     let output = match command.output() {
         Ok(output) => output,
@@ -1414,7 +1414,7 @@ else:
                 .arg(module)
                 .arg(symbol)
                 .arg(extern_char(ret).to_string())
-                .arg(sig)
+                .arg(&sig)
                 .args(&encoded)
                 .output()
                 .map_err(|error| runtime_error("R0101", format!("cannot start Python: {error}")))?
