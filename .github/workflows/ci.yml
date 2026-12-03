@@ -76,7 +76,7 @@ jobs:
           set -e
           if [ $rc -eq 0 ]; then echo "expected python module allowlist failure"; exit 1; fi
           echo "$blocked" | grep "R0103"
-          cargo run --quiet --release -p fi-cli -- run --allow-py --allow-py-module math examples/py_bridge.fi
+          cargo run --quiet --release -p fi-cli -- run --allow-py --allow-py-module math --allow-py-module os.path examples/py_bridge.fi
       - name: Source-level tests
         run: cargo run --quiet --release -p fi-cli -- test examples/tests.fi
       - name: Check all examples
