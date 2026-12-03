@@ -1986,7 +1986,6 @@ fn main() -> int effects py { factorial(5) }
     }
 
     #[test]
-    #[test]
     fn python_bridge_calls_scalar_function() {
         if !python_available() {
             return;
