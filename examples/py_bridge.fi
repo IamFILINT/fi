@@ -1,0 +1,15 @@
+extern "Python" from "math" {
+    fn sqrt(x: float) -> float;
+    fn factorial(n: int) -> int;
+    fn isclose(a: float, b: float) -> bool;
+}
+
+fn main() -> int effects py, io {
+    let root: float = sqrt(16.0);
+    let fact: int = factorial(5);
+    let same: bool = isclose(root, 4.0);
+    print(root);
+    print(fact);
+    print(same);
+    fact
+}

@@ -124,7 +124,7 @@ Design goal: C++/Rust speed, with compiler-checked safety that agents can reason
 - **Primary interop:** C ABI first.
 - Fi should call C libraries and export C ABI symbols.
 - **Rust interop:** reuse existing Rust crates/modules without modifying upstream source by compiling them as C ABI artifacts (`cdylib`/`staticlib`) and consuming them through Fi bindings/manifests; adapter crates are allowed, upstream crates are not modified. **Phase B MVP is on main** (`extern "C"`, scalar `dlopen/dlsym`, `ffi` effect, `--allow-ffi`, `--allow-ffi-lib`).
-- **Python interop:** reuse existing Python packages without modifying upstream source through a capability-gated Python bridge/runtime (bridge process first, embedded CPython later as optimization). **Planned after Rust MVP hardening**; `py` effect token/parser groundwork exists on main.
+- **Python interop:** reuse existing Python packages without modifying upstream source through a capability-gated Python bridge/runtime (bridge process first, embedded CPython later as optimization). **Prototype on main:** `extern "Python"` scalar calls via subprocess bridge, `py` effect, `--allow-py`/`--allow-py-module`; embedded CPython/opaque handles still planned.
 - C++ interop is a later layer via C wrappers or dedicated tooling.
 - Target artifacts: native executables, static/shared libraries.
 - Build should be deterministic and CI-friendly.

@@ -26,6 +26,10 @@ fn is_builtin(name: &str) -> bool {
     BUILTINS.contains(&name)
 }
 
+fn is_py_abi(abi: &str) -> bool {
+    abi.eq_ignore_ascii_case("python") || abi.eq_ignore_ascii_case("py")
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Ty {
     Int,
@@ -318,12 +322,14 @@ impl<'a> TypeChecker<'a> {
             );
         }
         for ext in &self.program.externs {
-            if ext.abi != "C" {
+            let py = is_py_abi(&ext.abi);
+            if !py && ext.abi != "C" {
                 self.diagnostics.push(
                     Diagnostic::error("E0801", format!("unsupported ABI `{}`", ext.abi))
-                        .label(ext.span, "Phase B supports only `\"C\"`"),
+                        .label(ext.span, "supported ABIs are `\"C\"` and `\"Python\"`"),
                 );
             }
+            let effect = if py { Effect::Py } else { Effect::Ffi };
             for func in &ext.functions {
                 let name = func.name.name.clone();
                 let params = func
@@ -336,7 +342,7 @@ impl<'a> TypeChecker<'a> {
                         self.diagnostics.push(
                             Diagnostic::error("E0802", "unsupported extern parameter type").label(
                                 param.ty.span,
-                                "Phase B extern supports int, float, bool params",
+                                "extern supports int, float, bool params",
                             ),
                         );
                     }
@@ -346,7 +352,7 @@ impl<'a> TypeChecker<'a> {
                     self.diagnostics.push(
                         Diagnostic::error("E0802", "unsupported extern return type").label(
                             func.ret.span,
-                            "Phase B extern supports int, float, bool, unit returns",
+                            "extern supports int, float, bool, unit returns",
                         ),
                     );
                 }
@@ -356,7 +362,7 @@ impl<'a> TypeChecker<'a> {
                     Signature {
                         params,
                         ret,
-                        effects: vec![Effect::Ffi],
+                        effects: vec![effect],
                     },
                 );
             }

@@ -60,19 +60,30 @@ pub fn run_cli() -> u8 {
         "test" => {
             if let Err(code) = validate_flags(
                 &args,
-                &["--allow-ffi", "--allow-ffi-lib"],
-                &["--allow-ffi-lib"],
+                &[
+                    "--allow-ffi",
+                    "--allow-ffi-lib",
+                    "--allow-py",
+                    "--allow-py-module",
+                ],
+                &["--allow-ffi-lib", "--allow-py-module"],
             ) {
                 return code;
             }
-            let Some(path) = positional_args(&args, "test", &["--allow-ffi-lib"])
-                .first()
-                .cloned()
+            let Some(path) = positional_args(
+                &args,
+                "test",
+                &["--allow-ffi-lib", "--allow-py-module"],
+            )
+            .first()
+            .cloned()
             else {
                 return usage("test needs a source file");
             };
             let allow_ffi = args.iter().any(|arg| arg == "--allow-ffi");
             let ffi_allowed_libs = flag_values(&args, "--allow-ffi-lib");
+            let allow_py = args.iter().any(|arg| arg == "--allow-py");
+            let py_allowed_modules = flag_values(&args, "--allow-py-module");
             let Ok(source) = fs::read_to_string(&path) else {
                 return fail(format!("cannot read `{}`", path));
             };
@@ -93,6 +104,8 @@ pub fn run_cli() -> u8 {
             let options = VmOptions {
                 allow_ffi,
                 ffi_allowed_libs: ffi_allowed_libs.clone(),
+                allow_py,
+                py_allowed_modules: py_allowed_modules.clone(),
                 ..VmOptions::default()
             };
             for test in &program.tests {
@@ -119,8 +132,15 @@ pub fn run_cli() -> u8 {
         "enforce" => {
             if let Err(code) = validate_flags(
                 &args,
-                &["--proof", "--json", "--allow-ffi", "--allow-ffi-lib"],
-                &["--proof", "--allow-ffi-lib"],
+                &[
+                    "--proof",
+                    "--json",
+                    "--allow-ffi",
+                    "--allow-ffi-lib",
+                    "--allow-py",
+                    "--allow-py-module",
+                ],
+                &["--proof", "--allow-ffi-lib", "--allow-py-module"],
             ) {
                 return code;
             }
@@ -129,9 +149,13 @@ pub fn run_cli() -> u8 {
                 Ok(path) => path,
                 Err(message) => return enforcement_failure(json, "E0702", message),
             };
-            let Some(path) = positional_args(&args, "enforce", &["--proof", "--allow-ffi-lib"])
-                .first()
-                .cloned()
+            let Some(path) = positional_args(
+                &args,
+                "enforce",
+                &["--proof", "--allow-ffi-lib", "--allow-py-module"],
+            )
+            .first()
+            .cloned()
             else {
                 return enforcement_failure(json, "E0704", "enforce needs a source file");
             };
@@ -218,6 +242,8 @@ pub fn run_cli() -> u8 {
             let run_options = VmOptions {
                 allow_ffi: args.iter().any(|arg| arg == "--allow-ffi"),
                 ffi_allowed_libs: flag_values(&args, "--allow-ffi-lib"),
+                allow_py: args.iter().any(|arg| arg == "--allow-py"),
+                py_allowed_modules: flag_values(&args, "--allow-py-module"),
                 ..VmOptions::default()
             };
             let (failed, passed) = run_program_tests(&program, json, &run_options);
@@ -433,8 +459,10 @@ pub fn run_cli() -> u8 {
                     "--seed",
                     "--allow-ffi",
                     "--allow-ffi-lib",
+                    "--allow-py",
+                    "--allow-py-module",
                 ],
-                &["--seed", "--allow-ffi-lib"],
+                &["--seed", "--allow-ffi-lib", "--allow-py-module"],
             ) {
                 return code;
             }
@@ -446,9 +474,13 @@ pub fn run_cli() -> u8 {
                 },
                 None => 0,
             };
-            let Some(path) = positional_args(&args, "run", &["--seed", "--allow-ffi-lib"])
-                .first()
-                .cloned()
+            let Some(path) = positional_args(
+                &args,
+                "run",
+                &["--seed", "--allow-ffi-lib", "--allow-py-module"],
+            )
+            .first()
+            .cloned()
             else {
                 return usage("run needs a source file");
             };
@@ -473,6 +505,8 @@ pub fn run_cli() -> u8 {
                 seed,
                 allow_ffi: args.iter().any(|arg| arg == "--allow-ffi"),
                 ffi_allowed_libs: flag_values(&args, "--allow-ffi-lib"),
+                allow_py: args.iter().any(|arg| arg == "--allow-py"),
+                py_allowed_modules: flag_values(&args, "--allow-py-module"),
             };
             match run(&program, &options) {
                 Ok(_) => 0,
@@ -1063,10 +1097,11 @@ fn print_help() {
     println!("usage:");
     println!("  fi check <file.fi>          check types, effects, and tensor shapes");
     println!(
-        "  fi test <file.fi> [--allow-ffi] [--allow-ffi-lib <path>]    run source-level test blocks"
+        "  fi test <file.fi> [--allow-ffi] [--allow-ffi-lib <path>] [--allow-py] [--allow-py-module <name>]"
     );
+    println!("                             run source-level test blocks");
     println!(
-        "  fi enforce <file.fi> [--proof <file>] [--json] [--allow-ffi] [--allow-ffi-lib <path>]"
+        "  fi enforce <file.fi> [--proof <file>] [--json] [--allow-ffi] [--allow-ffi-lib <path>] [--allow-py] [--allow-py-module <name>]"
     );
     println!(
         "                             fail-closed enforcement gate with readable problem/proof"
@@ -1074,7 +1109,7 @@ fn print_help() {
     println!("  fi optimize <file.fi> [--write]");
     println!("                             score prompt candidates against test metrics");
     println!(
-        "  fi run <file.fi> [--trace] [--trace-jsonl] [--stream] [--seed N] [--allow-ffi] [--allow-ffi-lib <path>]"
+        "  fi run <file.fi> [--trace] [--trace-jsonl] [--stream] [--seed N] [--allow-ffi] [--allow-ffi-lib <path>] [--allow-py] [--allow-py-module <name>]"
     );
     println!("                             compile and run a program");
     println!("  fi build <file.fi> -o out   emit FIBC bytecode");

@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 const MAGIC: [u8; 4] = *b"FIBC";
-pub const FORMAT_VERSION: u8 = 2;
+pub const FORMAT_VERSION: u8 = 3;
 
 pub fn test_function_name(name: &str) -> String {
     format!("$test${}", name)
@@ -89,6 +89,12 @@ pub enum Op {
     GetField(String),
     CallExtern {
         lib: String,
+        symbol: String,
+        args: Vec<ExternType>,
+        ret: ExternType,
+    },
+    CallPy {
+        module: String,
         symbol: String,
         args: Vec<ExternType>,
         ret: ExternType,
@@ -272,6 +278,31 @@ fn encode_op(writer: &mut Writer, op: &Op) {
                 ExternType::Unit => 4,
             });
         }
+        Op::CallPy {
+            module,
+            symbol,
+            args,
+            ret,
+        } => {
+            writer.u8(34);
+            writer.string(module);
+            writer.string(symbol);
+            writer.u16(args.len() as u16);
+            for a in args {
+                writer.u8(match a {
+                    ExternType::Int => 1,
+                    ExternType::Float => 2,
+                    ExternType::Bool => 3,
+                    ExternType::Unit => 4,
+                });
+            }
+            writer.u8(match ret {
+                ExternType::Int => 1,
+                ExternType::Float => 2,
+                ExternType::Bool => 3,
+                ExternType::Unit => 4,
+            });
+        }
     }
 }
 
@@ -331,7 +362,50 @@ fn decode_op(reader: &mut Reader) -> Result<Op, String> {
             message: reader.string()?,
         }),
         32 => Ok(Op::GetField(reader.string()?)),
+        33 => {
+            let lib = reader.string()?;
+            let symbol = reader.string()?;
+            let args = decode_extern_args(reader)?;
+            let ret = decode_extern_type(reader)?;
+            Ok(Op::CallExtern {
+                lib,
+                symbol,
+                args,
+                ret,
+            })
+        }
+        34 => {
+            let module = reader.string()?;
+            let symbol = reader.string()?;
+            let args = decode_extern_args(reader)?;
+            let ret = decode_extern_type(reader)?;
+            Ok(Op::CallPy {
+                module,
+                symbol,
+                args,
+                ret,
+            })
+        }
         other => Err(format!("unknown opcode {}", other)),
+    }
+}
+
+fn decode_extern_args(reader: &mut Reader) -> Result<Vec<ExternType>, String> {
+    let len = reader.u16()? as usize;
+    let mut args = Vec::with_capacity(len);
+    for _ in 0..len {
+        args.push(decode_extern_type(reader)?);
+    }
+    Ok(args)
+}
+
+fn decode_extern_type(reader: &mut Reader) -> Result<ExternType, String> {
+    match reader.u8()? {
+        1 => Ok(ExternType::Int),
+        2 => Ok(ExternType::Float),
+        3 => Ok(ExternType::Bool),
+        4 => Ok(ExternType::Unit),
+        other => Err(format!("unknown extern type {}", other)),
     }
 }
 

@@ -302,11 +302,31 @@ CLI:
 fi enforce <file.fi>
 fi enforce <file.fi> --proof <file>
 fi enforce <file.fi> --json
-fi enforce <file.fi> --allow-ffi [--allow-ffi-lib <path>]
+fi enforce <file.fi> --allow-ffi [--allow-ffi-lib <path>] [--allow-py] [--allow-py-module <name>]
 ```
 
 `--json` emits `status: problem|passed|failed|error` with stable `E07xx` codes.
 No old `--receipt/--attest/sign-receipt/verify-attestation` commands are exposed.
+
+## Extern interop (prototype)
+
+Extern declarations bind host libraries/modules into Fi without modifying upstream source:
+
+```fi
+extern "C" from "./libffi_math.so" {
+    fn add_i64(a: int, b: int) -> int;
+}
+
+extern "Python" from "math" {
+    fn factorial(n: int) -> int;
+}
+```
+
+- `"C"` externs carry the `ffi` effect; `"Python"` externs carry the `py` effect.
+- Callers must declare the effect (`fn main() -> int effects ffi, py, io { ... }`).
+- Prototype scalar types: `int`, `float`, `bool` args; `int`, `float`, `bool`, `unit` returns.
+- Capability gates: C calls require `--allow-ffi` (optional `--allow-ffi-lib`); Python calls require `--allow-py` (optional `--allow-py-module`). Blocked calls fail with `R0103`.
+- C uses `dlopen`/`dlsym` on Unix. Python spawns `python3`/`python` and imports the module by name; exceptions map to `R0102`, load/interpreter failures to `R0101`.
 
 ## Bytecode
 

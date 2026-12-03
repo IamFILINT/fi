@@ -101,7 +101,7 @@ Status: `Implemented`, `Deferred`, `Planned`, `Removed`, `Changed`.
 | String concatenation `+` | 0.2.0 | Implemented | String `+` in expressions/prompts. | type mismatch `E0301`. |
 | Optimize blocks / `fi optimize` | 0.3.0 | Implemented | Prompt candidate scoring against source tests. | `E0311`. |
 | Typed tools / `ask_tool` | 0.4.0 | Implemented | `tool`, `tools(...)`, `ask_tool(...)`, deterministic pure tools. | `E0312`, `E0406`, `R0013`. |
-| Enforcement gate | 0.4.0 | Implemented | `fi enforce` fail-closed challenge/receipt verification. | `E0701`-`E0709`. |
+| Enforcement gate | 0.4.0 | Implemented | `fi enforce` fail-closed problem/proof/approval verification. | `E0701`-`E0709`. |
 | Hidden CI approval | 0.4.0/0.5.0 | Implemented | HMAC-SHA256 approval over verified proof when key/trusted. | `E0706`, `E0707`. |
 | Challenge/receipt MAC sidecars | 0.4.0 | Removed in 0.5.0 UX | Replaced by hidden `.approval` file. | `E0706`,`E0707`. |
 | Trusted enforcement mode | 0.4.x/0.5.0 main | Implemented | `FI_ENFORCE_TRUSTED`; requires key and valid approval MAC. | `E0706`, `E0707`. |
@@ -110,15 +110,15 @@ Status: `Implemented`, `Deferred`, `Planned`, `Removed`, `Changed`.
 | Ownership/borrow model | 0.7.0+ | Planned | No GC, compile-time memory safety. | new diagnostics range TBD. |
 | C ABI first interop | 0.7.0+ | Planned | Call/export C ABI; C++ via wrappers later. | FFI diagnostics TBD. |
 | Rust interop without upstream modification | 0.7.0+ | In progress | Phase B MVP on main: `extern "C"` declarations, scalar `dlopen/dlsym` calls, `ffi` effect, `--allow-ffi` capability gate, CI cdylib e2e. No upstream source modification. | `E0801`,`E0802`,`R0101`,`R0102`,`R0103`. |
-| Python interop without upstream modification | 0.8.0+ | Planned | Reuse existing Python packages via capability-gated bridge/runtime; no upstream source changes. | runtime/FFI diagnostics TBD. |
+| Python interop without upstream modification | 0.8.0+ | Prototype on main | `extern "Python"` scalar module calls via subprocess bridge; `py` effect, `--allow-py`, `--allow-py-module`; no upstream source changes. | `E0801`,`E0802`,`R0101`,`R0102`,`R0103`. |
 
 ### 3.2 CLI Features
 
 | Command / Flag | Since | Status | Behavior | Error handling |
 |---|---:|---|---|---|
 | `fi check <file>` | 0.1.0 | Implemented | Parse/type/effect/shape check. | diagnostics; exit 1 on any diagnostic. |
-| `fi run <file>` | 0.1.0 | Implemented | Compile+run VM. `--allow-ffi` enables extern C ABI calls (default deny); `--allow-ffi-lib <path>` allowlists libs. | diagnostics/runtime errors, `R0103`. |
-| `fi test <file>` | 0.2.0 | Implemented | Run source `test` blocks. `--allow-ffi` enables extern C ABI calls; `--allow-ffi-lib <path>` allowlists libs. | test/runtime diagnostics, `R0103`. |
+| `fi run <file>` | 0.1.0 | Implemented | Compile+run VM. `--allow-ffi`/`--allow-py` enable extern C/Python calls (default deny); `--allow-ffi-lib`/`--allow-py-module` allowlist targets. | diagnostics/runtime errors, `R0103`. |
+| `fi test <file>` | 0.2.0 | Implemented | Run source `test` blocks. `--allow-ffi`/`--allow-py` and allowlists gate extern calls. | test/runtime diagnostics, `R0103`. |
 | `fi build <file> -o out.fib` | 0.1.0 | Implemented | Emit FIBC bytecode. | encode/write errors. |
 | `fi dis <file.fib>` | 0.1.0 | Implemented | Disassemble FIBC. | decode/read errors. |
 | `fi explain <code>` | 0.1.0 | Implemented | Explain diagnostic code. | unknown code error. |
@@ -127,7 +127,7 @@ Status: `Implemented`, `Deferred`, `Planned`, `Removed`, `Changed`.
 | `fi run --stream` | 0.2.0 | Implemented | Streaming events. | flag validation. |
 | `fi run --seed N` | 0.2.0 | Implemented | Deterministic seed. | flag validation. |
 | `fi optimize <file> [--write]` | 0.3.0 | Implemented | Score prompt candidates. | `E0311`/validation. |
-| `fi enforce <file>` | 0.4.0 | Implemented | Fail-closed human-first gate. `--proof`, `--json`, `--allow-ffi`, `--allow-ffi-lib <path>`. | `E0701`-`E0709`, `R0103`. |
+| `fi enforce <file>` | 0.4.0 | Implemented | Fail-closed human-first gate. `--proof`, `--json`, `--allow-ffi`, `--allow-ffi-lib`, `--allow-py`, `--allow-py-module`. | `E0701`-`E0709`, `R0103`. |
 | `fi enforce --json` | 0.4.0 | Implemented | Machine-readable problem/passed/failed/error output. | JSON error objects. |
 | `fi enforce --proof <file>` | 0.5.0 | Implemented | Uses specified proof file; default `.fi/enforce/<stem>.proof.txt`. | `E0702`,`E0704`,`E0707`. |
 | `fi sign-receipt` | 0.4.0 | Removed in 0.5.0 UX | Replaced by hidden approval in `fi enforce`. | n/a. |
@@ -214,7 +214,7 @@ from initial compiler/VM release) or `0.2.0*` as noted.
 | Artifact | Current version | Since | Status | Compatibility rule |
 |---|---:|---:|---|---|
 | FIBC bytecode magic | `FIBC` | 0.1.0 | Active | Must match exactly. |
-| FIBC format version | `2` | 0.2.0 | Active | Reader rejects unsupported versions. |
+| FIBC format version | `3` | 0.4.x main | Active | Reader rejects unsupported versions; v3 adds `CallPy` (opcode 34) and extern decode. |
 | Problem format | `fi-problem-v1` | 0.4.0 | Active | Bump on breaking field/semantics. |
 | Proof format | `fi-proof-v1` | 0.4.0 | Active | Bump on breaking field/semantics. |
 | Approval format | `fi-approval-v1` | 0.4.0 | Active | Bump on breaking field/semantics. |

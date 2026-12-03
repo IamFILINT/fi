@@ -9,6 +9,8 @@ pub struct VmOptions {
     pub seed: u64,
     pub allow_ffi: bool,
     pub ffi_allowed_libs: Vec<String>,
+    pub allow_py: bool,
+    pub py_allowed_modules: Vec<String>,
 }
 
 #[derive(Debug)]
@@ -336,6 +338,32 @@ impl Vm<'_> {
                     }
                     let mut args = self.pop_args(arg_tys.len() as u16)?;
                     let result = call_extern(&lib, &symbol, &arg_tys, &ret, &mut args)?;
+                    self.stack.push(result);
+                }
+                Op::CallPy {
+                    module,
+                    symbol,
+                    args: arg_tys,
+                    ret,
+                } => {
+                    if !self.options.allow_py {
+                        return Err(runtime_error(
+                            "R0103",
+                            format!(
+                                "Python call `{module}.{symbol}` is disabled; run with Python enabled"
+                            ),
+                        ));
+                    }
+                    if !py_module_allowed(&module, &self.options.py_allowed_modules) {
+                        return Err(runtime_error(
+                            "R0103",
+                            format!(
+                                "Python module `{module}` is not allowed; pass --allow-py-module <name>"
+                            ),
+                        ));
+                    }
+                    let args = self.pop_args(arg_tys.len() as u16)?;
+                    let result = call_py(&module, &symbol, &arg_tys, &ret, &args)?;
                     self.stack.push(result);
                 }
                 Op::TensorFill { dims } => {
@@ -752,6 +780,8 @@ impl Vm<'_> {
                     seed: self.options.seed,
                     allow_ffi: self.options.allow_ffi,
                     ffi_allowed_libs: self.options.ffi_allowed_libs.clone(),
+                    allow_py: self.options.allow_py,
+                    py_allowed_modules: self.options.py_allowed_modules.clone(),
                 };
                 let result = run_tool_frame(
                     self.program,
@@ -1294,6 +1324,10 @@ fn ffi_lib_allowed(lib: &str, allowed: &[String]) -> bool {
     })
 }
 
+fn py_module_allowed(module: &str, allowed: &[String]) -> bool {
+    allowed.is_empty() || allowed.iter().any(|a| a == module)
+}
+
 fn runtime_error(code: &'static str, message: impl Into<String>) -> Diagnostic {
     Diagnostic::error(code, message)
 }
@@ -1316,6 +1350,160 @@ fn call_extern(
             "R0101",
             "extern C ABI not supported on this platform",
         ))
+    }
+}
+
+fn call_py(
+    module: &str,
+    symbol: &str,
+    arg_tys: &[fi_ir::ExternType],
+    ret: &fi_ir::ExternType,
+    args: &[Value],
+) -> Result<Value, Diagnostic> {
+    if arg_tys.len() != args.len() {
+        return Err(runtime_error("R0102", "Python arg count mismatch"));
+    }
+    let mut encoded = Vec::with_capacity(args.len());
+    for (value, ty) in args.iter().zip(arg_tys) {
+        encoded.push(py_arg(value, ty)?);
+    }
+    let sig: String = arg_tys.iter().map(extern_char).collect();
+    let script = r#"import sys, importlib
+module = importlib.import_module(sys.argv[1])
+function = getattr(module, sys.argv[2])
+ret = sys.argv[3]
+sig = sys.argv[4]
+raw = sys.argv[5:]
+args = []
+try:
+    for kind, value in zip(sig, raw):
+        if kind == "i":
+            args.append(int(value))
+        elif kind == "f":
+            args.append(float(value))
+        elif kind == "b":
+            args.append(value == "1")
+    result = function(*args)
+except BaseException as error:
+    sys.stdout.write("E" + type(error).__name__ + ": " + str(error))
+    sys.exit(3)
+if ret == "i":
+    sys.stdout.write("I" + str(int(result)))
+elif ret == "f":
+    sys.stdout.write("F" + repr(float(result)))
+elif ret == "b":
+    sys.stdout.write("B" + ("1" if result else "0"))
+else:
+    sys.stdout.write("U")
+"#;
+    let mut command = std::process::Command::new("python3");
+    command
+        .arg("-c")
+        .arg(script)
+        .arg(module)
+        .arg(symbol)
+        .arg(extern_char(ret).to_string())
+        .arg(sig);
+    command.args(&encoded);
+    let output = match command.output() {
+        Ok(output) => output,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            std::process::Command::new("python")
+                .arg("-c")
+                .arg(script)
+                .arg(module)
+                .arg(symbol)
+                .arg(extern_char(ret).to_string())
+                .arg(sig)
+                .args(&encoded)
+                .output()
+                .map_err(|error| runtime_error("R0101", format!("cannot start Python: {error}")))?
+        }
+        Err(error) => {
+            return Err(runtime_error(
+                "R0101",
+                format!("cannot start Python: {error}"),
+            ))
+        }
+    };
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(runtime_error(
+            "R0102",
+            format!("Python call `{module}.{symbol}` failed: {}", stderr.trim()),
+        ));
+    }
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let text = stdout.trim();
+    let Some(prefix) = text.chars().next() else {
+        return Err(runtime_error("R0101", "Python bridge returned no output"));
+    };
+    let rest = &text[prefix.len_utf8()..];
+    match prefix {
+        'E' => Err(runtime_error(
+            "R0102",
+            format!("Python error in `{module}.{symbol}`: {rest}"),
+        )),
+        'I' => rest.parse::<i64>().map(Value::Int).map_err(|_| {
+            runtime_error(
+                "R0102",
+                format!("Python bridge returned invalid int `{rest}`"),
+            )
+        }),
+        'F' => rest.parse::<f64>().map(Value::Float).map_err(|_| {
+            runtime_error(
+                "R0102",
+                format!("Python bridge returned invalid float `{rest}`"),
+            )
+        }),
+        'B' => Ok(Value::Bool(rest == "1")),
+        'U' => Ok(Value::Unit),
+        _ => Err(runtime_error(
+            "R0102",
+            format!("Python bridge returned unexpected result `{text}`"),
+        )),
+    }
+}
+
+fn extern_char(ty: &fi_ir::ExternType) -> char {
+    match ty {
+        fi_ir::ExternType::Int => 'i',
+        fi_ir::ExternType::Float => 'f',
+        fi_ir::ExternType::Bool => 'b',
+        fi_ir::ExternType::Unit => 'u',
+    }
+}
+
+fn py_arg(value: &Value, ty: &fi_ir::ExternType) -> Result<String, Diagnostic> {
+    match ty {
+        fi_ir::ExternType::Int => match value {
+            Value::Int(value) => Ok(value.to_string()),
+            Value::Bool(value) => Ok((if *value { "1" } else { "0" }).to_string()),
+            other => Err(runtime_error(
+                "R0102",
+                format!("Python expected int/bool, got {}", other.type_name()),
+            )),
+        },
+        fi_ir::ExternType::Float => match value {
+            Value::Float(value) => Ok(value.to_string()),
+            Value::Int(value) => Ok((*value as f64).to_string()),
+            other => Err(runtime_error(
+                "R0102",
+                format!("Python expected float, got {}", other.type_name()),
+            )),
+        },
+        fi_ir::ExternType::Bool => match value {
+            Value::Bool(value) => Ok((if *value { "1" } else { "0" }).to_string()),
+            Value::Int(value) => Ok((if *value != 0 { "1" } else { "0" }).to_string()),
+            other => Err(runtime_error(
+                "R0102",
+                format!("Python expected bool, got {}", other.type_name()),
+            )),
+        },
+        fi_ir::ExternType::Unit => Err(runtime_error(
+            "R0102",
+            "Python unit arguments are unsupported",
+        )),
     }
 }
 
@@ -1741,6 +1929,60 @@ fn main() -> int effects ffi { add_i64(1, 2) }
         };
         let err = run_source_with_options(source, &options).unwrap_err();
         assert_eq!(err.code, "R0103");
+    }
+
+    #[test]
+    fn py_requires_capability() {
+        let source = r#"
+extern "Python" from "math" {
+    fn factorial(n: int) -> int;
+}
+fn main() -> int effects py { factorial(5) }
+"#;
+        let err = run_source(source).unwrap_err();
+        assert_eq!(err.code, "R0103");
+    }
+
+    #[test]
+    fn py_module_allowlist_blocks() {
+        let source = r#"
+extern "Python" from "math" {
+    fn factorial(n: int) -> int;
+}
+fn main() -> int effects py { factorial(5) }
+"#;
+        let options = VmOptions {
+            allow_py: true,
+            py_allowed_modules: vec!["other".to_string()],
+            ..VmOptions::default()
+        };
+        let err = run_source_with_options(source, &options).unwrap_err();
+        assert_eq!(err.code, "R0103");
+    }
+
+    #[test]
+    fn python_bridge_calls_scalar_function() {
+        let python = std::process::Command::new("python3")
+            .arg("--version")
+            .output()
+            .or_else(|_| std::process::Command::new("python").arg("--version").output());
+        if python.is_err() {
+            return;
+        }
+        let source = r#"
+extern "Python" from "math" {
+    fn factorial(n: int) -> int;
+}
+fn main() -> int effects py { factorial(5) }
+"#;
+        let options = VmOptions {
+            allow_py: true,
+            ..VmOptions::default()
+        };
+        assert_eq!(
+            run_source_with_options(source, &options).unwrap(),
+            Value::Int(120)
+        );
     }
 
     #[test]

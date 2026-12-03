@@ -56,6 +56,27 @@ jobs:
           set -e
           if [ $rc -eq 0 ]; then echo "expected allowlist failure"; exit 1; fi
           echo "$blocked" | grep "R0103"
+      - name: Python bridge
+        run: |
+          set -euo pipefail
+          cargo run --quiet --release -p fi-cli -- check examples/py_bridge.fi
+          output=$(cargo run --quiet --release -p fi-cli -- run --allow-py examples/py_bridge.fi)
+          echo "$output"
+          case "$output" in
+            *4.0*120*true*) ;;
+            *) echo "unexpected python output: $output"; exit 1 ;;
+          esac
+          set +e
+          denied=$(cargo run --quiet --release -p fi-cli -- run examples/py_bridge.fi 2>&1); rc=$?
+          set -e
+          if [ $rc -eq 0 ]; then echo "expected python deny-by-default failure"; exit 1; fi
+          echo "$denied" | grep "R0103"
+          set +e
+          blocked=$(cargo run --quiet --release -p fi-cli -- run --allow-py --allow-py-module json examples/py_bridge.fi 2>&1); rc=$?
+          set -e
+          if [ $rc -eq 0 ]; then echo "expected python module allowlist failure"; exit 1; fi
+          echo "$blocked" | grep "R0103"
+          cargo run --quiet --release -p fi-cli -- run --allow-py --allow-py-module math examples/py_bridge.fi
       - name: Source-level tests
         run: cargo run --quiet --release -p fi-cli -- test examples/tests.fi
       - name: Check all examples

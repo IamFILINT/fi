@@ -63,6 +63,7 @@ cargo run -p fi-cli -- enforce examples/tests.fi --json
 FI_ENFORCE_KEY=ci-only-key-at-least-16-bytes cargo run -p fi-cli -- enforce examples/tests.fi
 cargo run -p fi-cli -- optimize examples/optimize.fi
 cargo run -p fi-cli -- run examples/hello.fi --allow-ffi
+cargo run -p fi-cli -- run examples/py_bridge.fi --allow-py
 cargo run -p fi-cli -- run examples/tools.fi --trace-jsonl --seed 0
 cargo run -p fi-cli -- run examples/validation.fi --trace-jsonl --seed 0
 cargo run -p fi-cli -- run examples/validation.fi --stream --seed 0

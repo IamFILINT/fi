@@ -10,13 +10,14 @@ Semantic Versioning.
 
 - Phase B Rust C ABI MVP hardening: `--allow-ffi-lib <path>` allowlist gate (`R0103`), generalized scalar extern dispatch (arity 0-4, int/float/bool combos), expanded extern CI e2e fixtures and deny-default/allowlist checks.
 - FFI allowlist path matching hardened (exact/basename/canonicalized absolute path).
-- `py` effect token/parser/syntax groundwork for upcoming Python bridge prototype.
+- Python bridge prototype: `extern "Python"` scalar module calls via subprocess bridge, `py` effect, `--allow-py`/`--allow-py-module` gating (`R0101`-`R0103`), and `examples/py_bridge.fi` CI e2e.
 - `docs/INTEROP.md` updated with no-upstream-modification Rust/Python interop model and Phase B status.
 
 ### Changed
 
 - Enforcement UX (0.5.0 main): human-first `fi enforce <file.fi> [--proof] [--json] [--allow-ffi] [--allow-ffi-lib]`; readable `.fi/enforce/*.problem.txt` + `*.proof.txt`; hidden `.approval` (HMAC when key/trusted). Removed old receipt/attestation/sign/verify CLI.
 - Docs refreshed: `README.md`, `docs/spec.md`, `docs/ai-features.md`, `docs/ENFORCEMENT_PLAN.md`, `docs/VERSIONING.md`, `docs/VISION.md`, `docs/INTEROP.md` aligned to current main behavior.
+- FIBC format version bumped to `3` for the new `CallPy` opcode (`34`); extern `CallExtern` decoding added.
 
 ### Legacy notes (0.4.x enforcement, retained in history)
 

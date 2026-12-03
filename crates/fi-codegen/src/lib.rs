@@ -551,18 +551,31 @@ fn compile_extern(ext: &ExternBlock, func: &fi_syntax::ExternFunction) -> IrFunc
     }
     let args = func.params.iter().map(|p| extern_type(&p.ty)).collect();
     let ret = extern_type(&func.ret);
-    code.push(Op::CallExtern {
-        lib: ext.library.clone(),
-        symbol: func.name.name.clone(),
-        args,
-        ret,
-    });
+    if is_py_abi(&ext.abi) {
+        code.push(Op::CallPy {
+            module: ext.library.clone(),
+            symbol: func.name.name.clone(),
+            args,
+            ret,
+        });
+    } else {
+        code.push(Op::CallExtern {
+            lib: ext.library.clone(),
+            symbol: func.name.name.clone(),
+            args,
+            ret,
+        });
+    }
     code.push(Op::Ret);
     IrFunction {
         name: func.name.name.clone(),
         slots: func.params.len() as u16,
         code,
     }
+}
+
+fn is_py_abi(abi: &str) -> bool {
+    abi.eq_ignore_ascii_case("python") || abi.eq_ignore_ascii_case("py")
 }
 
 fn extern_type(ty: &TypeRef) -> fi_ir::ExternType {

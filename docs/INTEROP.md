@@ -3,7 +3,7 @@
 > Status: **DRAFT**. This document defines how Fi should reuse existing Rust modules/crates and Python libraries **without modifying upstream source**. It aligns with `docs/VISION.md`: native systems language, C ABI first, agent features core-but-secondary, no hidden behavior.
 >
 > Related: [VISION.md](VISION.md), [ENFORCEMENT_PLAN.md](ENFORCEMENT_PLAN.md), [VERSIONING.md](VERSIONING.md).
-> Last updated: 2026-12-02
+> Last updated: 2026-12-02 (Python bridge prototype)
 
 ## 1. Goal
 
@@ -190,7 +190,19 @@ py module requests:
 - Signature coverage: scalar int/float/bool args+returns, arity 0-4, generalized 3/4-arg dispatch; unit args rejected `R0102`.
 - CI e2e: builds Rust `cdylib` fixture and runs `examples/extern_c.fi` with `--allow-ffi`.
 
-**Not in MVP:** borrowed strings/bytes, structs, callbacks, generics, Rust ABI, automatic bindgen, allowlists/manifests, Windows loader, Python.
+**Not in MVP:** borrowed strings/bytes, structs, callbacks, generics, Rust ABI, automatic bindgen, Windows loader.
+
+### 10.1 Python Bridge Prototype (on main)
+
+**Implemented prototype:**
+- Syntax: `extern "Python" from "<module>" { fn name(args...) -> ret; }`.
+- Effects: Python extern functions carry the `py` effect; callers must declare `effects py`.
+- Runtime: Fi VM spawns `python3`/`python` and imports the module by name; scalar int/float/bool/unit args and returns are marshaled.
+- Capability gate: Python calls are blocked by default (`R0103`); `fi run/test/enforce --allow-py` enables them. Optional `--allow-py-module <name>` allowlists modules; empty allowlist means "any module once enabled".
+- Errors: Python exceptions map to `R0102`; missing interpreter/module maps to `R0101`.
+- CI e2e: `examples/py_bridge.fi` calls stdlib `math` with `--allow-py`, checks deny-default and module allowlist behavior.
+
+**Not yet:** embedded CPython, opaque handles, str/bytes/lists/dicts, records, stubs/manifests, batched calls, per-call least-privilege policy.
 
 ## 11. Implementation Plan
 
@@ -206,10 +218,10 @@ py module requests:
 - CI test: compile small Rust cdylib, call from Fi without modifying Rust crate.
 
 ### Phase C - Python bridge prototype
-- Python worker protocol (JSON/msgpack over stdio/socket).
-- `use py "pkg:..."` import, function call, primitive marshal, exception mapping.
-- Add `R0102`-`R0103`; capability-gate with `io/py`.
-- CI test: import stdlib `json`/simple package in venv, call from Fi.
+- **Prototype on main:** subprocess bridge (`extern "Python"` + scalar marshal + `py` effect + `--allow-py`/`--allow-py-module`, `R0101`-`R0103`).
+- Next: persistent worker protocol (JSON/msgpack over stdio/socket) to avoid per-call interpreter startup.
+- Next: `use py "pkg:..."` import syntax, str/bytes/list/dict marshal, exception -> `Result` typing.
+- CI: stdlib module e2e is green; add venv package e2e later.
 
 ### Phase D - Binding tooling
 - `fi bind rust` / `fi bind py` generate manifests/stubs.
