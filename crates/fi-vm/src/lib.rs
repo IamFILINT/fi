@@ -2177,6 +2177,25 @@ fn main() -> str effects py { join(basename("/tmp/a\nb"), "x") }
     }
 
     #[test]
+    fn python_bridge_reports_exceptions() {
+        if !python_available() {
+            return;
+        }
+        let source = r#"
+extern "Python" from "math" {
+    fn sqrt(value: float) -> float;
+}
+fn main() -> float effects py { sqrt(-1.0) }
+"#;
+        let options = VmOptions {
+            allow_py: true,
+            ..VmOptions::default()
+        };
+        let err = run_source_with_options(source, &options).unwrap_err();
+        assert_eq!(err.code, "R0102");
+    }
+
+    #[test]
     fn ffi_lib_allowlist_matches_name_and_canonical_path() {
         let allowed = vec!["libffi_math.so".to_string()];
         assert!(ffi_lib_allowed("./libffi_math.so", &allowed));
