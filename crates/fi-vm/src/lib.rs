@@ -361,6 +361,12 @@ impl Vm<'_> {
                     }
                     let mut args = self.pop_args(arg_tys.len() as u16)?;
                     let result = call_extern(&lib, &symbol, &arg_tys, &ret, &mut args)?;
+                    if self.options.trace || self.options.trace_jsonl {
+                        self.emit_trace(
+                            "ffi_call",
+                            &format!("{lib}:{symbol} -> {}", display_value(&result)),
+                        );
+                    }
                     self.stack.push(result);
                 }
                 Op::CallPy {
@@ -387,6 +393,12 @@ impl Vm<'_> {
                     }
                     let args = self.pop_args(arg_tys.len() as u16)?;
                     let result = self.call_py(&module, &symbol, &arg_tys, &ret, &args)?;
+                    if self.options.trace || self.options.trace_jsonl {
+                        self.emit_trace(
+                            "py_call",
+                            &format!("{module}.{symbol} -> {}", display_value(&result)),
+                        );
+                    }
                     self.stack.push(result);
                 }
                 Op::TensorFill { dims } => {

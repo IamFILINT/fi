@@ -239,8 +239,8 @@ one JSON object per event instead:
 {"step":12,"kind":"agent_emit","message":"safe"}
 ```
 
-Events include `trace`, `check_failed`, `agent_emit`, `ask`, `tool_call`, and
-`tool_result`. The `step` is the VM instruction count, which makes traces reproducible
+Events include `trace`, `check_failed`, `agent_emit`, `ask`, `tool_call`,
+`tool_result`, `ffi_call`, and `py_call`. The `step` is the VM instruction count, which makes traces reproducible
 for a fixed program and seed.
 
 `fi run --stream` emits deterministic chunk events for `ask` responses. Human-readable

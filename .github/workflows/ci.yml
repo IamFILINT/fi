@@ -45,6 +45,8 @@ jobs:
             *42*3.5*true*7*6*10*4.5*) ;;
             *) echo "unexpected extern output: $output"; exit 1 ;;
           esac
+          trace=$(cargo run --quiet --release -p fi-cli -- run --allow-ffi --allow-ffi-lib ./libffi_math.so --trace-jsonl examples/extern_c.fi)
+          echo "$trace" | grep '"kind":"ffi_call"'
           # deny-by-default and allowlist checks
           set +e
           denied=$(cargo run --quiet --release -p fi-cli -- run examples/extern_c.fi 2>&1); rc=$?
@@ -66,6 +68,8 @@ jobs:
             *4.0*120*true*report.txt*reports/q1.csv*) ;;
             *) echo "unexpected python output: $output"; exit 1 ;;
           esac
+          trace=$(cargo run --quiet --release -p fi-cli -- run --allow-py --allow-py-module math --allow-py-module os.path --trace-jsonl examples/py_bridge.fi)
+          echo "$trace" | grep '"kind":"py_call"'
           set +e
           denied=$(cargo run --quiet --release -p fi-cli -- run examples/py_bridge.fi 2>&1); rc=$?
           set -e

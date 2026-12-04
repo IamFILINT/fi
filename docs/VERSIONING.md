@@ -97,7 +97,7 @@ Status: `Implemented`, `Deferred`, `Planned`, `Removed`, `Changed`.
 | Prompt declarations | 0.2.0 | Implemented | Pure `prompt` templates callable as functions. | `E0406` on impure prompt/tool bodies. |
 | Chain blocks | 0.2.0 | Implemented | `chain "name" { ... }` workflow grouping. | normal type/effect/runtime rules. |
 | Constraints `choices/max_tokens/stop_at/regex/decoder` | 0.2.0 | Implemented | Deterministic ask constraints. | `R0010`. |
-| Trace JSONL / streaming / seed | 0.2.0 | Implemented | `--trace-jsonl`, `--stream`, `--seed N`. | CLI validation errors; runtime trace events. |
+| Trace JSONL / streaming / seed | 0.2.0 | Implemented | `--trace-jsonl`, `--stream`, `--seed N`; interop emits `ffi_call`/`py_call`. | CLI validation errors; runtime trace events. |
 | String concatenation `+` | 0.2.0 | Implemented | String `+` in expressions/prompts. | type mismatch `E0301`. |
 | Optimize blocks / `fi optimize` | 0.3.0 | Implemented | Prompt candidate scoring against source tests. | `E0311`. |
 | Typed tools / `ask_tool` | 0.4.0 | Implemented | `tool`, `tools(...)`, `ask_tool(...)`, deterministic pure tools. | `E0312`, `E0406`, `R0013`. |
