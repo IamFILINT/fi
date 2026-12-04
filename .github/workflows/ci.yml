@@ -97,7 +97,14 @@ jobs:
           set -euo pipefail
           for file in examples/*.fi; do
             if grep -q '^test ' "$file"; then
-              cargo run --quiet --release -p fi-cli -- enforce "$file"
+              case "$file" in
+                examples/py_bridge.fi)
+                  cargo run --quiet --release -p fi-cli -- enforce "$file" --allow-py --allow-py-module math --allow-py-module os
+                  ;;
+                *)
+                  cargo run --quiet --release -p fi-cli -- enforce "$file"
+                  ;;
+              esac
             fi
           done
       - name: Enforcement fails closed
