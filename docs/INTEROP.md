@@ -197,9 +197,9 @@ py module requests:
 **Implemented prototype:**
 - Syntax: `extern "Python" from "<module>" { fn name(args...) -> ret; }`.
 - Effects: Python extern functions carry the `py` effect; callers must declare `effects py`.
-- Runtime: Fi VM spawns `python3`/`python` and imports the module by name; scalar int/float/bool/str/unit args and returns are marshaled (`str` is Python-only).
+- Runtime: Fi VM starts a persistent `python3`/`python` worker on the first call, imports modules once, and exchanges length-prefixed binary frames; scalar int/float/bool/str/unit args and returns are marshaled (`str` is Python-only).
 - Capability gate: Python calls are blocked by default (`R0103`); `fi run/test/enforce --allow-py` enables them. Optional `--allow-py-module <name>` allowlists modules; empty allowlist means "any module once enabled".
-- Errors: Python exceptions map to `R0102`; missing interpreter/module maps to `R0101`.
+- Errors: Python exceptions (including import failures) map to `R0102`; a missing interpreter maps to `R0101`.
 - CI e2e: `examples/py_bridge.fi` calls stdlib `math` with `--allow-py`, checks deny-default and module allowlist behavior.
 
 **Not yet:** embedded CPython, opaque handles, bytes/lists/dicts, records, stubs/manifests, batched calls, per-call least-privilege policy.
@@ -218,8 +218,7 @@ py module requests:
 - CI test: compile small Rust cdylib, call from Fi without modifying Rust crate.
 
 ### Phase C - Python bridge prototype
-- **Prototype on main:** subprocess bridge (`extern "Python"` + scalar marshal + `py` effect + `--allow-py`/`--allow-py-module`, `R0101`-`R0103`).
-- Next: persistent worker protocol (JSON/msgpack over stdio/socket) to avoid per-call interpreter startup.
+- **Prototype on main:** persistent subprocess bridge (`extern "Python"` + scalar marshal + `py` effect + `--allow-py`/`--allow-py-module`, `R0101`-`R0103`).
 - Next: `use py "pkg:..."` import syntax, bytes/list/dict marshal, exception -> `Result` typing.
 - CI: stdlib module e2e is green; add venv package e2e later.
 

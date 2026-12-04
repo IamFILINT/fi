@@ -1394,6 +1394,30 @@ mod tests {
     }
 
     #[test]
+    fn accepts_python_extern_strings() {
+        let source = r#"
+extern "Python" from "os.path" {
+    fn basename(path: str) -> str;
+}
+fn main() -> str effects py { basename("/tmp/report.txt") }
+"#;
+        let errors = check_source(source);
+        assert!(!errors.has_errors(), "{}", errors.render_all("", "t.fi"));
+    }
+
+    #[test]
+    fn rejects_c_extern_strings() {
+        let source = r#"
+extern "C" from "libfi_demo.so" {
+    fn echo(text: str) -> int;
+}
+fn main() -> int effects ffi { echo("x") }
+"#;
+        let errors = check_source(source);
+        assert!(errors.render_all("", "t.fi").contains("E0802"));
+    }
+
+    #[test]
     fn rejects_mixed_numeric_types() {
         let errors = check_source("fn main() -> int { 1 + 2.0 }");
         assert!(errors.has_errors());

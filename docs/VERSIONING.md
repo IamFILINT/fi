@@ -110,7 +110,7 @@ Status: `Implemented`, `Deferred`, `Planned`, `Removed`, `Changed`.
 | Ownership/borrow model | 0.7.0+ | Planned | No GC, compile-time memory safety. | new diagnostics range TBD. |
 | C ABI first interop | 0.7.0+ | Planned | Call/export C ABI; C++ via wrappers later. | FFI diagnostics TBD. |
 | Rust interop without upstream modification | 0.7.0+ | In progress | Phase B MVP on main: `extern "C"` declarations, scalar `dlopen/dlsym` calls, `ffi` effect, `--allow-ffi` capability gate, CI cdylib e2e. No upstream source modification. | `E0801`,`E0802`,`R0101`,`R0102`,`R0103`. |
-| Python interop without upstream modification | 0.8.0+ | Prototype on main | `extern "Python"` scalar module calls (incl. `str`) via subprocess bridge; `py` effect, `--allow-py`, `--allow-py-module`; no upstream source changes. | `E0801`,`E0802`,`R0101`,`R0102`,`R0103`. |
+| Python interop without upstream modification | 0.8.0+ | Prototype on main | `extern "Python"` scalar module calls (incl. `str`) via persistent subprocess bridge; `py` effect, `--allow-py`, `--allow-py-module`; no upstream source changes. | `E0801`,`E0802`,`R0101`,`R0102`,`R0103`. |
 
 ### 3.2 CLI Features
 

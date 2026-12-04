@@ -326,7 +326,7 @@ extern "Python" from "math" {
 - Callers must declare the effect (`fn main() -> int effects ffi, py, io { ... }`).
 - Prototype types: C takes `int`/`float`/`bool` and returns `int`/`float`/`bool`/`unit`; Python additionally takes/returns `str`.
 - Capability gates: C calls require `--allow-ffi` (optional `--allow-ffi-lib`); Python calls require `--allow-py` (optional `--allow-py-module`). Blocked calls fail with `R0103`.
-- C uses `dlopen`/`dlsym` on Unix. Python spawns `python3`/`python` and imports the module by name; exceptions map to `R0102`, load/interpreter failures to `R0101`.
+- C uses `dlopen`/`dlsym` on Unix. Python starts a persistent `python3`/`python` worker on the first call, imports modules once, and uses a length-prefixed binary protocol; Python exceptions (including import failures) map to `R0102`, missing interpreters to `R0101`.
 
 ## Bytecode
 

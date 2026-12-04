@@ -1,5 +1,7 @@
 use fi_diagnostics::Diagnostic;
 use fi_ir::{tool_function_name, Op, Program, Value};
+use std::io::{BufReader, Read, Write};
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
 #[derive(Clone, Debug, Default)]
 pub struct VmOptions {
@@ -48,6 +50,7 @@ fn run_frame(program: &Program, function: &str, options: &VmOptions) -> Result<V
         stack: Vec::new(),
         frames: Vec::new(),
         steps: 0,
+        py_worker: None,
     };
     vm.frames.push(Frame {
         name: function.to_string(),
@@ -80,6 +83,7 @@ fn run_tool_frame(
         stack,
         frames: Vec::new(),
         steps: 0,
+        py_worker: None,
     };
     vm.frames.push(Frame {
         name: function.to_string(),
@@ -95,9 +99,28 @@ struct Vm<'a> {
     stack: Vec<Value>,
     frames: Vec<Frame>,
     steps: usize,
+    py_worker: Option<PyWorker>,
 }
 
 impl Vm<'_> {
+    fn call_py(
+        &mut self,
+        module: &str,
+        symbol: &str,
+        arg_tys: &[fi_ir::PyType],
+        ret: &fi_ir::PyType,
+        args: &[Value],
+    ) -> Result<Value, Diagnostic> {
+        if self.py_worker.is_none() {
+            self.py_worker = Some(PyWorker::spawn()?);
+        }
+        let worker = self
+            .py_worker
+            .as_mut()
+            .ok_or_else(|| runtime_error("R0101", "Python worker unavailable"))?;
+        worker.call(module, symbol, arg_tys, ret, args)
+    }
+
     fn execute(&mut self) -> Result<Value, Diagnostic> {
         const LIMIT: usize = 10_000_000;
         loop {
@@ -363,7 +386,7 @@ impl Vm<'_> {
                         ));
                     }
                     let args = self.pop_args(arg_tys.len() as u16)?;
-                    let result = call_py(&module, &symbol, &arg_tys, &ret, &args)?;
+                    let result = self.call_py(&module, &symbol, &arg_tys, &ret, &args)?;
                     self.stack.push(result);
                 }
                 Op::TensorFill { dims } => {
@@ -1353,132 +1376,236 @@ fn call_extern(
     }
 }
 
-fn call_py(
-    module: &str,
-    symbol: &str,
-    arg_tys: &[fi_ir::PyType],
-    ret: &fi_ir::PyType,
-    args: &[Value],
-) -> Result<Value, Diagnostic> {
-    if arg_tys.len() != args.len() {
-        return Err(runtime_error("R0102", "Python arg count mismatch"));
-    }
-    let mut encoded = Vec::with_capacity(args.len());
-    for (value, ty) in args.iter().zip(arg_tys) {
-        encoded.push(py_arg(value, ty)?);
-    }
-    let sig: String = arg_tys.iter().map(py_char).collect();
-    let script = r#"import sys, importlib
-module = importlib.import_module(sys.argv[1])
-function = getattr(module, sys.argv[2])
-ret = sys.argv[3]
-sig = sys.argv[4]
-raw = sys.argv[5:]
-args = []
-try:
-    for kind, value in zip(sig, raw):
-        if kind == "i":
-            args.append(int(value))
-        elif kind == "f":
-            args.append(float(value))
-        elif kind == "b":
-            args.append(value == "1")
-        elif kind == "s":
-            args.append(value)
-    result = function(*args)
-except BaseException as error:
-    sys.stdout.write("E" + type(error).__name__ + ": " + str(error))
-    sys.exit(3)
-if ret == "i":
-    sys.stdout.write("I" + str(int(result)))
-elif ret == "f":
-    sys.stdout.write("F" + repr(float(result)))
-elif ret == "b":
-    sys.stdout.write("B" + ("1" if result else "0"))
-elif ret == "s":
-    sys.stdout.write("S" + str(result))
-else:
-    sys.stdout.write("U")
-"#;
-    let mut command = std::process::Command::new("python3");
-    command
-        .arg("-c")
-        .arg(script)
-        .arg(module)
-        .arg(symbol)
-        .arg(py_char(ret).to_string())
-        .arg(&sig);
-    command.args(&encoded);
-    let output = match command.output() {
-        Ok(output) => output,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            std::process::Command::new("python")
+const PY_FRAME_LIMIT: usize = 64 * 1024 * 1024;
+
+struct PyWorker {
+    child: Child,
+    stdin: ChildStdin,
+    stdout: BufReader<ChildStdout>,
+}
+
+impl PyWorker {
+    fn spawn() -> Result<Self, Diagnostic> {
+        let mut last_error = None;
+        for candidate in ["python3", "python"] {
+            match Command::new(candidate)
+                .arg("-u")
                 .arg("-c")
-                .arg(script)
-                .arg(module)
-                .arg(symbol)
-                .arg(py_char(ret).to_string())
-                .arg(&sig)
-                .args(&encoded)
-                .output()
-                .map_err(|error| runtime_error("R0101", format!("cannot start Python: {error}")))?
+                .arg(PY_WORKER_SCRIPT)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::inherit())
+                .spawn()
+            {
+                Ok(mut child) => {
+                    let Some(stdin) = child.stdin.take() else {
+                        return Err(runtime_error("R0101", "cannot capture Python stdin"));
+                    };
+                    let Some(stdout) = child.stdout.take() else {
+                        return Err(runtime_error("R0101", "cannot capture Python stdout"));
+                    };
+                    return Ok(Self {
+                        child,
+                        stdin,
+                        stdout: BufReader::new(stdout),
+                    });
+                }
+                Err(error) => last_error = Some(error.to_string()),
+            }
         }
-        Err(error) => {
+        Err(runtime_error(
+            "R0101",
+            format!(
+                "cannot start Python: {}",
+                last_error.unwrap_or_else(|| "python3/python not found".to_string())
+            ),
+        ))
+    }
+
+    fn call(
+        &mut self,
+        module: &str,
+        symbol: &str,
+        arg_tys: &[fi_ir::PyType],
+        ret: &fi_ir::PyType,
+        args: &[Value],
+    ) -> Result<Value, Diagnostic> {
+        if arg_tys.len() != args.len() {
+            return Err(runtime_error("R0102", "Python arg count mismatch"));
+        }
+        let mut request = Vec::new();
+        push_bytes(&mut request, module.as_bytes());
+        push_bytes(&mut request, symbol.as_bytes());
+        request.push(py_code(ret));
+        request.extend((args.len() as u16).to_be_bytes());
+        for (value, ty) in args.iter().zip(arg_tys) {
+            request.push(py_code(ty));
+            let encoded = py_arg(value, ty)?;
+            push_bytes(&mut request, encoded.as_bytes());
+        }
+        self.stdin
+            .write_all(&request)
+            .and_then(|_| self.stdin.flush())
+            .map_err(|error| {
+                runtime_error("R0101", format!("cannot write to Python bridge: {error}"))
+            })?;
+        let mut size = [0u8; 4];
+        self.stdout.read_exact(&mut size).map_err(|error| {
+            runtime_error("R0101", format!("cannot read from Python bridge: {error}"))
+        })?;
+        let size = u32::from_be_bytes(size) as usize;
+        if size == 0 || size > PY_FRAME_LIMIT {
             return Err(runtime_error(
                 "R0101",
-                format!("cannot start Python: {error}"),
-            ))
+                format!("invalid Python bridge frame size {size}"),
+            ));
         }
-    };
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(runtime_error(
-            "R0102",
-            format!("Python call `{module}.{symbol}` failed: {}", stderr.trim()),
-        ));
-    }
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let text = stdout.trim_end_matches(['\n', '\r']);
-    let Some(prefix) = text.chars().next() else {
-        return Err(runtime_error("R0101", "Python bridge returned no output"));
-    };
-    let rest = &text[prefix.len_utf8()..];
-    match prefix {
-        'E' => Err(runtime_error(
-            "R0102",
-            format!("Python error in `{module}.{symbol}`: {rest}"),
-        )),
-        'I' => rest.parse::<i64>().map(Value::Int).map_err(|_| {
-            runtime_error(
+        let mut payload = vec![0u8; size];
+        self.stdout.read_exact(&mut payload).map_err(|error| {
+            runtime_error("R0101", format!("cannot read from Python bridge: {error}"))
+        })?;
+        match payload[0] {
+            0 => decode_py_result(module, symbol, ret, &payload[1..]),
+            1 => Err(runtime_error(
                 "R0102",
-                format!("Python bridge returned invalid int `{rest}`"),
-            )
-        }),
-        'F' => rest.parse::<f64>().map(Value::Float).map_err(|_| {
-            runtime_error(
+                format!(
+                    "Python error in `{module}.{symbol}`: {}",
+                    String::from_utf8_lossy(&payload[1..])
+                ),
+            )),
+            status => Err(runtime_error(
                 "R0102",
-                format!("Python bridge returned invalid float `{rest}`"),
-            )
-        }),
-        'B' => Ok(Value::Bool(rest == "1")),
-        'S' => Ok(Value::Str(rest.to_string())),
-        'U' => Ok(Value::Unit),
-        _ => Err(runtime_error(
-            "R0102",
-            format!("Python bridge returned unexpected result `{text}`"),
-        )),
+                format!("Python bridge returned unexpected status {status}"),
+            )),
+        }
     }
 }
 
-fn py_char(ty: &fi_ir::PyType) -> char {
-    match ty {
-        fi_ir::PyType::Int => 'i',
-        fi_ir::PyType::Float => 'f',
-        fi_ir::PyType::Bool => 'b',
-        fi_ir::PyType::Unit => 'u',
-        fi_ir::PyType::Str => 's',
+impl Drop for PyWorker {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
     }
 }
+
+fn push_bytes(buffer: &mut Vec<u8>, bytes: &[u8]) {
+    buffer.extend((bytes.len() as u32).to_be_bytes());
+    buffer.extend(bytes);
+}
+
+fn decode_py_result(
+    module: &str,
+    symbol: &str,
+    ret: &fi_ir::PyType,
+    payload: &[u8],
+) -> Result<Value, Diagnostic> {
+    match ret {
+        fi_ir::PyType::Int => String::from_utf8_lossy(payload)
+            .parse::<i64>()
+            .map(Value::Int)
+            .map_err(|_| {
+                runtime_error(
+                    "R0102",
+                    format!("Python bridge returned invalid int for `{module}.{symbol}`"),
+                )
+            }),
+        fi_ir::PyType::Float => String::from_utf8_lossy(payload)
+            .parse::<f64>()
+            .map(Value::Float)
+            .map_err(|_| {
+                runtime_error(
+                    "R0102",
+                    format!("Python bridge returned invalid float for `{module}.{symbol}`"),
+                )
+            }),
+        fi_ir::PyType::Bool => Ok(Value::Bool(payload == b"1")),
+        fi_ir::PyType::Unit => Ok(Value::Unit),
+        fi_ir::PyType::Str => String::from_utf8(payload.to_vec())
+            .map(Value::Str)
+            .map_err(|_| {
+                runtime_error(
+                    "R0102",
+                    format!("Python bridge returned invalid UTF-8 for `{module}.{symbol}`"),
+                )
+            }),
+    }
+}
+
+fn py_code(ty: &fi_ir::PyType) -> u8 {
+    match ty {
+        fi_ir::PyType::Int => 1,
+        fi_ir::PyType::Float => 2,
+        fi_ir::PyType::Bool => 3,
+        fi_ir::PyType::Unit => 4,
+        fi_ir::PyType::Str => 5,
+    }
+}
+
+const PY_WORKER_SCRIPT: &str = r#"import sys, struct, importlib
+inp = sys.stdin.buffer
+out = sys.stdout.buffer
+sys.stdout = sys.stderr
+
+def read_exact(n):
+    data = inp.read(n)
+    if data is None or len(data) != n:
+        raise EOFError()
+    return data
+
+def read_u16():
+    return struct.unpack(">H", read_exact(2))[0]
+
+def read_u32():
+    return struct.unpack(">I", read_exact(4))[0]
+
+def write_frame(payload):
+    out.write(struct.pack(">I", len(payload)))
+    out.write(payload)
+    out.flush()
+
+while True:
+    try:
+        module_len = read_u32()
+    except EOFError:
+        break
+    try:
+        module = read_exact(module_len).decode("utf-8")
+        symbol = read_exact(read_u32()).decode("utf-8")
+        ret = read_exact(1)[0]
+        count = read_u16()
+        args = []
+        for _ in range(count):
+            kind = read_exact(1)[0]
+            data = read_exact(read_u32())
+            if kind == 1:
+                args.append(int(data.decode("utf-8")))
+            elif kind == 2:
+                args.append(float(data.decode("utf-8")))
+            elif kind == 3:
+                args.append(data == b"1")
+            elif kind == 5:
+                args.append(data.decode("utf-8"))
+            else:
+                raise ValueError("unsupported argument type")
+        function = getattr(importlib.import_module(module), symbol)
+        result = function(*args)
+        if ret == 1:
+            payload = ("I" + str(int(result))).encode("utf-8")
+        elif ret == 2:
+            payload = ("F" + repr(float(result))).encode("utf-8")
+        elif ret == 3:
+            payload = b"B1" if result else b"B0"
+        elif ret == 4:
+            payload = b"U"
+        elif ret == 5:
+            payload = b"S" + str(result).encode("utf-8")
+        else:
+            raise ValueError("unsupported return type")
+        write_frame(b"\x00" + payload)
+    except BaseException as error:
+        message = type(error).__name__ + ": " + str(error)
+        write_frame(b"\x01" + message.encode("utf-8", "replace"))
+"#;
 
 fn py_arg(value: &Value, ty: &fi_ir::PyType) -> Result<String, Diagnostic> {
     match ty {
@@ -2024,6 +2151,28 @@ fn main() -> str effects py { basename("/tmp/report.txt") }
         assert_eq!(
             run_source_with_options(source, &options).unwrap(),
             Value::Str("report.txt".to_string())
+        );
+    }
+
+    #[test]
+    fn python_bridge_preserves_string_newlines() {
+        if !python_available() {
+            return;
+        }
+        let source = r#"
+extern "Python" from "os.path" {
+    fn basename(path: str) -> str;
+    fn join(a: str, b: str) -> str;
+}
+fn main() -> str effects py { join(basename("/tmp/a\nb"), "x") }
+"#;
+        let options = VmOptions {
+            allow_py: true,
+            ..VmOptions::default()
+        };
+        assert_eq!(
+            run_source_with_options(source, &options).unwrap(),
+            Value::Str("a\nb/x".to_string())
         );
     }
 
