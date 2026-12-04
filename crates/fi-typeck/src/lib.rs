@@ -177,10 +177,7 @@ fn expr_has_str_literal(expr: &Expr) -> bool {
         | Expr::Bool(_, _)
         | Expr::Bytes(_, _)
         | Expr::Unit(_)
-        | Expr::Var(_) =>
-    {
-        false
-    }
+        | Expr::Var(_) => false,
     }
 }
 
