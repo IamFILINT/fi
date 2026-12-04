@@ -11,7 +11,7 @@ Semantic Versioning.
 - Phase B Rust C ABI MVP hardening: `--allow-ffi-lib <path>` allowlist gate (`R0103`), generalized scalar extern dispatch (arity 0-4, int/float/bool combos), expanded extern CI e2e fixtures and deny-default/allowlist checks.
 - FFI allowlist path matching hardened (exact/basename/canonicalized absolute path).
 - Python bridge prototype: `extern "Python"` scalar module calls (incl. `str`) via persistent subprocess bridge, `py` effect, `--allow-py`/`--allow-py-module` gating (`R0101`-`R0103`), and `examples/py_bridge.fi` CI e2e.
-- Interop calls emit `ffi_call`/`py_call` trace events with target and result.
+- Interop calls emit `ffi_call`/`py_call` trace events with target, arguments, and result.
 - Python module allowlist entries now cover dotted submodules (`--allow-py-module os` allows `os.path`).
 - Source-level `test` blocks may call extern C/Python functions, gated by `fi test`/`fi enforce` `--allow-ffi`/`--allow-py` (and allowlists).
 - `docs/INTEROP.md` updated with no-upstream-modification Rust/Python interop model and Phase B status.

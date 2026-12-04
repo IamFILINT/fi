@@ -364,7 +364,7 @@ impl Vm<'_> {
                     if self.options.trace || self.options.trace_jsonl {
                         self.emit_trace(
                             "ffi_call",
-                            &format!("{lib}:{symbol} -> {}", display_value(&result)),
+                            &format_interop_call(&format!("{lib}:{symbol}"), &args, &result),
                         );
                     }
                     self.stack.push(result);
@@ -396,7 +396,7 @@ impl Vm<'_> {
                     if self.options.trace || self.options.trace_jsonl {
                         self.emit_trace(
                             "py_call",
-                            &format!("{module}.{symbol} -> {}", display_value(&result)),
+                            &format_interop_call(&format!("{module}.{symbol}"), &args, &result),
                         );
                     }
                     self.stack.push(result);
@@ -1064,6 +1064,11 @@ fn product(dims: &[usize]) -> Result<usize, Diagnostic> {
     dims.iter()
         .try_fold(1usize, |acc, dim| acc.checked_mul(*dim))
         .ok_or_else(|| runtime_error("R0002", "tensor is too large"))
+}
+
+fn format_interop_call(target: &str, args: &[Value], result: &Value) -> String {
+    let rendered = args.iter().map(display_value).collect::<Vec<_>>().join(", ");
+    format!("{target}({rendered}) -> {}", display_value(result))
 }
 
 fn display_value(value: &Value) -> String {
@@ -2424,6 +2429,16 @@ fn main() -> float effects py { sqrt(-1.0) }
 
         let source = "fn main() -> unit effects agent { agent \"a\" { let answer: str = ask(\"label\", choices(\"yes\", \"no\")); assert answer == \"yes\", \"default answer\"; } }";
         assert!(run_source(source).is_ok());
+    }
+
+    #[test]
+    fn formats_interop_trace_messages() {
+        let message = format_interop_call(
+            "math.isclose",
+            &[Value::Float(4.0), Value::Float(4.0)],
+            &Value::Bool(true),
+        );
+        assert_eq!(message, "math.isclose(4.0, 4.0) -> true");
     }
 
     #[test]
