@@ -1590,15 +1590,15 @@ while True:
         function = getattr(importlib.import_module(module), symbol)
         result = function(*args)
         if ret == 1:
-            payload = ("I" + str(int(result))).encode("utf-8")
+            payload = str(int(result)).encode("utf-8")
         elif ret == 2:
-            payload = ("F" + repr(float(result))).encode("utf-8")
+            payload = repr(float(result)).encode("utf-8")
         elif ret == 3:
-            payload = b"B1" if result else b"B0"
+            payload = b"1" if result else b"0"
         elif ret == 4:
-            payload = b"U"
+            payload = b""
         elif ret == 5:
-            payload = b"S" + str(result).encode("utf-8")
+            payload = str(result).encode("utf-8")
         else:
             raise ValueError("unsupported return type")
         write_frame(b"\x00" + payload)
