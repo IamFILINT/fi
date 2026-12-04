@@ -1362,7 +1362,10 @@ fn ffi_lib_allowed(lib: &str, allowed: &[String]) -> bool {
 fn py_module_allowed(module: &str, allowed: &[String]) -> bool {
     allowed.is_empty()
         || allowed.iter().any(|a| {
-            module == a || module.strip_prefix(a).is_some_and(|rest| rest.starts_with('.'))
+            module == a
+                || module
+                    .strip_prefix(a)
+                    .is_some_and(|rest| rest.starts_with('.'))
         })
 }
 
