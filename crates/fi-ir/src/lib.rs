@@ -708,10 +708,9 @@ mod tests {
             decoded.functions["main"].code,
             program.functions["main"].code
         );
-        assert!(decode(&bytes).unwrap().functions["main"]
-            .code
-            .iter()
-            .any(|op| matches!(op, Op::Push(Value::Bytes(v)) if *v == vec![0u8, 255u8, 10u8, 65u8])));
+        assert!(decode(&bytes).unwrap().functions["main"].code.iter().any(
+            |op| matches!(op, Op::Push(Value::Bytes(v)) if *v == vec![0u8, 255u8, 10u8, 65u8])
+        ));
     }
 
     #[test]

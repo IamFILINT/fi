@@ -368,8 +368,10 @@ impl<'a> Lexer<'a> {
                 }
                 '\n' => {
                     self.diagnostics.push(
-                        Diagnostic::error("E0102", "unterminated bytes literal")
-                            .label(Span::new(start, self.pos), "bytes literal ends at the newline"),
+                        Diagnostic::error("E0102", "unterminated bytes literal").label(
+                            Span::new(start, self.pos),
+                            "bytes literal ends at the newline",
+                        ),
                     );
                     self.push(TokenKind::Bytes(value), start);
                     return;

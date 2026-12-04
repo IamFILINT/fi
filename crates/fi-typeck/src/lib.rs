@@ -360,7 +360,10 @@ impl<'a> TypeChecker<'a> {
                 }
                 let ret = self.convert_type(&func.ret);
                 let ret_supported = if py {
-                    matches!(ret, Ty::Int | Ty::Float | Ty::Bool | Ty::Str | Ty::Bytes | Ty::Unit)
+                    matches!(
+                        ret,
+                        Ty::Int | Ty::Float | Ty::Bool | Ty::Str | Ty::Bytes | Ty::Unit
+                    )
                 } else {
                     matches!(ret, Ty::Int | Ty::Float | Ty::Bool | Ty::Unit)
                 };
