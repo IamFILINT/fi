@@ -1360,7 +1360,10 @@ fn ffi_lib_allowed(lib: &str, allowed: &[String]) -> bool {
 }
 
 fn py_module_allowed(module: &str, allowed: &[String]) -> bool {
-    allowed.is_empty() || allowed.iter().any(|a| a == module)
+    allowed.is_empty()
+        || allowed.iter().any(|a| {
+            module == a || module.strip_prefix(a).is_some_and(|rest| rest.starts_with('.'))
+        })
 }
 
 fn runtime_error(code: &'static str, message: impl Into<String>) -> Diagnostic {
@@ -2110,6 +2113,16 @@ fn main() -> int effects py { factorial(5) }
         };
         let err = run_source_with_options(source, &options).unwrap_err();
         assert_eq!(err.code, "R0103");
+    }
+
+    #[test]
+    fn py_module_allowlist_matches_submodules() {
+        let allowed = vec!["os".to_string()];
+        assert!(py_module_allowed("os", &allowed));
+        assert!(py_module_allowed("os.path", &allowed));
+        assert!(!py_module_allowed("osx", &allowed));
+        assert!(!py_module_allowed("json", &allowed));
+        assert!(py_module_allowed("math", &[]));
     }
 
     fn python_available() -> bool {

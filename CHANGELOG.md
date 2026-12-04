@@ -12,6 +12,7 @@ Semantic Versioning.
 - FFI allowlist path matching hardened (exact/basename/canonicalized absolute path).
 - Python bridge prototype: `extern "Python"` scalar module calls (incl. `str`) via persistent subprocess bridge, `py` effect, `--allow-py`/`--allow-py-module` gating (`R0101`-`R0103`), and `examples/py_bridge.fi` CI e2e.
 - Interop calls emit `ffi_call`/`py_call` trace events with target and result.
+- Python module allowlist entries now cover dotted submodules (`--allow-py-module os` allows `os.path`).
 - `docs/INTEROP.md` updated with no-upstream-modification Rust/Python interop model and Phase B status.
 
 ### Changed

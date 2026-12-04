@@ -198,7 +198,7 @@ py module requests:
 - Syntax: `extern "Python" from "<module>" { fn name(args...) -> ret; }`.
 - Effects: Python extern functions carry the `py` effect; callers must declare `effects py`.
 - Runtime: Fi VM starts a persistent `python3`/`python` worker on the first call, imports modules once, and exchanges length-prefixed binary frames; scalar int/float/bool/str/unit args and returns are marshaled (`str` is Python-only).
-- Capability gate: Python calls are blocked by default (`R0103`); `fi run/test/enforce --allow-py` enables them. Optional `--allow-py-module <name>` allowlists modules; empty allowlist means "any module once enabled".
+- Capability gate: Python calls are blocked by default (`R0103`); `fi run/test/enforce --allow-py` enables them. Optional `--allow-py-module <name>` allowlists modules; an entry also covers dotted submodules (`os` allows `os.path`), and an empty allowlist means "any module once enabled".
 - Errors: Python exceptions (including import failures) map to `R0102`; a missing interpreter maps to `R0101`.
 - Tracing: `--trace`/`--trace-jsonl` emit `ffi_call`/`py_call` events with the target and result.
 - CI e2e: `examples/py_bridge.fi` calls stdlib `math` and `os.path` with `--allow-py`, checks deny-default, module allowlist, and trace events.
