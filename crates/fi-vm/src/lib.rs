@@ -1067,7 +1067,11 @@ fn product(dims: &[usize]) -> Result<usize, Diagnostic> {
 }
 
 fn format_interop_call(target: &str, args: &[Value], result: &Value) -> String {
-    let rendered = args.iter().map(display_value).collect::<Vec<_>>().join(", ");
+    let rendered = args
+        .iter()
+        .map(display_value)
+        .collect::<Vec<_>>()
+        .join(", ");
     format!("{target}({rendered}) -> {}", display_value(result))
 }
 
