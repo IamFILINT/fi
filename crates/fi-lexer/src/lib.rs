@@ -6,6 +6,7 @@ pub enum TokenKind {
     Int(i64),
     Float(f64),
     Str(String),
+    Bytes(Vec<u8>),
     Fn,
     Let,
     Test,
@@ -67,6 +68,7 @@ impl TokenKind {
             Self::Int(value) => format!("integer `{}`", value),
             Self::Float(value) => format!("float `{}`", value),
             Self::Str(value) => format!("string `{}`", value),
+            Self::Bytes(value) => format!("bytes literal ({} byte(s))", value.len()),
             Self::Eof => "end of file".to_string(),
             other => format!("`{}`", other.symbol()),
         }
@@ -171,7 +173,9 @@ impl<'a> Lexer<'a> {
                 continue;
             }
             let start = self.pos;
-            if c.is_ascii_alphabetic() || c == b'_' {
+            if c == b'b' && self.peek_byte_at(1) == Some(b'"') {
+                self.lex_bytes(start);
+            } else if c.is_ascii_alphabetic() || c == b'_' {
                 self.lex_ident(start);
             } else if c.is_ascii_digit() {
                 self.lex_number(start);
@@ -297,6 +301,90 @@ impl<'a> Lexer<'a> {
             }
         };
         self.tokens.push(Token { kind, span });
+    }
+
+    fn lex_bytes(&mut self, start: usize) {
+        self.pos += 2;
+        let mut value = Vec::new();
+        while self.pos < self.source.len() {
+            let ch = self.source[self.pos..].chars().next().unwrap();
+            self.pos += ch.len_utf8();
+            match ch {
+                '"' => {
+                    self.push(TokenKind::Bytes(value), start);
+                    return;
+                }
+                '\\' => {
+                    if self.pos >= self.source.len() {
+                        break;
+                    }
+                    let escaped = self.source[self.pos..].chars().next().unwrap();
+                    self.pos += escaped.len_utf8();
+                    match escaped {
+                        '\\' => value.push(b'\\'),
+                        '"' => value.push(b'"'),
+                        'n' => value.push(b'\n'),
+                        't' => value.push(b'\t'),
+                        'r' => value.push(b'\r'),
+                        'x' => {
+                            let mut digits = String::new();
+                            for _ in 0..2 {
+                                if self.pos >= self.source.len() {
+                                    break;
+                                }
+                                let digit = self.source[self.pos..].chars().next().unwrap();
+                                if !digit.is_ascii_hexdigit() {
+                                    break;
+                                }
+                                digits.push(digit);
+                                self.pos += digit.len_utf8();
+                            }
+                            if digits.len() == 2 {
+                                value.push(u8::from_str_radix(&digits, 16).unwrap());
+                            } else {
+                                self.diagnostics.push(
+                                    Diagnostic::error("E0103", "invalid bytes escape")
+                                        .label(
+                                            Span::new(start, self.pos),
+                                            "expected two hex digits after `\\x`",
+                                        )
+                                        .help("write byte escapes as `\\xNN`"),
+                                );
+                            }
+                        }
+                        _ => {
+                            self.diagnostics.push(
+                                Diagnostic::error("E0103", "invalid bytes escape")
+                                    .label(
+                                        Span::new(start, self.pos),
+                                        "unsupported escape sequence",
+                                    )
+                                    .help(
+                                        "supported escapes are \\\\, \\\", \\n, \\t, \\r, and \\xNN",
+                                    ),
+                            );
+                        }
+                    }
+                }
+                '\n' => {
+                    self.diagnostics.push(
+                        Diagnostic::error("E0102", "unterminated bytes literal")
+                            .label(Span::new(start, self.pos), "bytes literal ends at the newline"),
+                    );
+                    self.push(TokenKind::Bytes(value), start);
+                    return;
+                }
+                _ => {
+                    let mut buffer = [0u8; 4];
+                    value.extend_from_slice(ch.encode_utf8(&mut buffer).as_bytes());
+                }
+            }
+        }
+        self.diagnostics.push(
+            Diagnostic::error("E0102", "unterminated bytes literal")
+                .label(Span::new(start, self.source.len()), "missing closing quote"),
+        );
+        self.push(TokenKind::Bytes(value), start);
     }
 
     fn lex_string(&mut self, start: usize) {
@@ -462,6 +550,13 @@ mod tests {
         assert!(!errors.has_errors());
         assert_eq!(tokens[0].kind, TokenKind::Tool);
         assert!(tokens.iter().any(|t| t.kind == TokenKind::Arrow));
+    }
+
+    #[test]
+    fn lexes_bytes_literal() {
+        let (tokens, errors) = tokenize("b\"fi\\x00\\n\"");
+        assert!(!errors.has_errors());
+        assert_eq!(tokens[0].kind, TokenKind::Bytes(b"fi\x00\n".to_vec()));
     }
 
     #[test]
