@@ -9,6 +9,7 @@ with `;`, but a trailing expression does not.
 - Integers: decimal digits, optional leading `-` handled as unary operator
 - Floats: digits `.` digits
 - Strings: `"..."` with `\\`, `\"`, `\n`, `\t`
+- Byte literals: `b"..."` with `\\`, `\"`, `\n`, `\t`, `\xNN`
 - Comments: `//` to end of line, `/* ... */`
 - Keywords: `fn`, `let`, `test`, `record`, `prompt`, `chain`, `optimize`, `tool`, `candidates`, `metrics`, `if`, `else`, `while`, `return`, `assert`, `check`, `agent`, `effects`, `true`, `false`
 
@@ -20,6 +21,7 @@ with `;`, but a trailing expression does not.
 | `float` | IEEE-754 double |
 | `bool` | boolean |
 | `str` | UTF-8 string |
+| `bytes` | byte sequence (hex escapes `\xNN`) |
 | `unit` | no value |
 | `tensor[N, M, ...]` | fixed-shape float tensor, dimensions are integer literals |
 | `RecordName` | nominal record declared at the top level |
@@ -41,7 +43,7 @@ missing declarations are errors, not warnings.
 
 Literals, variables, unary `-` and `!`, binary operators (arithmetic, comparison,
 `&&`, `||`), calls, `if`/`else`, blocks, tensor literals `[1.0, 2.0]`, agent blocks,
-and record field access (`value.field`).
+and record field access (`value.field`). Byte sequences (`bytes`) concatenate with `+`.
 
 Agent blocks are typed scopes for model interaction:
 
@@ -209,7 +211,7 @@ and duplicate prompt targets fail with `E0311`.
 
 | Function | Signature | Effect |
 | --- | --- | --- |
-| `print(x: int or float or bool or str) -> unit` | prints to stdout | `io` |
+| `print(x: int or float or bool or str or bytes) -> unit` | prints to stdout | `io` |
 | `emit(s: str) -> unit` | emits an agent event | `agent` |
 | `ask(prompt: str, constraints: constraint...) -> str` | deterministic model stub with validation | `agent` |
 | `schema(name: str) -> schema(Name)` | schema for a declared record | pure |

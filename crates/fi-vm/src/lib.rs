@@ -496,6 +496,10 @@ impl Vm<'_> {
                 a.push_str(&b);
                 self.stack.push(Value::Str(a));
             }
+            (Value::Bytes(mut a), Value::Bytes(b)) if symbol == "+" => {
+                a.extend_from_slice(&b);
+                self.stack.push(Value::Bytes(a));
+            }
             (Value::Int(a), Value::Int(b)) => {
                 if (symbol == "/" || symbol == "%") && b == 0 {
                     return Err(runtime_error("R0005", "division by zero"));
@@ -1088,7 +1092,14 @@ fn display_value(value: &Value) -> String {
         }
         Value::Bool(v) => v.to_string(),
         Value::Str(v) => v.clone(),
-        Value::Bytes(v) => String::from_utf8_lossy(v).into_owned(),
+        Value::Bytes(v) => format!(
+            "bytes[{}]{{{}}}",
+            v.len(),
+            v.iter()
+                .map(|byte| format!("{:02x}", byte))
+                .collect::<Vec<_>>()
+                .join(" ")
+        ),
         Value::Unit => "()".to_string(),
         Value::Tensor { shape, data } => format!("tensor{:?}{:?}", shape, data),
         Value::Record { name, fields } => {
@@ -2179,6 +2190,18 @@ fn main() -> bytes effects py { b64encode(b"fi") }
             run_source_with_options(source, &options).unwrap(),
             Value::Bytes(b"Zmk=".to_vec())
         );
+    }
+
+    #[test]
+    fn concatenates_bytes() {
+        let source = r#"fn main() -> bytes { b"fi" + b"\x00\n" }"#;
+        assert_eq!(run_source(source).unwrap(), Value::Bytes(b"fi\x00\n".to_vec()));
+    }
+
+    #[test]
+    fn prints_bytes_as_hex() {
+        let display = display_value(&Value::Bytes(vec![0x61, 0x00, 0xff]));
+        assert_eq!(display, "bytes[3]{61 00 ff}");
     }
 
     fn python_available() -> bool {

@@ -1,0 +1,18 @@
+test "bytes literals and concat" {
+    @@assert b"fi" + b"\x00\n" == b"fi\x00\n";
+    let c: bytes = b"x" + b"y";
+    @@assert c == b"xy";
+}
+
+extern "Python" from "base64" {
+    fn b64encode(data: bytes) -> bytes;
+    fn b64decode(data: bytes) -> bytes;
+}
+
+fn main() -> int effects py, io {
+    let encoded: bytes = b64encode(b"hello");
+    let decoded: bytes = b64decode(encoded);
+    print(encoded);
+    print(decoded);
+    0
+}

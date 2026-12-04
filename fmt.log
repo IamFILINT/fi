@@ -1,0 +1,79 @@
+verify	Format	﻿2026-12-01T20:26:01.3122444Z ##[group]Run cargo fmt --all -- --check
+verify	Format	2026-12-01T20:26:01.3122685Z ^[[36;1mcargo fmt --all -- --check^[[0m
+verify	Format	2026-12-01T20:26:01.3154548Z shell: /usr/bin/bash -e {0}
+verify	Format	2026-12-01T20:26:01.3154735Z env:
+verify	Format	2026-12-01T20:26:01.3154868Z   CARGO_HOME: /home/runner/.cargo
+verify	Format	2026-12-01T20:26:01.3155038Z   CARGO_INCREMENTAL: 0
+verify	Format	2026-12-01T20:26:01.3155209Z   CARGO_TERM_COLOR: always
+verify	Format	2026-12-01T20:26:01.3155365Z   CACHE_ON_FAILURE: false
+verify	Format	2026-12-01T20:26:01.3155516Z ##[endgroup]
+verify	Format	2026-12-01T20:26:01.3708248Z Diff in /home/runner/work/fi/fi/crates/fi-cli/src/lib.rs:82:
+verify	Format	2026-12-01T20:26:01.3709176Z              }
+verify	Format	2026-12-01T20:26:01.3715038Z              let bytecode = fi_codegen::compile(&program);
+verify	Format	2026-12-01T20:26:01.3715307Z              let mut failed = 0;
+verify	Format	2026-12-01T20:26:01.3715536Z -            let options = VmOptions { allow_ffi, ..VmOptions::default() };
+verify	Format	2026-12-01T20:26:01.3715793Z +            let options = VmOptions {
+verify	Format	2026-12-01T20:26:01.3715975Z +                allow_ffi,
+verify	Format	2026-12-01T20:26:01.3716381Z +                ..VmOptions::default()
+verify	Format	2026-12-01T20:26:01.3716663Z +            };
+verify	Format	2026-12-01T20:26:01.3716811Z              for test in &program.tests {
+verify	Format	2026-12-01T20:26:01.3716998Z -                match run_function(
+verify	Format	2026-12-01T20:26:01.3717171Z -                    &bytecode,
+verify	Format	2026-12-01T20:26:01.3717353Z -                    &test_function_name(&test.name),
+verify	Format	2026-12-01T20:26:01.3717891Z -                    &options,
+verify	Format	2026-12-01T20:26:01.3718044Z -                ) {
+verify	Format	2026-12-01T20:26:01.3718266Z +                match run_function(&bytecode, &test_function_name(&test.name), &options) {
+verify	Format	2026-12-01T20:26:01.3718586Z                      Ok(_) => println!("fi: test `{}` ... ok", test.name),
+verify	Format	2026-12-01T20:26:01.3718811Z                      Err(diagnostic) => {
+verify	Format	2026-12-01T20:26:01.3719019Z                          eprintln!("fi: test `{}` ... FAILED", test.name);
+verify	Format	2026-12-01T20:26:01.3719272Z Diff in /home/runner/work/fi/fi/crates/fi-cli/src/lib.rs:109:
+verify	Format	2026-12-01T20:26:01.3719480Z              }
+verify	Format	2026-12-01T20:26:01.3719610Z          }
+verify	Format	2026-12-01T20:26:01.3719736Z          "enforce" => {
+verify	Format	2026-12-01T20:26:01.3720015Z -            if let Err(code) = validate_flags(&args, &["--proof", "--json", "--allow-ffi"], &["--proof"]) {
+verify	Format	2026-12-01T20:26:01.3720295Z +            if let Err(code) =
+verify	Format	2026-12-01T20:26:01.3720538Z +                validate_flags(&args, &["--proof", "--json", "--allow-ffi"], &["--proof"])
+verify	Format	2026-12-01T20:26:01.3720774Z +            {
+verify	Format	2026-12-01T20:26:01.3720904Z                  return code;
+verify	Format	2026-12-01T20:26:01.3721052Z              }
+verify	Format	2026-12-01T20:26:01.3721209Z              let json = args.iter().any(|arg| arg == "--json");
+verify	Format	2026-12-01T20:26:01.3721449Z Diff in /home/runner/work/fi/fi/crates/fi-cli/src/lib.rs:413:
+verify	Format	2026-12-01T20:26:01.3721650Z          "run" => {
+verify	Format	2026-12-01T20:26:01.3721803Z              if let Err(code) = validate_flags(
+verify	Format	2026-12-01T20:26:01.3721978Z                  &args,
+verify	Format	2026-12-01T20:26:01.3722179Z -                &["--trace", "--trace-jsonl", "--stream", "--seed", "--allow-ffi"],
+verify	Format	2026-12-01T20:26:01.3722404Z +                &[
+verify	Format	2026-12-01T20:26:01.3722535Z +                    "--trace",
+verify	Format	2026-12-01T20:26:01.3722692Z +                    "--trace-jsonl",
+verify	Format	2026-12-01T20:26:01.3722863Z +                    "--stream",
+verify	Format	2026-12-01T20:26:01.3723016Z +                    "--seed",
+verify	Format	2026-12-01T20:26:01.3723176Z +                    "--allow-ffi",
+verify	Format	2026-12-01T20:26:01.3723330Z +                ],
+verify	Format	2026-12-01T20:26:01.3723462Z                  &["--seed"],
+verify	Format	2026-12-01T20:26:01.3723603Z              ) {
+verify	Format	2026-12-01T20:26:01.3723734Z                  return code;
+verify	Format	2026-12-01T20:26:01.3723921Z Diff in /home/runner/work/fi/fi/crates/fi-cli/src/lib.rs:577:
+verify	Format	2026-12-01T20:26:01.3724124Z      let mut failed = 0;
+verify	Format	2026-12-01T20:26:01.3724290Z      let mut passed = HashSet::new();
+verify	Format	2026-12-01T20:26:01.3724469Z      for test in &program.tests {
+verify	Format	2026-12-01T20:26:01.3724635Z -        match run_function(
+verify	Format	2026-12-01T20:26:01.3724785Z -            &bytecode,
+verify	Format	2026-12-01T20:26:01.3724948Z -            &test_function_name(&test.name),
+verify	Format	2026-12-01T20:26:01.3725351Z -            options,
+verify	Format	2026-12-01T20:26:01.3725487Z -        ) {
+verify	Format	2026-12-01T20:26:01.3725689Z +        match run_function(&bytecode, &test_function_name(&test.name), options) {
+verify	Format	2026-12-01T20:26:01.3725923Z              Ok(_) => {
+verify	Format	2026-12-01T20:26:01.3726059Z                  if !quiet {
+verify	Format	2026-12-01T20:26:01.3726455Z                      println!("fi: test `{}` ... ok", test.name);
+verify	Format	2026-12-01T20:26:01.4203572Z Diff in /home/runner/work/fi/fi/crates/fi-vm/src/lib.rs:322:
+verify	Format	2026-12-01T20:26:01.4203853Z                      if !self.options.allow_ffi {
+verify	Format	2026-12-01T20:26:01.4204066Z                          return Err(runtime_error(
+verify	Format	2026-12-01T20:26:01.4204252Z                              "R0103",
+verify	Format	2026-12-01T20:26:01.4205484Z -                            format!(
+verify	Format	2026-12-01T20:26:01.4205794Z -                                "FFI call to `{symbol}` is disabled; run with FFI enabled"
+verify	Format	2026-12-01T20:26:01.4206041Z -                            ),
+verify	Format	2026-12-01T20:26:01.4206521Z +                            format!("FFI call to `{symbol}` is disabled; run with FFI enabled"),
+verify	Format	2026-12-01T20:26:01.4206794Z                          ));
+verify	Format	2026-12-01T20:26:01.4206944Z                      }
+verify	Format	2026-12-01T20:26:01.4207134Z                      let mut args = self.pop_args(arg_tys.len() as u16)?;
+verify	Format	2026-12-01T20:26:01.4235591Z ##[error]Process completed with exit code 1.

@@ -935,13 +935,13 @@ impl<'a> TypeChecker<'a> {
                     return Ty::Error;
                 }
                 let resolved = self.resolve(lhs);
-                if !matches!(resolved, Ty::Int | Ty::Float | Ty::Str) {
+                if !matches!(resolved, Ty::Int | Ty::Float | Ty::Str | Ty::Bytes) {
                     self.diagnostics.push(
                         Diagnostic::error(
                             "E0301",
                             format!("cannot use `{}` with `{}`", op.symbol(), resolved.display()),
                         )
-                        .label(span, "addition requires int, float, or str operands"),
+                        .label(span, "addition requires int, float, str, or bytes operands"),
                     );
                     return Ty::Error;
                 }
@@ -1466,6 +1466,18 @@ fn main() -> int effects ffi { echo("x") }
 "#;
         let errors = check_source(source);
         assert!(errors.render_all("", "t.fi").contains("E0802"));
+    }
+
+    #[test]
+    fn accepts_bytes_concatenation() {
+        let errors = check_source(r#"fn main() -> bytes { b"fi" + b"\x00\n" }"#);
+        assert!(!errors.has_errors(), "{}", errors.render_all("", "t.fi"));
+    }
+
+    #[test]
+    fn rejects_bytes_string_addition() {
+        let errors = check_source(r#"fn main() -> bytes { b"fi" + "!" }"#);
+        assert!(errors.render_all("", "t.fi").contains("E0301"));
     }
 
     #[test]
