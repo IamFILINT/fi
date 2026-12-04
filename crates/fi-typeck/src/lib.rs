@@ -562,7 +562,8 @@ impl<'a> TypeChecker<'a> {
         }
         for test in &tests {
             self.current_ret = Ty::Unit;
-            self.declared_effects = HashSet::from([Effect::Io, Effect::Agent]);
+            self.declared_effects =
+                HashSet::from([Effect::Io, Effect::Agent, Effect::Ffi, Effect::Py]);
             self.used_effects.clear();
             self.in_agent = false;
             let mut env = vec![HashMap::new()];
@@ -1400,6 +1401,21 @@ extern "Python" from "os.path" {
     fn basename(path: str) -> str;
 }
 fn main() -> str effects py { basename("/tmp/report.txt") }
+"#;
+        let errors = check_source(source);
+        assert!(!errors.has_errors(), "{}", errors.render_all("", "t.fi"));
+    }
+
+    #[test]
+    fn accepts_extern_calls_in_tests() {
+        let source = r#"
+extern "Python" from "os.path" {
+    fn basename(path: str) -> str;
+}
+fn main() -> int { 0 }
+test "python in tests" {
+    @@assert basename("/tmp/report.txt") == "report.txt", "basename";
+}
 "#;
         let errors = check_source(source);
         assert!(!errors.has_errors(), "{}", errors.render_all("", "t.fi"));

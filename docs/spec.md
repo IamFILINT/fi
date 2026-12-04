@@ -172,6 +172,8 @@ test "name" {
 
 Test blocks live at the top level alongside functions. `@@assert` is a test-only
 assertion that fails the test with `R0009` when its `bool` condition is false.
+Tests may call extern C/Python functions; enable them with `fi test --allow-ffi` or
+`fi test --allow-py` (plus the relevant allowlists).
 Test bodies may use `io` and `agent` effects without an `effects` clause.
 
 `fi test <file.fi>` typechecks the source and runs every test block against the
