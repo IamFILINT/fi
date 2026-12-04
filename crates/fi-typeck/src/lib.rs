@@ -172,9 +172,15 @@ fn expr_has_str_literal(expr: &Expr) -> bool {
             expr_has_str_literal(callee) || args.iter().any(expr_has_str_literal)
         }
         Expr::Tensor(items, _) => items.iter().any(expr_has_str_literal),
-        Expr::Int(_, _) | Expr::Float(_, _) | Expr::Bool(_, _) | Expr::Unit(_) | Expr::Var(_) => {
-            false
-        }
+        Expr::Int(_, _)
+        | Expr::Float(_, _)
+        | Expr::Bool(_, _)
+        | Expr::Bytes(_, _)
+        | Expr::Unit(_)
+        | Expr::Var(_) =>
+    {
+        false
+    }
     }
 }
 
