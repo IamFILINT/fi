@@ -2195,7 +2195,10 @@ fn main() -> bytes effects py { b64encode(b"fi") }
     #[test]
     fn concatenates_bytes() {
         let source = r#"fn main() -> bytes { b"fi" + b"\x00\n" }"#;
-        assert_eq!(run_source(source).unwrap(), Value::Bytes(b"fi\x00\n".to_vec()));
+        assert_eq!(
+            run_source(source).unwrap(),
+            Value::Bytes(b"fi\x00\n".to_vec())
+        );
     }
 
     #[test]
