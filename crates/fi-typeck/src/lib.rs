@@ -908,7 +908,10 @@ impl<'a> TypeChecker<'a> {
                 Ty::Int
             }
             Expr::Slice {
-                value, start, end, span,
+                value,
+                start,
+                end,
+                span,
             } => {
                 let checked = self.check_expr(value, env);
                 let s_ty = self.check_expr(start, env);
@@ -918,11 +921,8 @@ impl<'a> TypeChecker<'a> {
                 let ty = self.resolve(&checked);
                 if !matches!(ty, Ty::Bytes) {
                     self.diagnostics.push(
-                        Diagnostic::error(
-                            "E0301",
-                            format!("cannot slice `{}`", ty.display()),
-                        )
-                        .label(value.span(), "slicing requires bytes"),
+                        Diagnostic::error("E0301", format!("cannot slice `{}`", ty.display()))
+                            .label(value.span(), "slicing requires bytes"),
                     );
                     return Ty::Error;
                 }

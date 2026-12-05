@@ -477,8 +477,20 @@ impl Vm<'_> {
                         return Err(runtime_error("R0002", "slicing requires bytes"));
                     };
                     let len = bytes.len() as i64;
-                    let start_idx = if start < 0 { 0 } else if start > len { len } else { start } as usize;
-                    let end_idx = if end < 0 { 0 } else if end > len { len } else { end } as usize;
+                    let start_idx = if start < 0 {
+                        0
+                    } else if start > len {
+                        len
+                    } else {
+                        start
+                    } as usize;
+                    let end_idx = if end < 0 {
+                        0
+                    } else if end > len {
+                        len
+                    } else {
+                        end
+                    } as usize;
                     if start_idx > end_idx {
                         self.stack.push(Value::Bytes(Vec::new()));
                     } else {
