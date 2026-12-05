@@ -2679,6 +2679,6 @@ fn main() -> float effects py { sqrt(-1.0) }
     fn rejects_slice_non_bytes() {
         let source = r#"fn main() -> bytes { "abc"[0..1] }"#;
         let error = run_source(source).unwrap_err();
-        assert_eq!(error.code, "R0002");
+        assert_eq!(error.code, "E0301");
     }
 }
