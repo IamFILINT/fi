@@ -4,7 +4,7 @@ use std::fmt;
 use cranelift::prelude::*;
 use cranelift_jit::{JITBuilder, JITModule};
 use cranelift_module::{Linkage, Module};
-use fi_ir::{Function, Op, Program, Value};
+use fi_ir::{Function, Op, Program, Value as IrValue};
 
 #[derive(Debug)]
 pub enum JitError {
@@ -46,8 +46,8 @@ fn is_function_jittable(func: &Function) -> bool {
 fn is_op_supported(op: &Op) -> bool {
     matches!(
         op,
-        Op::Push(Value::Int(_))
-            | Op::Push(Value::Bool(_))
+        Op::Push(IrValue::Int(_))
+            | Op::Push(IrValue::Bool(_))
             | Op::Load(_)
             | Op::Store(_)
             | Op::Pop
@@ -82,14 +82,10 @@ struct Translator<'a> {
 
 impl<'a> Translator<'a> {
     fn new(builder: FunctionBuilder<'a>, slots: u16) -> Self {
-        let mut var_map = BTreeMap::new();
-        for i in 0..slots {
-            var_map.insert(i, Variable::new(i as usize));
-        }
         Self {
             builder,
             slots,
-            var_map,
+            var_map: BTreeMap::new(),
             stack: Vec::new(),
             block_map: BTreeMap::new(),
             current_ip: 0,
@@ -98,10 +94,11 @@ impl<'a> Translator<'a> {
     }
 
     fn declare_vars(&mut self) {
-        for (_, var) in self.var_map.clone().iter() {
-            self.builder.declare_var(*var, types::I64);
+        for i in 0..self.slots {
+            let var = self.builder.declare_var(types::I64);
             let zero = self.builder.ins().iconst(types::I64, 0);
-            self.builder.def_var(*var, zero);
+            self.builder.def_var(var, zero);
+            self.var_map.insert(i, var);
         }
     }
 
@@ -171,11 +168,11 @@ impl<'a> Translator<'a> {
             }
 
             match op {
-                Op::Push(Value::Int(v)) => {
+                Op::Push(IrValue::Int(v)) => {
                     let val = self.builder.ins().iconst(types::I64, *v);
                     self.stack.push(val);
                 }
-                Op::Push(Value::Bool(b)) => {
+                Op::Push(IrValue::Bool(b)) => {
                     let val = self.builder.ins().iconst(types::I64, i64::from(*b));
                     self.stack.push(val);
                 }
@@ -223,7 +220,7 @@ impl<'a> Translator<'a> {
                 Op::Ge => self.cmp_binop(IntCC::SignedGreaterThanOrEqual)?,
                 Op::Not => {
                     let v = self.pop_stack()?;
-                    let cmp = self.builder.ins().icmp_imm(IntCC::Equal, v, 0);
+                    let cmp = self.builder.ins().icmp_imm_s(IntCC::Equal, v, 0);
                     let val = self.builder.ins().uextend(types::I64, cmp);
                     self.stack.push(val);
                 }
@@ -236,10 +233,9 @@ impl<'a> Translator<'a> {
                 }
                 Op::JumpIfFalse(target) => {
                     let cond = self.pop_stack()?;
-                    let then_block = self.get_block(*target);
-                    let else_block = self.get_block(self.current_ip + 1);
-                    self.builder.ins().brz(cond, then_block, &[]);
-                    self.builder.ins().jump(else_block, &[]);
+                    let target_block = self.get_block(*target);
+                    let fallthrough = self.get_block(self.current_ip + 1);
+                    self.builder.ins().brif(cond, fallthrough, &[], target_block, &[]);
                     self.terminated = true;
                 }
                 Op::Ret => {
@@ -279,9 +275,9 @@ impl<'a> Translator<'a> {
         Ok(())
     }
 
-    fn finish(&mut self) {
+    fn finish(mut self, frontend_config: TargetFrontendConfig) {
         self.builder.seal_all_blocks();
-        self.builder.finalize();
+        self.builder.finalize(frontend_config);
     }
 }
 
@@ -311,12 +307,13 @@ impl Jit {
         ctx.func.signature = sig;
         let mut func_ctx = FunctionBuilderContext::new();
 
+        let frontend_config = module.target_config();
         let mut translator = Translator::new(
             FunctionBuilder::new(&mut ctx.func, &mut func_ctx),
             func.slots,
         );
         translator.translate(&func.code)?;
-        translator.finish();
+        translator.finish(frontend_config);
 
         module.define_function(main_id, &mut ctx)?;
         module.clear_context(&mut ctx);
@@ -336,6 +333,7 @@ impl Jit {
 mod tests {
     use super::*;
     use fi_codegen::compile;
+    use fi_ir::Value;
     use fi_lexer::tokenize;
     use fi_parser::parse;
     use fi_typeck::check;
