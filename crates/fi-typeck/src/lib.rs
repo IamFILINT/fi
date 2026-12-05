@@ -20,6 +20,9 @@ const BUILTINS: &[&str] = &[
     "tensor_add",
     "tensor_sum",
     "tensor_shape",
+    "str_to_bytes",
+    "bytes_to_str",
+    "bytes_len",
 ];
 
 fn is_builtin(name: &str) -> bool {
@@ -1051,6 +1054,27 @@ impl<'a> TypeChecker<'a> {
                 }
                 Ty::Unit
             }
+            "str_to_bytes" => {
+                if arg_tys.len() != 1 {
+                    return self.arity_error(span, 1, arg_tys.len());
+                }
+                self.unify(&arg_tys[0], &Ty::Str, span, "`str_to_bytes` argument");
+                Ty::Bytes
+            }
+            "bytes_to_str" => {
+                if arg_tys.len() != 1 {
+                    return self.arity_error(span, 1, arg_tys.len());
+                }
+                self.unify(&arg_tys[0], &Ty::Bytes, span, "`bytes_to_str` argument");
+                Ty::Str
+            }
+            "bytes_len" => {
+                if arg_tys.len() != 1 {
+                    return self.arity_error(span, 1, arg_tys.len());
+                }
+                self.unify(&arg_tys[0], &Ty::Bytes, span, "`bytes_len` argument");
+                Ty::Int
+            }
             "emit" => {
                 self.require_effect(Effect::Agent, span);
                 if !self.in_agent {
@@ -1478,6 +1502,23 @@ fn main() -> int effects ffi { echo("x") }
     fn rejects_bytes_string_addition() {
         let errors = check_source(r#"fn main() -> bytes { b"fi" + "!" }"#);
         assert!(errors.render_all("", "t.fi").contains("E0301"));
+    }
+
+    #[test]
+    fn accepts_str_bytes_conversion() {
+        let errors = check_source(
+            r#"fn main() -> int {
+                let b: bytes = str_to_bytes("hello");
+                bytes_len(b)
+            }"#,
+        );
+        assert!(!errors.has_errors(), "{}", errors.render_all("", "t.fi"));
+    }
+
+    #[test]
+    fn accepts_bytes_str_conversion() {
+        let errors = check_source(r#"fn main() -> str { bytes_to_str(b"hello") }"#);
+        assert!(!errors.has_errors(), "{}", errors.render_all("", "t.fi"));
     }
 
     #[test]

@@ -935,6 +935,33 @@ impl Vm<'_> {
                 };
                 Ok(Value::Str(format!("{:?}", shape)))
             }
+            "str_to_bytes" => {
+                expect_arity(name, args, 1)?;
+                let Value::Str(s) = &args[0] else {
+                    return Err(runtime_error("R0002", "`str_to_bytes` expects a string"));
+                };
+                Ok(Value::Bytes(s.as_bytes().to_vec()))
+            }
+            "bytes_to_str" => {
+                expect_arity(name, args, 1)?;
+                let Value::Bytes(b) = &args[0] else {
+                    return Err(runtime_error("R0002", "`bytes_to_str` expects bytes"));
+                };
+                match std::str::from_utf8(b) {
+                    Ok(s) => Ok(Value::Str(s.to_string())),
+                    Err(_) => Err(runtime_error(
+                        "R0015",
+                        "bytes_to_str: bytes are not valid UTF-8",
+                    )),
+                }
+            }
+            "bytes_len" => {
+                expect_arity(name, args, 1)?;
+                let Value::Bytes(b) = &args[0] else {
+                    return Err(runtime_error("R0002", "`bytes_len` expects bytes"));
+                };
+                Ok(Value::Int(b.len() as i64))
+            }
             _ => Err(runtime_error(
                 "R0003",
                 format!("unknown function `{}` at instruction {}", name, ip),
@@ -2535,5 +2562,30 @@ fn main() -> float effects py { sqrt(-1.0) }
         let source = "fn main() -> int { let min: int = -9223372036854775807 - 1; min / -1 }";
         let error = run_source(source).unwrap_err();
         assert_eq!(error.code, "R0014");
+    }
+
+    #[test]
+    fn converts_str_to_bytes() {
+        let source = r#"fn main() -> bytes { str_to_bytes("hi") }"#;
+        assert_eq!(run_source(source).unwrap(), Value::Bytes(b"hi".to_vec()));
+    }
+
+    #[test]
+    fn converts_bytes_to_str() {
+        let source = r#"fn main() -> str { bytes_to_str(b"hi") }"#;
+        assert_eq!(run_source(source).unwrap(), Value::Str("hi".to_string()));
+    }
+
+    #[test]
+    fn rejects_invalid_utf8_bytes_to_str() {
+        let source = r#"fn main() -> str { bytes_to_str(b"\xff") }"#;
+        let error = run_source(source).unwrap_err();
+        assert_eq!(error.code, "R0015");
+    }
+
+    #[test]
+    fn bytes_len() {
+        let source = r#"fn main() -> int { bytes_len(b"hi\x00") }"#;
+        assert_eq!(run_source(source).unwrap(), Value::Int(3));
     }
 }

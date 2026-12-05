@@ -227,6 +227,9 @@ and duplicate prompt targets fail with `E0311`.
 | `tensor_add(a, b) -> tensor[...]` | shape-checked elementwise add | pure |
 | `tensor_sum(t) -> float` | sums all elements | pure |
 | `tensor_shape(t) -> str` | shape as a string | pure |
+| `str_to_bytes(s: str) -> bytes` | UTF-8 encode a string to bytes | pure |
+| `bytes_to_str(b: bytes) -> str` | strict UTF-8 decode; fails with `R0015` on invalid UTF-8 | pure |
+| `bytes_len(b: bytes) -> int` | byte length | pure |
 
 `ask`, `ask_as`, and `ask_tool` are deliberately deterministic: they return stable
 values derived from the prompt so tests and CI are reproducible. A real provider can be
