@@ -494,7 +494,8 @@ impl Vm<'_> {
                     if start_idx > end_idx {
                         self.stack.push(Value::Bytes(Vec::new()));
                     } else {
-                        self.stack.push(Value::Bytes(bytes[start_idx..end_idx].to_vec()));
+                        self.stack
+                            .push(Value::Bytes(bytes[start_idx..end_idx].to_vec()));
                     }
                 }
             }
