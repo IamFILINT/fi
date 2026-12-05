@@ -13,7 +13,7 @@ pub enum JitError {
     StackUnderflow(usize),
     NoReturn,
     JumpTargetOob(usize),
-    Module(cranelift_module::ModuleError),
+    Module(Box<cranelift_module::ModuleError>),
 }
 
 impl fmt::Display for JitError {
@@ -32,7 +32,7 @@ impl std::error::Error for JitError {}
 
 impl From<cranelift_module::ModuleError> for JitError {
     fn from(e: cranelift_module::ModuleError) -> Self {
-        Self::Module(e)
+        Self::Module(Box::new(e))
     }
 }
 
