@@ -1,0 +1,73 @@
+# Fi Native Compiler Roadmap
+
+## Current state: VM prototype
+
+Fi currently executes via a bytecode VM (`fi-vm`). Source is lexed, parsed, type-checked, and lowered to FIBC (Fi Bytecode) IR, then interpreted.
+
+```
+.fi source → lexer → parser → typeck → codegen → FIBC → VM
+```
+
+## Milestones
+
+### M1: AOT bytecode compiler (Q1 2027)
+
+- `fi build` produces a standalone `.fibc` binary with embedded VM.
+- No Rust runtime required at execution time; the binary is self-contained.
+- CI artifacts: Linux x86_64, macOS arm64, Windows x86_64.
+
+**Exit criteria:** `fi build examples/hello.fi` produces an executable that runs without `cargo`/`rustc`.
+
+### M2: Cranelift JIT (Q2 2027)
+
+- Replace the VM dispatch loop with Cranelift-generated machine code for hot functions.
+- Keep the VM as fallback for unsupported operations (agents, prompts).
+- Benchmark: `examples/tensor.fi` should reach ≥50% of equivalent C speed.
+
+**Exit criteria:** `fi run --jit` flag works; tensor benchmarks meet the 50% target.
+
+### M3: LLVM AOT backend (Q3 2027)
+
+- `fi build --backend llvm` produces native object files / executables via LLVM.
+- Supports all primitive types, records, and functions.
+- Link against C libraries directly (no `extern "C"` prototype shim needed).
+
+**Exit criteria:** `fi build --backend llvm examples/hello.fi` produces a native binary.
+
+### M4: Ownership / borrow checker (Q4 2027)
+
+- Introduce `let mut`, `&T`, `&mut T`, `*T` (raw pointers).
+- Borrow checker enforces no aliasing mutation.
+- Memory safety without GC.
+
+**Exit criteria:** `examples/ownership.fi` compiles and runs; invalid borrows rejected at compile time.
+
+### M5: Full native toolchain (2028)
+
+- Self-hosting: Fi compiler written in Fi.
+- Package manager (`fi pkg`) with registry support.
+- IDE support: LSP server, syntax highlighting for VS Code / Zed.
+
+**Exit criteria:** `fi` can compile itself from source.
+
+## Backend decision matrix
+
+| Backend | Pros | Cons |
+|---------|------|------|
+| Cranelift JIT | Fast compile, good for dev loops | Slower runtime than LLVM |
+| LLVM AOT | Best runtime perf, mature toolchain | Slow compile, heavy dependency |
+| Custom VM | Full control, small binary | Slower than native, more work |
+
+**Recommendation:** Cranelift JIT first (M2), LLVM AOT second (M3). Custom VM is the fallback and will always exist for agent/AI features.
+
+## CI matrix additions
+
+| Stage | Current | M1 | M2 | M3 |
+|-------|---------|----|----|----|
+| Format/Lint/Test | ✅ | ✅ | ✅ | ✅ |
+| Release build | ✅ | ✅ | ✅ | ✅ |
+| Python bridge | ✅ | ✅ | ✅ | ✅ |
+| Extern C ABI | ✅ | ✅ | ✅ | ✅ |
+| Native binary | — | ✅ | — | ✅ |
+| JIT benchmark | — | — | ✅ | — |
+| Cross-compile | — | ✅ | — | ✅ |
