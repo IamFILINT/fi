@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use fi_diagnostics::{explain, DiagnosticBag};
 use fi_ir::{decode, disassemble, encode, test_function_name};
+use fi_jit::{is_jittable, Jit};
 use fi_parser::parse;
 use fi_syntax::{Block, Expr, Program as SyntaxProgram, Span, Stmt};
 use fi_typeck::check as typecheck;
@@ -468,6 +469,7 @@ pub fn run_cli() -> u8 {
                     "--trace-jsonl",
                     "--stream",
                     "--seed",
+                    "--jit",
                     "--allow-ffi",
                     "--allow-ffi-lib",
                     "--allow-py",
@@ -497,6 +499,7 @@ pub fn run_cli() -> u8 {
             let trace = args.iter().any(|arg| arg == "--trace");
             let trace_jsonl = args.iter().any(|arg| arg == "--trace-jsonl");
             let stream = args.iter().any(|arg| arg == "--stream");
+            let jit_flag = args.iter().any(|arg| arg == "--jit");
             let Ok(source) = fs::read_to_string(&path) else {
                 return fail(format!("cannot read `{}`", path));
             };
@@ -508,6 +511,20 @@ pub fn run_cli() -> u8 {
             let Some(program) = program else {
                 return 1;
             };
+            if jit_flag && !trace && !trace_jsonl && !stream && is_jittable(&program) {
+                match Jit::compile(&program) {
+                    Ok(mut engine) => {
+                        let result = engine.run_main();
+                        println!("{}", result);
+                        return 0;
+                    }
+                    Err(e) => {
+                        if trace {
+                            eprintln!("fi: jit fallback: {}", e);
+                        }
+                    }
+                }
+            }
             let options = VmOptions {
                 trace,
                 trace_jsonl,
@@ -619,6 +636,7 @@ pub fn run_cli() -> u8 {
                     "--trace-jsonl",
                     "--stream",
                     "--seed",
+                    "--jit",
                     "--allow-ffi",
                     "--allow-ffi-lib",
                     "--allow-py",
@@ -648,6 +666,7 @@ pub fn run_cli() -> u8 {
             let trace = args.iter().any(|arg| arg == "--trace");
             let trace_jsonl = args.iter().any(|arg| arg == "--trace-jsonl");
             let stream = args.iter().any(|arg| arg == "--stream");
+            let jit_flag = args.iter().any(|arg| arg == "--jit");
             let bytes = match fs::read(&path) {
                 Ok(b) => b,
                 Err(e) => return fail(format!("cannot read `{}`: {}", path, e)),
@@ -656,6 +675,20 @@ pub fn run_cli() -> u8 {
                 Ok(p) => p,
                 Err(e) => return fail(format!("cannot decode `{}`: {}", path, e)),
             };
+            if jit_flag && !trace && !trace_jsonl && !stream && is_jittable(&program) {
+                match Jit::compile(&program) {
+                    Ok(mut engine) => {
+                        let result = engine.run_main();
+                        println!("{}", result);
+                        return 0;
+                    }
+                    Err(e) => {
+                        if trace {
+                            eprintln!("fi: jit fallback: {}", e);
+                        }
+                    }
+                }
+            }
             let options = VmOptions {
                 trace,
                 trace_jsonl,
@@ -1207,14 +1240,14 @@ fn print_help() {
     println!("  fi optimize <file.fi> [--write]");
     println!("                             score prompt candidates against test metrics");
     println!(
-        "  fi run <file.fi> [--trace] [--trace-jsonl] [--stream] [--seed N] [--allow-ffi] [--allow-ffi-lib <path>] [--allow-py] [--allow-py-module <name>]"
+        "  fi run <file.fi> [--trace] [--trace-jsonl] [--stream] [--seed N] [--jit] [--allow-ffi] [--allow-ffi-lib <path>] [--allow-py] [--allow-py-module <name>]"
     );
     println!("                             compile and run a program");
     println!("  fi build <file.fi> [-o out] [--standalone]");
     println!("                             emit FIBC bytecode, or a standalone executable with --standalone");
     println!("  fi dis <out.fib>            disassemble bytecode");
     println!(
-        "  fi exec <out.fib> [--trace] [--trace-jsonl] [--stream] [--seed N] [--allow-ffi] [--allow-ffi-lib <path>] [--allow-py] [--allow-py-module <name>]"
+        "  fi exec <out.fib> [--trace] [--trace-jsonl] [--stream] [--seed N] [--jit] [--allow-ffi] [--allow-ffi-lib <path>] [--allow-py] [--allow-py-module <name>]"
     );
     println!("                             run compiled bytecode");
     println!("  fi explain <E0301>          explain a diagnostic code");

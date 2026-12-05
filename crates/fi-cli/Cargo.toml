@@ -14,3 +14,4 @@ fi-typeck.workspace = true
 fi-ir.workspace = true
 fi-codegen.workspace = true
 fi-vm.workspace = true
+fi-jit.workspace = true

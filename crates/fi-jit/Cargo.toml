@@ -1,0 +1,22 @@
+[package]
+name = "fi-jit"
+description = "Cranelift-based JIT fast path for integer/bool Fi bytecode, with VM fallback"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+fi-ir = { workspace = true }
+cranelift = "0"
+cranelift-jit = "0"
+cranelift-module = "0"
+
+[dev-dependencies]
+fi-lexer = { workspace = true }
+fi-parser = { workspace = true }
+fi-typeck = { workspace = true }
+fi-codegen = { workspace = true }
+fi-vm = { workspace = true }
