@@ -101,6 +101,8 @@ pub enum Op {
         args: Vec<PyType>,
         ret: PyType,
     },
+    Index,
+    Slice,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -319,6 +321,8 @@ fn encode_op(writer: &mut Writer, op: &Op) {
                 PyType::Bytes => 6,
             });
         }
+        Op::Index => writer.u8(35),
+        Op::Slice => writer.u8(36),
     }
 }
 
@@ -402,6 +406,8 @@ fn decode_op(reader: &mut Reader) -> Result<Op, String> {
                 ret,
             })
         }
+        35 => Ok(Op::Index),
+        36 => Ok(Op::Slice),
         other => Err(format!("unknown opcode {}", other)),
     }
 }

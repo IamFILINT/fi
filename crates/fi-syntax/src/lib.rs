@@ -309,6 +309,17 @@ pub enum Expr {
         name: Ident,
         span: Span,
     },
+    Index {
+        value: Box<Expr>,
+        index: Box<Expr>,
+        span: Span,
+    },
+    Slice {
+        value: Box<Expr>,
+        start: Box<Expr>,
+        end: Box<Expr>,
+        span: Span,
+    },
 }
 
 impl Expr {
@@ -327,7 +338,9 @@ impl Expr {
             | Self::Tensor(_, s)
             | Self::Agent { span: s, .. }
             | Self::Chain { span: s, .. }
-            | Self::FieldAccess { span: s, .. } => *s,
+            | Self::FieldAccess { span: s, .. }
+            | Self::Index { span: s, .. }
+            | Self::Slice { span: s, .. } => *s,
             Self::Var(id) => id.span,
             Self::Block(block) => block.span,
         }

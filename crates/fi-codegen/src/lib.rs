@@ -395,6 +395,17 @@ impl<'a> Compiler<'a> {
                 self.expr(value);
                 self.emit(Op::GetField(name.name.clone()));
             }
+            Expr::Index { value, index, .. } => {
+                self.expr(value);
+                self.expr(index);
+                self.emit(Op::Index);
+            }
+            Expr::Slice { value, start, end, .. } => {
+                self.expr(value);
+                self.expr(start);
+                self.expr(end);
+                self.emit(Op::Slice);
+            }
             Expr::Agent { name, body, .. } => {
                 self.emit(Op::Trace(format!("agent:start:{}", name)));
                 self.block(body);
@@ -477,6 +488,17 @@ fn substitute_expr(expr: &Expr, params: &[String], args: &[Expr]) -> Expr {
         Expr::FieldAccess { value, name, span } => Expr::FieldAccess {
             value: Box::new(substitute_expr(value, params, args)),
             name: name.clone(),
+            span: *span,
+        },
+        Expr::Index { value, index, span } => Expr::Index {
+            value: Box::new(substitute_expr(value, params, args)),
+            index: Box::new(substitute_expr(index, params, args)),
+            span: *span,
+        },
+        Expr::Slice { value, start, end, span } => Expr::Slice {
+            value: Box::new(substitute_expr(value, params, args)),
+            start: Box::new(substitute_expr(start, params, args)),
+            end: Box::new(substitute_expr(end, params, args)),
             span: *span,
         },
         Expr::Int(_, _)

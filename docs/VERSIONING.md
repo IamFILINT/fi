@@ -206,6 +206,7 @@ from initial compiler/VM release) or `0.2.0*` as noted.
 | R0013 | 0.4.0 | Active | Tool | Invalid tool call/toolset | Runtime fail; valid compiled tools required. |
 | R0014 | 0.4.0 | Active | Arithmetic | Integer overflow in div/rem | Runtime fail; no wrapping. |
 | R0015 | 0.4.0 | Active | Bytes | Invalid UTF-8 in bytes_to_str | Runtime fail; decode must be valid UTF-8. |
+| R0016 | 0.4.0 | Active | Bytes | Index out of bounds | Runtime fail; bounds check `0..len`. |
 | R0101 | 0.4.x main | Active prototype | FFI | Extern library load/symbol lookup failed | Runtime fail. |
 | R0102 | 0.4.x main | Active prototype | FFI | Extern call/signature/type mismatch | Runtime fail. |
 | R0103 | 0.4.x main | Active prototype | FFI | FFI call blocked by capability/policy | Runtime fail; use `--allow-ffi`. |

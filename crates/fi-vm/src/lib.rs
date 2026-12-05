@@ -448,6 +448,43 @@ impl Vm<'_> {
                     let (shape, _) = self.pop_tensor("tensor_shape")?;
                     self.stack.push(Value::Str(format!("{:?}", shape)));
                 }
+                Op::Index => {
+                    let idx = self.pop()?;
+                    let value = self.pop()?;
+                    let Value::Int(index) = idx else {
+                        return Err(runtime_error("R0002", "index must be int"));
+                    };
+                    let Value::Bytes(bytes) = value else {
+                        return Err(runtime_error("R0002", "indexing requires bytes"));
+                    };
+                    let len = bytes.len() as i64;
+                    if index < 0 || index >= len {
+                        return Err(runtime_error("R0016", "index out of bounds"));
+                    }
+                    self.stack.push(Value::Int(bytes[index as usize] as i64));
+                }
+                Op::Slice => {
+                    let end_val = self.pop()?;
+                    let start_val = self.pop()?;
+                    let value = self.pop()?;
+                    let Value::Int(end) = end_val else {
+                        return Err(runtime_error("R0002", "slice end must be int"));
+                    };
+                    let Value::Int(start) = start_val else {
+                        return Err(runtime_error("R0002", "slice start must be int"));
+                    };
+                    let Value::Bytes(bytes) = value else {
+                        return Err(runtime_error("R0002", "slicing requires bytes"));
+                    };
+                    let len = bytes.len() as i64;
+                    let start_idx = if start < 0 { 0 } else if start > len { len } else { start } as usize;
+                    let end_idx = if end < 0 { 0 } else if end > len { len } else { end } as usize;
+                    if start_idx > end_idx {
+                        self.stack.push(Value::Bytes(Vec::new()));
+                    } else {
+                        self.stack.push(Value::Bytes(bytes[start_idx..end_idx].to_vec()));
+                    }
+                }
             }
             self.frames.last_mut().unwrap().ip = next_ip;
         }
@@ -2600,5 +2637,35 @@ fn main() -> float effects py { sqrt(-1.0) }
         assert_eq!(run_source(source).unwrap(), Value::Bool(true));
         let source = r#"fn main() -> bool { b"a\x00" > b"a" }"#;
         assert_eq!(run_source(source).unwrap(), Value::Bool(true));
+    }
+
+    #[test]
+    fn indexes_bytes() {
+        let source = r#"fn main() -> int { b"abc"[0] }"#;
+        assert_eq!(run_source(source).unwrap(), Value::Int(b'a' as i64));
+        let source = r#"fn main() -> int { b"abc"[2] }"#;
+        assert_eq!(run_source(source).unwrap(), Value::Int(b'c' as i64));
+    }
+
+    #[test]
+    fn rejects_index_out_of_bounds() {
+        let source = r#"fn main() -> int { b"abc"[3] }"#;
+        let error = run_source(source).unwrap_err();
+        assert_eq!(error.code, "R0016");
+    }
+
+    #[test]
+    fn slices_bytes() {
+        let source = r#"fn main() -> bytes { b"abcd"[1..3] }"#;
+        assert_eq!(run_source(source).unwrap(), Value::Bytes(b"bc".to_vec()));
+        let source = r#"fn main() -> bytes { b"abcd"[0..4] }"#;
+        assert_eq!(run_source(source).unwrap(), Value::Bytes(b"abcd".to_vec()));
+    }
+
+    #[test]
+    fn rejects_slice_non_bytes() {
+        let source = r#"fn main() -> bytes { "abc"[0..1] }"#;
+        let error = run_source(source).unwrap_err();
+        assert_eq!(error.code, "R0002");
     }
 }

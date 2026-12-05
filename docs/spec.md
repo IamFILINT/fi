@@ -10,6 +10,7 @@ with `;`, but a trailing expression does not.
 - Floats: digits `.` digits
 - Strings: `"..."` with `\\`, `\"`, `\n`, `\t`
 - Byte literals: `b"..."` with `\\`, `\"`, `\n`, `\t`, `\xNN`
+- Indexing: `b[i]` returns `int`; slicing: `b[start..end]` returns `bytes` (clamped to bounds)
 - Comments: `//` to end of line, `/* ... */`
 - Keywords: `fn`, `let`, `test`, `record`, `prompt`, `chain`, `optimize`, `tool`, `candidates`, `metrics`, `if`, `else`, `while`, `return`, `assert`, `check`, `agent`, `effects`, `true`, `false`
 
@@ -268,7 +269,8 @@ Diagnostics use stable codes:
 - `E07xx` enforcement challenges, fix receipts, and attestations
 - `R0xxx` runtime, including `R0009` assertion failure, `R0010` constraint failure,
   `R0011` missing test bytecode, `R0012` invalid schema or field access, `R0013`
-  invalid tool calls, `R0014` integer overflow, and `R0015` invalid UTF-8 bytes
+  invalid tool calls, `R0014` integer overflow, `R0015` invalid UTF-8 bytes, and
+  `R0016` bytes index out of bounds
 
 Every diagnostic carries a source span, a message, and where possible a fix hint.
 The compiler collects multiple errors in one pass instead of stopping at the first.

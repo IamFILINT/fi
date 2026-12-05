@@ -115,8 +115,13 @@ fn expr_always_returns(expr: &Expr) -> bool {
             block_always_returns(then_branch)
                 && else_branch.as_ref().is_some_and(block_always_returns)
         }
-        Expr::Unary { expr, .. } | Expr::FieldAccess { value: expr, .. } => {
-            expr_always_returns(expr)
+        Expr::Unary { expr, .. }
+        | Expr::FieldAccess { value: expr, .. }
+        | Expr::Index { value: expr, .. } => expr_always_returns(expr),
+        Expr::Slice {
+            value, start, end, ..
+        } => {
+            expr_always_returns(value) || expr_always_returns(start) || expr_always_returns(end)
         }
         Expr::Binary { lhs, rhs, .. } => expr_always_returns(lhs) || expr_always_returns(rhs),
         Expr::Call { callee, args, .. } => {
@@ -167,8 +172,15 @@ fn expr_has_str_literal(expr: &Expr) -> bool {
                 || block_has_str_literal(then_branch)
                 || else_branch.as_ref().is_some_and(block_has_str_literal)
         }
-        Expr::Unary { expr, .. } | Expr::FieldAccess { value: expr, .. } => {
-            expr_has_str_literal(expr)
+        Expr::Unary { expr, .. }
+        | Expr::FieldAccess { value: expr, .. }
+        | Expr::Index { value: expr, .. } => expr_has_str_literal(expr),
+        Expr::Slice {
+            value, start, end, ..
+        } => {
+            expr_has_str_literal(value)
+                || expr_has_str_literal(start)
+                || expr_has_str_literal(end)
         }
         Expr::Binary { lhs, rhs, .. } => expr_has_str_literal(lhs) || expr_has_str_literal(rhs),
         Expr::Call { callee, args, .. } => {
@@ -885,6 +897,42 @@ impl<'a> TypeChecker<'a> {
                     }
                 }
             }
+            Expr::Index { value, index, span } => {
+                let checked = self.check_expr(value, env);
+                let idx_ty = self.check_expr(index, env);
+                self.unify(&idx_ty, &Ty::Int, *span, "index must be int");
+                let ty = self.resolve(&checked);
+                if !matches!(ty, Ty::Bytes) {
+                    self.diagnostics.push(
+                        Diagnostic::error(
+                            "E0301",
+                            format!("cannot index `{}`", ty.display()),
+                        )
+                        .label(value.span(), "indexing requires bytes"),
+                    );
+                    return Ty::Error;
+                }
+                Ty::Int
+            }
+            Expr::Slice { value, start, end, span } => {
+                let checked = self.check_expr(value, env);
+                let s_ty = self.check_expr(start, env);
+                let e_ty = self.check_expr(end, env);
+                self.unify(&s_ty, &Ty::Int, *span, "slice start must be int");
+                self.unify(&e_ty, &Ty::Int, *span, "slice end must be int");
+                let ty = self.resolve(&checked);
+                if !matches!(ty, Ty::Bytes) {
+                    self.diagnostics.push(
+                        Diagnostic::error(
+                            "E0301",
+                            format!("cannot slice `{}`", ty.display()),
+                        )
+                        .label(value.span(), "slicing requires bytes"),
+                    );
+                    return Ty::Error;
+                }
+                Ty::Bytes
+            }
             Expr::Agent { body, span, .. } => {
                 self.used_effects.insert(Effect::Agent);
                 let previous = self.in_agent;
@@ -1525,6 +1573,24 @@ fn main() -> int effects ffi { echo("x") }
     fn accepts_bytes_comparison() {
         let errors = check_source(r#"fn main() -> bool { b"a" < b"b" }"#);
         assert!(!errors.has_errors(), "{}", errors.render_all("", "t.fi"));
+    }
+
+    #[test]
+    fn accepts_bytes_index() {
+        let errors = check_source(r#"fn main() -> int { b"abc"[0] }"#);
+        assert!(!errors.has_errors(), "{}", errors.render_all("", "t.fi"));
+    }
+
+    #[test]
+    fn accepts_bytes_slice() {
+        let errors = check_source(r#"fn main() -> bytes { b"abcd"[1..3] }"#);
+        assert!(!errors.has_errors(), "{}", errors.render_all("", "t.fi"));
+    }
+
+    #[test]
+    fn rejects_index_str() {
+        let errors = check_source(r#"fn main() -> int { "abc"[0] }"#);
+        assert!(errors.render_all("", "t.fi").contains("E0301"));
     }
 
     #[test]

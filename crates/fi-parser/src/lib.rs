@@ -782,6 +782,31 @@ impl Parser {
                 };
                 continue;
             }
+            if self.match_token(&TokenKind::LBracket) {
+                let start_expr = self.expr();
+                if self.match_token(&TokenKind::DotDot) {
+                    let end_expr = self.expr();
+                    let end = self.peek().span.end;
+                    self.expect(&TokenKind::RBracket, "`]` after slice");
+                    let span = expr.span().merge(Span::new(end.saturating_sub(1), end));
+                    expr = Expr::Slice {
+                        value: Box::new(expr),
+                        start: Box::new(start_expr),
+                        end: Box::new(end_expr),
+                        span,
+                    };
+                } else {
+                    let end = self.peek().span.end;
+                    self.expect(&TokenKind::RBracket, "`]` after index");
+                    let span = expr.span().merge(Span::new(end.saturating_sub(1), end));
+                    expr = Expr::Index {
+                        value: Box::new(expr),
+                        index: Box::new(start_expr),
+                        span,
+                    };
+                }
+                continue;
+            }
             break;
         }
         expr

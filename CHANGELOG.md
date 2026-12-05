@@ -15,7 +15,7 @@ Semantic Versioning.
 - Python module allowlist entries now cover dotted submodules (`--allow-py-module os` allows `os.path`).
 - Source-level `test` blocks may call extern C/Python functions, gated by `fi test`/`fi enforce` `--allow-ffi`/`--allow-py` (and allowlists).
 - `docs/INTEROP.md` updated with no-upstream-modification Rust/Python interop model and Phase B status.
-- First-class `bytes` type: `b"..."` literals with `\xNN` escapes, `bytes + bytes` concatenation, lexicographic byte comparison (`<`, `<=`, `>`, `>=`), Python bridge interop, explicit hex print representation (`bytes[3]{61 62 63}`), and `str_to_bytes`/`bytes_to_str`/`bytes_len` builtins (`R0015` for invalid UTF-8).
+- First-class `bytes` type: `b"..."` literals with `\xNN` escapes, `bytes + bytes` concatenation, lexicographic byte comparison (`<`, `<=`, `>`, `>=`), indexing (`b[i]`), slicing (`b[start..end]`, clamped), Python bridge interop, explicit hex print representation (`bytes[3]{61 62 63}`), and `str_to_bytes`/`bytes_to_str`/`bytes_len` builtins (`R0015` invalid UTF-8, `R0016` index out of bounds).
 
 ### Changed
 
