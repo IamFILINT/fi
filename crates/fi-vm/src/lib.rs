@@ -196,6 +196,7 @@ impl Vm<'_> {
                         (Value::Float(a), Value::Float(b)) => a == b,
                         (Value::Bool(a), Value::Bool(b)) => a == b,
                         (Value::Str(a), Value::Str(b)) => a == b,
+                        (Value::Bytes(a), Value::Bytes(b)) => a == b,
                         (
                             Value::Record {
                                 name: a,
@@ -494,6 +495,10 @@ impl Vm<'_> {
             (Value::Str(mut a), Value::Str(b)) if symbol == "+" => {
                 a.push_str(&b);
                 self.stack.push(Value::Str(a));
+            }
+            (Value::Bytes(mut a), Value::Bytes(b)) if symbol == "+" => {
+                a.extend_from_slice(&b);
+                self.stack.push(Value::Bytes(a));
             }
             (Value::Int(a), Value::Int(b)) => {
                 if (symbol == "/" || symbol == "%") && b == 0 {
@@ -930,6 +935,33 @@ impl Vm<'_> {
                 };
                 Ok(Value::Str(format!("{:?}", shape)))
             }
+            "str_to_bytes" => {
+                expect_arity(name, args, 1)?;
+                let Value::Str(s) = &args[0] else {
+                    return Err(runtime_error("R0002", "`str_to_bytes` expects a string"));
+                };
+                Ok(Value::Bytes(s.as_bytes().to_vec()))
+            }
+            "bytes_to_str" => {
+                expect_arity(name, args, 1)?;
+                let Value::Bytes(b) = &args[0] else {
+                    return Err(runtime_error("R0002", "`bytes_to_str` expects bytes"));
+                };
+                match std::str::from_utf8(b) {
+                    Ok(s) => Ok(Value::Str(s.to_string())),
+                    Err(_) => Err(runtime_error(
+                        "R0015",
+                        "bytes_to_str: bytes are not valid UTF-8",
+                    )),
+                }
+            }
+            "bytes_len" => {
+                expect_arity(name, args, 1)?;
+                let Value::Bytes(b) = &args[0] else {
+                    return Err(runtime_error("R0002", "`bytes_len` expects bytes"));
+                };
+                Ok(Value::Int(b.len() as i64))
+            }
             _ => Err(runtime_error(
                 "R0003",
                 format!("unknown function `{}` at instruction {}", name, ip),
@@ -1087,6 +1119,14 @@ fn display_value(value: &Value) -> String {
         }
         Value::Bool(v) => v.to_string(),
         Value::Str(v) => v.clone(),
+        Value::Bytes(v) => format!(
+            "bytes[{}]{{{}}}",
+            v.len(),
+            v.iter()
+                .map(|byte| format!("{:02x}", byte))
+                .collect::<Vec<_>>()
+                .join(" ")
+        ),
         Value::Unit => "()".to_string(),
         Value::Tensor { shape, data } => format!("tensor{:?}{:?}", shape, data),
         Value::Record { name, fields } => {
@@ -1468,7 +1508,7 @@ impl PyWorker {
         for (value, ty) in args.iter().zip(arg_tys) {
             request.push(py_code(ty));
             let encoded = py_arg(value, ty)?;
-            push_bytes(&mut request, encoded.as_bytes());
+            push_bytes(&mut request, &encoded);
         }
         self.stdin
             .write_all(&request)
@@ -1555,6 +1595,7 @@ fn decode_py_result(
                     format!("Python bridge returned invalid UTF-8 for `{module}.{symbol}`"),
                 )
             }),
+        fi_ir::PyType::Bytes => Ok(Value::Bytes(payload.to_vec())),
     }
 }
 
@@ -1565,6 +1606,7 @@ fn py_code(ty: &fi_ir::PyType) -> u8 {
         fi_ir::PyType::Bool => 3,
         fi_ir::PyType::Unit => 4,
         fi_ir::PyType::Str => 5,
+        fi_ir::PyType::Bytes => 6,
     }
 }
 
@@ -1612,6 +1654,8 @@ while True:
                 args.append(data == b"1")
             elif kind == 5:
                 args.append(data.decode("utf-8"))
+            elif kind == 6:
+                args.append(bytes(data))
             else:
                 raise ValueError("unsupported argument type")
         function = getattr(importlib.import_module(module), symbol)
@@ -1626,6 +1670,10 @@ while True:
             payload = b""
         elif ret == 5:
             payload = str(result).encode("utf-8")
+        elif ret == 6:
+            if not isinstance(result, (bytes, bytearray, memoryview)):
+                raise TypeError("Python function must return bytes")
+            payload = bytes(result)
         else:
             raise ValueError("unsupported return type")
         write_frame(b"\x00" + payload)
@@ -1634,27 +1682,27 @@ while True:
         write_frame(b"\x01" + message.encode("utf-8", "replace"))
 "#;
 
-fn py_arg(value: &Value, ty: &fi_ir::PyType) -> Result<String, Diagnostic> {
+fn py_arg(value: &Value, ty: &fi_ir::PyType) -> Result<Vec<u8>, Diagnostic> {
     match ty {
         fi_ir::PyType::Int => match value {
-            Value::Int(value) => Ok(value.to_string()),
-            Value::Bool(value) => Ok((if *value { "1" } else { "0" }).to_string()),
+            Value::Int(value) => Ok(value.to_string().into_bytes()),
+            Value::Bool(value) => Ok(vec![if *value { b'1' } else { b'0' }]),
             other => Err(runtime_error(
                 "R0102",
                 format!("Python expected int/bool, got {}", other.type_name()),
             )),
         },
         fi_ir::PyType::Float => match value {
-            Value::Float(value) => Ok(value.to_string()),
-            Value::Int(value) => Ok((*value as f64).to_string()),
+            Value::Float(value) => Ok(value.to_string().into_bytes()),
+            Value::Int(value) => Ok((*value as f64).to_string().into_bytes()),
             other => Err(runtime_error(
                 "R0102",
                 format!("Python expected float, got {}", other.type_name()),
             )),
         },
         fi_ir::PyType::Bool => match value {
-            Value::Bool(value) => Ok((if *value { "1" } else { "0" }).to_string()),
-            Value::Int(value) => Ok((if *value != 0 { "1" } else { "0" }).to_string()),
+            Value::Bool(value) => Ok(vec![if *value { b'1' } else { b'0' }]),
+            Value::Int(value) => Ok(vec![if *value != 0 { b'1' } else { b'0' }]),
             other => Err(runtime_error(
                 "R0102",
                 format!("Python expected bool, got {}", other.type_name()),
@@ -1665,10 +1713,17 @@ fn py_arg(value: &Value, ty: &fi_ir::PyType) -> Result<String, Diagnostic> {
             "Python unit arguments are unsupported",
         )),
         fi_ir::PyType::Str => match value {
-            Value::Str(value) => Ok(value.clone()),
+            Value::Str(value) => Ok(value.as_bytes().to_vec()),
             other => Err(runtime_error(
                 "R0102",
                 format!("Python expected str, got {}", other.type_name()),
+            )),
+        },
+        fi_ir::PyType::Bytes => match value {
+            Value::Bytes(value) => Ok(value.clone()),
+            other => Err(runtime_error(
+                "R0102",
+                format!("Python expected bytes, got {}", other.type_name()),
             )),
         },
     }
@@ -2137,6 +2192,48 @@ fn main() -> int effects py { factorial(5) }
         assert!(py_module_allowed("math", &[]));
     }
 
+    #[test]
+    fn compares_bytes_literals() {
+        let source = r#"fn main() -> bool { b"fi" == b"fi" }"#;
+        assert_eq!(run_source(source).unwrap(), Value::Bool(true));
+    }
+
+    #[test]
+    fn python_bridge_marshals_bytes() {
+        if !python_available() {
+            return;
+        }
+        let source = r#"
+extern "Python" from "base64" {
+    fn b64encode(data: bytes) -> bytes;
+}
+fn main() -> bytes effects py { b64encode(b"fi") }
+"#;
+        let options = VmOptions {
+            allow_py: true,
+            ..VmOptions::default()
+        };
+        assert_eq!(
+            run_source_with_options(source, &options).unwrap(),
+            Value::Bytes(b"Zmk=".to_vec())
+        );
+    }
+
+    #[test]
+    fn concatenates_bytes() {
+        let source = r#"fn main() -> bytes { b"fi" + b"\x00\n" }"#;
+        assert_eq!(
+            run_source(source).unwrap(),
+            Value::Bytes(b"fi\x00\n".to_vec())
+        );
+    }
+
+    #[test]
+    fn prints_bytes_as_hex() {
+        let display = display_value(&Value::Bytes(vec![0x61, 0x00, 0xff]));
+        assert_eq!(display, "bytes[3]{61 00 ff}");
+    }
+
     fn python_available() -> bool {
         std::process::Command::new("python3")
             .arg("--version")
@@ -2465,5 +2562,30 @@ fn main() -> float effects py { sqrt(-1.0) }
         let source = "fn main() -> int { let min: int = -9223372036854775807 - 1; min / -1 }";
         let error = run_source(source).unwrap_err();
         assert_eq!(error.code, "R0014");
+    }
+
+    #[test]
+    fn converts_str_to_bytes() {
+        let source = r#"fn main() -> bytes { str_to_bytes("hi") }"#;
+        assert_eq!(run_source(source).unwrap(), Value::Bytes(b"hi".to_vec()));
+    }
+
+    #[test]
+    fn converts_bytes_to_str() {
+        let source = r#"fn main() -> str { bytes_to_str(b"hi") }"#;
+        assert_eq!(run_source(source).unwrap(), Value::Str("hi".to_string()));
+    }
+
+    #[test]
+    fn rejects_invalid_utf8_bytes_to_str() {
+        let source = r#"fn main() -> str { bytes_to_str(b"\xff") }"#;
+        let error = run_source(source).unwrap_err();
+        assert_eq!(error.code, "R0015");
+    }
+
+    #[test]
+    fn bytes_len() {
+        let source = r#"fn main() -> int { bytes_len(b"hi\x00") }"#;
+        assert_eq!(run_source(source).unwrap(), Value::Int(3));
     }
 }

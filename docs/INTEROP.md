@@ -163,7 +163,7 @@ py module requests:
 | `float` | `f64` | `float` | |
 | `bool` | `u8` / `bool` C ABI-safe | `bool` | 0/1 canonical. |
 | `str` | `ptr+len` UTF-8, no NUL required | `str` | No implicit ownership transfer. |
-| `bytes` | `ptr+len` | `bytes` | Planned. |
+| `bytes` | `ptr+len` | `bytes` | Python bridge implemented; C ABI planned. |
 | `Result[T,E]` | status/out/error handle | exception -> `Result` | No unwinding across ABI. |
 | opaque handle | `*mut c_void` | capsule/handle id | Explicit `drop_*`. |
 
@@ -203,7 +203,7 @@ py module requests:
 - Tracing: `--trace`/`--trace-jsonl` emit `ffi_call`/`py_call` events with the target, arguments, and result.
 - CI e2e: `examples/py_bridge.fi` calls stdlib `math` and `os.path` with `--allow-py`, checks deny-default, module allowlist, and trace events.
 
-**Not yet:** embedded CPython, opaque handles, bytes/lists/dicts, records, stubs/manifests, batched calls, per-call least-privilege policy.
+**Not yet:** embedded CPython, opaque handles, lists/dicts, records, stubs/manifests, batched calls, per-call least-privilege policy.
 
 ## 11. Implementation Plan
 
@@ -220,7 +220,7 @@ py module requests:
 
 ### Phase C - Python bridge prototype
 - **Prototype on main:** persistent subprocess bridge (`extern "Python"` + scalar marshal + `py` effect + `--allow-py`/`--allow-py-module`, `R0101`-`R0103`).
-- Next: `use py "pkg:..."` import syntax, bytes/list/dict marshal, exception -> `Result` typing.
+- Next: `use py "pkg:..."` import syntax, list/dict marshal, exception -> `Result` typing.
 - CI: stdlib module e2e is green; add venv package e2e later.
 
 ### Phase D - Binding tooling

@@ -20,6 +20,9 @@ const BUILTINS: &[&str] = &[
     "tensor_add",
     "tensor_sum",
     "tensor_shape",
+    "str_to_bytes",
+    "bytes_to_str",
+    "bytes_len",
 ];
 
 fn is_builtin(name: &str) -> bool {
@@ -36,6 +39,7 @@ pub enum Ty {
     Float,
     Bool,
     Str,
+    Bytes,
     Unit,
     Constraint,
     Record(String),
@@ -54,6 +58,7 @@ impl Ty {
             Self::Float => "float".to_string(),
             Self::Bool => "bool".to_string(),
             Self::Str => "str".to_string(),
+            Self::Bytes => "bytes".to_string(),
             Self::Unit => "unit".to_string(),
             Self::Constraint => "constraint".to_string(),
             Self::Record(name) => name.clone(),
@@ -122,6 +127,7 @@ fn expr_always_returns(expr: &Expr) -> bool {
         | Expr::Float(_, _)
         | Expr::Bool(_, _)
         | Expr::Str(_, _)
+        | Expr::Bytes(_, _)
         | Expr::Unit(_)
         | Expr::Var(_) => false,
     }
@@ -169,9 +175,12 @@ fn expr_has_str_literal(expr: &Expr) -> bool {
             expr_has_str_literal(callee) || args.iter().any(expr_has_str_literal)
         }
         Expr::Tensor(items, _) => items.iter().any(expr_has_str_literal),
-        Expr::Int(_, _) | Expr::Float(_, _) | Expr::Bool(_, _) | Expr::Unit(_) | Expr::Var(_) => {
-            false
-        }
+        Expr::Int(_, _)
+        | Expr::Float(_, _)
+        | Expr::Bool(_, _)
+        | Expr::Bytes(_, _)
+        | Expr::Unit(_)
+        | Expr::Var(_) => false,
     }
 }
 
@@ -339,13 +348,13 @@ impl<'a> TypeChecker<'a> {
                     .collect::<Vec<_>>();
                 for (param, ty) in func.params.iter().zip(&params) {
                     let supported = if py {
-                        matches!(ty, Ty::Int | Ty::Float | Ty::Bool | Ty::Str)
+                        matches!(ty, Ty::Int | Ty::Float | Ty::Bool | Ty::Str | Ty::Bytes)
                     } else {
                         matches!(ty, Ty::Int | Ty::Float | Ty::Bool)
                     };
                     if !supported {
                         let hint = if py {
-                            "Python extern supports int, float, bool, str params"
+                            "Python extern supports int, float, bool, str, bytes params"
                         } else {
                             "C extern supports int, float, bool params"
                         };
@@ -357,13 +366,16 @@ impl<'a> TypeChecker<'a> {
                 }
                 let ret = self.convert_type(&func.ret);
                 let ret_supported = if py {
-                    matches!(ret, Ty::Int | Ty::Float | Ty::Bool | Ty::Str | Ty::Unit)
+                    matches!(
+                        ret,
+                        Ty::Int | Ty::Float | Ty::Bool | Ty::Str | Ty::Bytes | Ty::Unit
+                    )
                 } else {
                     matches!(ret, Ty::Int | Ty::Float | Ty::Bool | Ty::Unit)
                 };
                 if !ret_supported {
                     let hint = if py {
-                        "Python extern supports int, float, bool, str, unit returns"
+                        "Python extern supports int, float, bool, str, bytes, unit returns"
                     } else {
                         "C extern supports int, float, bool, unit returns"
                     };
@@ -473,6 +485,7 @@ impl<'a> TypeChecker<'a> {
             TypeKind::Float => Ty::Float,
             TypeKind::Bool => Ty::Bool,
             TypeKind::Str => Ty::Str,
+            TypeKind::Bytes => Ty::Bytes,
             TypeKind::Unit => Ty::Unit,
             TypeKind::Tensor(dims) => Ty::Tensor(dims.clone()),
             TypeKind::Named(name) if name == "?" => Ty::Error,
@@ -749,6 +762,7 @@ impl<'a> TypeChecker<'a> {
             Expr::Float(_, _) => Ty::Float,
             Expr::Bool(_, _) => Ty::Bool,
             Expr::Str(_, _) => Ty::Str,
+            Expr::Bytes(_, _) => Ty::Bytes,
             Expr::Unit(_) => Ty::Unit,
             Expr::Var(id) => self.lookup(env, &id.name).unwrap_or_else(|| {
                 if self.signatures.contains_key(&id.name) {
@@ -924,13 +938,13 @@ impl<'a> TypeChecker<'a> {
                     return Ty::Error;
                 }
                 let resolved = self.resolve(lhs);
-                if !matches!(resolved, Ty::Int | Ty::Float | Ty::Str) {
+                if !matches!(resolved, Ty::Int | Ty::Float | Ty::Str | Ty::Bytes) {
                     self.diagnostics.push(
                         Diagnostic::error(
                             "E0301",
                             format!("cannot use `{}` with `{}`", op.symbol(), resolved.display()),
                         )
-                        .label(span, "addition requires int, float, or str operands"),
+                        .label(span, "addition requires int, float, str, or bytes operands"),
                     );
                     return Ty::Error;
                 }
@@ -1032,13 +1046,34 @@ impl<'a> TypeChecker<'a> {
                     return self.arity_error(span, 1, arg_tys.len());
                 }
                 let ty = &arg_tys[0];
-                if !matches!(ty, Ty::Int | Ty::Float | Ty::Bool | Ty::Str) {
+                if !matches!(ty, Ty::Int | Ty::Float | Ty::Bool | Ty::Str | Ty::Bytes) {
                     self.diagnostics.push(
                         Diagnostic::error("E0301", format!("cannot print `{}`", ty.display()))
-                            .label(span, "`print` accepts int, float, bool, or str"),
+                            .label(span, "`print` accepts int, float, bool, str, or bytes"),
                     );
                 }
                 Ty::Unit
+            }
+            "str_to_bytes" => {
+                if arg_tys.len() != 1 {
+                    return self.arity_error(span, 1, arg_tys.len());
+                }
+                self.unify(&arg_tys[0], &Ty::Str, span, "`str_to_bytes` argument");
+                Ty::Bytes
+            }
+            "bytes_to_str" => {
+                if arg_tys.len() != 1 {
+                    return self.arity_error(span, 1, arg_tys.len());
+                }
+                self.unify(&arg_tys[0], &Ty::Bytes, span, "`bytes_to_str` argument");
+                Ty::Str
+            }
+            "bytes_len" => {
+                if arg_tys.len() != 1 {
+                    return self.arity_error(span, 1, arg_tys.len());
+                }
+                self.unify(&arg_tys[0], &Ty::Bytes, span, "`bytes_len` argument");
+                Ty::Int
             }
             "emit" => {
                 self.require_effect(Effect::Agent, span);
@@ -1422,6 +1457,30 @@ test "python in tests" {
     }
 
     #[test]
+    fn accepts_python_extern_bytes() {
+        let source = r#"
+extern "Python" from "base64" {
+    fn b64encode(data: bytes) -> bytes;
+}
+fn main() -> bytes effects py { b64encode(b"fi") }
+"#;
+        let errors = check_source(source);
+        assert!(!errors.has_errors(), "{}", errors.render_all("", "t.fi"));
+    }
+
+    #[test]
+    fn rejects_c_extern_bytes() {
+        let source = r#"
+extern "C" from "libfi_demo.so" {
+    fn echo(data: bytes) -> int;
+}
+fn main() -> int effects ffi { echo(b"x") }
+"#;
+        let errors = check_source(source);
+        assert!(errors.render_all("", "t.fi").contains("E0802"));
+    }
+
+    #[test]
     fn rejects_c_extern_strings() {
         let source = r#"
 extern "C" from "libfi_demo.so" {
@@ -1431,6 +1490,35 @@ fn main() -> int effects ffi { echo("x") }
 "#;
         let errors = check_source(source);
         assert!(errors.render_all("", "t.fi").contains("E0802"));
+    }
+
+    #[test]
+    fn accepts_bytes_concatenation() {
+        let errors = check_source(r#"fn main() -> bytes { b"fi" + b"\x00\n" }"#);
+        assert!(!errors.has_errors(), "{}", errors.render_all("", "t.fi"));
+    }
+
+    #[test]
+    fn rejects_bytes_string_addition() {
+        let errors = check_source(r#"fn main() -> bytes { b"fi" + "!" }"#);
+        assert!(errors.render_all("", "t.fi").contains("E0301"));
+    }
+
+    #[test]
+    fn accepts_str_bytes_conversion() {
+        let errors = check_source(
+            r#"fn main() -> int {
+                let b: bytes = str_to_bytes("hello");
+                bytes_len(b)
+            }"#,
+        );
+        assert!(!errors.has_errors(), "{}", errors.render_all("", "t.fi"));
+    }
+
+    #[test]
+    fn accepts_bytes_str_conversion() {
+        let errors = check_source(r#"fn main() -> str { bytes_to_str(b"hello") }"#);
+        assert!(!errors.has_errors(), "{}", errors.render_all("", "t.fi"));
     }
 
     #[test]

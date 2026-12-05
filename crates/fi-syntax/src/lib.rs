@@ -128,6 +128,7 @@ pub enum TypeKind {
     Float,
     Bool,
     Str,
+    Bytes,
     Unit,
     Tensor(Vec<usize>),
     Named(String),
@@ -140,6 +141,7 @@ impl TypeKind {
             Self::Float => "float",
             Self::Bool => "bool",
             Self::Str => "str",
+            Self::Bytes => "bytes",
             Self::Unit => "unit",
             Self::Tensor(_) => "tensor",
             Self::Named(_) => "named type",
@@ -265,6 +267,7 @@ pub enum Expr {
     Float(f64, Span),
     Bool(bool, Span),
     Str(String, Span),
+    Bytes(Vec<u8>, Span),
     Unit(Span),
     Var(Ident),
     Unary {
@@ -315,6 +318,7 @@ impl Expr {
             | Self::Float(_, s)
             | Self::Bool(_, s)
             | Self::Str(_, s)
+            | Self::Bytes(_, s)
             | Self::Unit(s)
             | Self::Unary { span: s, .. }
             | Self::Binary { span: s, .. }

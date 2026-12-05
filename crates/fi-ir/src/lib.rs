@@ -17,6 +17,7 @@ pub enum Value {
     Float(f64),
     Bool(bool),
     Str(String),
+    Bytes(Vec<u8>),
     Unit,
     Tensor {
         shape: Vec<usize>,
@@ -35,6 +36,7 @@ impl Value {
             Self::Float(_) => "float",
             Self::Bool(_) => "bool",
             Self::Str(_) => "str",
+            Self::Bytes(_) => "bytes",
             Self::Unit => "unit",
             Self::Tensor { .. } => "tensor",
             Self::Record { .. } => "record",
@@ -116,6 +118,7 @@ pub enum PyType {
     Bool,
     Unit,
     Str,
+    Bytes,
 }
 
 #[derive(Clone, Debug)]
@@ -304,6 +307,7 @@ fn encode_op(writer: &mut Writer, op: &Op) {
                     PyType::Bool => 3,
                     PyType::Unit => 4,
                     PyType::Str => 5,
+                    PyType::Bytes => 6,
                 });
             }
             writer.u8(match ret {
@@ -312,6 +316,7 @@ fn encode_op(writer: &mut Writer, op: &Op) {
                 PyType::Bool => 3,
                 PyType::Unit => 4,
                 PyType::Str => 5,
+                PyType::Bytes => 6,
             });
         }
     }
@@ -436,6 +441,7 @@ fn decode_py_type(reader: &mut Reader) -> Result<PyType, String> {
         3 => Ok(PyType::Bool),
         4 => Ok(PyType::Unit),
         5 => Ok(PyType::Str),
+        6 => Ok(PyType::Bytes),
         other => Err(format!("unknown python type {}", other)),
     }
 }
@@ -457,6 +463,11 @@ fn encode_value(writer: &mut Writer, value: &Value) {
         Value::Str(v) => {
             writer.u8(4);
             writer.string(v);
+        }
+        Value::Bytes(v) => {
+            writer.u8(8);
+            writer.u32(v.len() as u32);
+            writer.bytes(v);
         }
         Value::Unit => writer.u8(5),
         Value::Tensor { shape, data } => {
@@ -511,6 +522,10 @@ fn decode_value(reader: &mut Reader) -> Result<Value, String> {
                 fields.push((field_name, decode_value(reader)?));
             }
             Ok(Value::Record { name, fields })
+        }
+        8 => {
+            let len = reader.u32()? as usize;
+            Ok(Value::Bytes(reader.bytes(len)?.to_vec()))
         }
         other => Err(format!("unknown value tag {}", other)),
     }
@@ -671,6 +686,31 @@ mod tests {
             decoded.functions["main"].code,
             program.functions["main"].code
         );
+    }
+
+    #[test]
+    fn roundtrips_bytes_value() {
+        let mut program = Program::default();
+        program.functions.insert(
+            "main".to_string(),
+            Function {
+                name: "main".to_string(),
+                slots: 0,
+                code: vec![
+                    Op::Push(Value::Bytes(vec![0u8, 255u8, 10u8, 65u8])),
+                    Op::Ret,
+                ],
+            },
+        );
+        let bytes = encode(&program).unwrap();
+        let decoded = decode(&bytes).unwrap();
+        assert_eq!(
+            decoded.functions["main"].code,
+            program.functions["main"].code
+        );
+        assert!(decode(&bytes).unwrap().functions["main"].code.iter().any(
+            |op| matches!(op, Op::Push(Value::Bytes(v)) if *v == vec![0u8, 255u8, 10u8, 65u8])
+        ));
     }
 
     #[test]

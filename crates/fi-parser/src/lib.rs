@@ -405,6 +405,10 @@ impl Parser {
                 self.pos += 1;
                 (TypeKind::Str, token.span)
             }
+            TokenKind::Ident(name) if name == "bytes" => {
+                self.pos += 1;
+                (TypeKind::Bytes, token.span)
+            }
             TokenKind::Ident(name) if name == "unit" => {
                 self.pos += 1;
                 (TypeKind::Unit, token.span)
@@ -797,6 +801,10 @@ impl Parser {
             TokenKind::Str(value) => {
                 self.pos += 1;
                 Expr::Str(value, token.span)
+            }
+            TokenKind::Bytes(value) => {
+                self.pos += 1;
+                Expr::Bytes(value.clone(), token.span)
             }
             TokenKind::True => {
                 self.pos += 1;

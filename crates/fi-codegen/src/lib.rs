@@ -78,6 +78,7 @@ fn encode_type(ty: &TypeRef) -> &'static str {
         TypeKind::Float => "float",
         TypeKind::Bool => "bool",
         TypeKind::Str => "str",
+        TypeKind::Bytes => "bytes",
         TypeKind::Unit => "unit",
         TypeKind::Tensor(_) => "tensor",
         TypeKind::Named(name) if name == "?" => "?",
@@ -258,6 +259,7 @@ impl<'a> Compiler<'a> {
             Expr::Float(value, _) => self.emit(Op::Push(Value::Float(*value))),
             Expr::Bool(value, _) => self.emit(Op::Push(Value::Bool(*value))),
             Expr::Str(value, _) => self.emit(Op::Push(Value::Str(value.clone()))),
+            Expr::Bytes(value, _) => self.emit(Op::Push(Value::Bytes(value.clone()))),
             Expr::Unit(_) => self.emit(Op::Push(Value::Unit)),
             Expr::Var(id) => {
                 if let Some(slot) = self.lookup(&id.name) {
@@ -481,6 +483,7 @@ fn substitute_expr(expr: &Expr, params: &[String], args: &[Expr]) -> Expr {
         | Expr::Float(_, _)
         | Expr::Bool(_, _)
         | Expr::Str(_, _)
+        | Expr::Bytes(_, _)
         | Expr::Unit(_) => expr.clone(),
     }
 }
@@ -592,6 +595,7 @@ fn py_type(ty: &TypeRef) -> fi_ir::PyType {
         TypeKind::Float => fi_ir::PyType::Float,
         TypeKind::Bool => fi_ir::PyType::Bool,
         TypeKind::Str => fi_ir::PyType::Str,
+        TypeKind::Bytes => fi_ir::PyType::Bytes,
         TypeKind::Unit => fi_ir::PyType::Unit,
         _ => fi_ir::PyType::Int,
     }
