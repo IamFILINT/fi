@@ -11,6 +11,7 @@ use fi_typeck::check as typecheck;
 use fi_vm::{run, run_function, VmOptions};
 
 mod enforce;
+mod standalone;
 
 #[derive(Debug, PartialEq)]
 struct OptimizationResult {
@@ -23,6 +24,20 @@ struct OptimizationResult {
 
 pub fn run_cli() -> u8 {
     let args: Vec<String> = env::args().skip(1).collect();
+    if args.is_empty() {
+        if let Some(payload) = standalone::read_self_payload() {
+            return match decode(&payload) {
+                Ok(program) => match run(&program, &VmOptions::default()) {
+                    Ok(_) => 0,
+                    Err(d) => {
+                        eprintln!("{}[{}]: {}", d.severity, d.code, d.message);
+                        1
+                    }
+                },
+                Err(e) => fail(format!("standalone decode: {}", e)),
+            };
+        }
+    }
     let command = args.first().map(String::as_str).unwrap_or("help");
     match command {
         "check" => {
@@ -515,9 +530,10 @@ pub fn run_cli() -> u8 {
             }
         }
         "build" => {
-            if let Err(code) = validate_flags(&args, &["-o"], &["-o"]) {
+            if let Err(code) = validate_flags(&args, &["-o", "--standalone"], &["-o"]) {
                 return code;
             }
+            let standalone = args.iter().any(|arg| arg == "--standalone");
             let Some(path) = positional_args(&args, "build", &["-o"]).first().cloned() else {
                 return usage("build needs a source file");
             };
@@ -538,13 +554,28 @@ pub fn run_cli() -> u8 {
                 return 1;
             };
             match encode(&program) {
-                Ok(bytes) => match fs::write(&output, bytes) {
-                    Ok(()) => {
-                        println!("fi: wrote bytecode to `{}`", output);
-                        0
+                Ok(bytes) => {
+                    if standalone {
+                        match build_standalone(&output, &bytes) {
+                            Ok(()) => {
+                                println!("fi: wrote standalone executable to `{}`", output);
+                                0
+                            }
+                            Err(error) => fail(format!(
+                                "cannot write standalone `{}`: {}",
+                                output, error
+                            )),
+                        }
+                    } else {
+                        match fs::write(&output, bytes) {
+                            Ok(()) => {
+                                println!("fi: wrote bytecode to `{}`", output);
+                                0
+                            }
+                            Err(error) => fail(format!("cannot write `{}`: {}", output, error)),
+                        }
                     }
-                    Err(error) => fail(format!("cannot write `{}`: {}", output, error)),
-                },
+                }
                 Err(error) => fail(format!("cannot encode bytecode: {}", error)),
             }
         }
@@ -581,6 +612,72 @@ pub fn run_cli() -> u8 {
                 None => fail(format!("unknown diagnostic code `{}`", code)),
             }
         }
+        "exec" => {
+            if let Err(code) = validate_flags(
+                &args,
+                &[
+                    "--trace",
+                    "--trace-jsonl",
+                    "--stream",
+                    "--seed",
+                    "--allow-ffi",
+                    "--allow-ffi-lib",
+                    "--allow-py",
+                    "--allow-py-module",
+                ],
+                &["--seed", "--allow-ffi-lib", "--allow-py-module"],
+            ) {
+                return code;
+            }
+            let seed_value_index = args.iter().position(|arg| arg == "--seed").map(|i| i + 1);
+            let seed = match seed_value_index {
+                Some(index) => match args.get(index).and_then(|value| value.parse::<u64>().ok()) {
+                    Some(value) => value,
+                    None => return usage("--seed needs a non-negative integer"),
+                },
+                None => 0,
+            };
+            let Some(path) = positional_args(
+                &args,
+                "exec",
+                &["--seed", "--allow-ffi-lib", "--allow-py-module"],
+            )
+            .first()
+            .cloned() else {
+                return usage("exec needs a bytecode file");
+            };
+            let trace = args.iter().any(|arg| arg == "--trace");
+            let trace_jsonl = args.iter().any(|arg| arg == "--trace-jsonl");
+            let stream = args.iter().any(|arg| arg == "--stream");
+            let bytes = match fs::read(&path) {
+                Ok(b) => b,
+                Err(e) => return fail(format!("cannot read `{}`: {}", path, e)),
+            };
+            let program = match decode(&bytes) {
+                Ok(p) => p,
+                Err(e) => return fail(format!("cannot decode `{}`: {}", path, e)),
+            };
+            let options = VmOptions {
+                trace,
+                trace_jsonl,
+                stream,
+                seed,
+                allow_ffi: args.iter().any(|arg| arg == "--allow-ffi"),
+                ffi_allowed_libs: flag_values(&args, "--allow-ffi-lib"),
+                allow_py: args.iter().any(|arg| arg == "--allow-py"),
+                py_allowed_modules: flag_values(&args, "--allow-py-module"),
+            };
+            match run(&program, &options) {
+                Ok(_) => 0,
+                Err(diagnostic) => {
+                    eprintln!(
+                        "{}[{}]: {}",
+                        diagnostic.severity, diagnostic.code, diagnostic.message
+                    );
+                    1
+                }
+            }
+        }
         "help" | "--help" | "-h" => {
             print_help();
             0
@@ -595,6 +692,13 @@ pub fn run_cli() -> u8 {
             1
         }
     }
+}
+
+fn build_standalone(output: &str, payload: &[u8]) -> std::io::Result<()> {
+    let exe = env::current_exe()?;
+    fs::copy(&exe, output)?;
+    standalone::append_payload(Path::new(output), payload)?;
+    Ok(())
 }
 
 fn analyze(source: &str) -> (Option<fi_ir::Program>, DiagnosticBag) {
@@ -1107,8 +1211,13 @@ fn print_help() {
         "  fi run <file.fi> [--trace] [--trace-jsonl] [--stream] [--seed N] [--allow-ffi] [--allow-ffi-lib <path>] [--allow-py] [--allow-py-module <name>]"
     );
     println!("                             compile and run a program");
-    println!("  fi build <file.fi> -o out   emit FIBC bytecode");
+    println!("  fi build <file.fi> [-o out] [--standalone]");
+    println!("                             emit FIBC bytecode, or a standalone executable with --standalone");
     println!("  fi dis <out.fib>            disassemble bytecode");
+    println!(
+        "  fi exec <out.fib> [--trace] [--trace-jsonl] [--stream] [--seed N] [--allow-ffi] [--allow-ffi-lib <path>] [--allow-py] [--allow-py-module <name>]"
+    );
+    println!("                             run compiled bytecode");
     println!("  fi explain <E0301>          explain a diagnostic code");
     println!("  fi --version                print the Fi version");
 }
@@ -1204,6 +1313,39 @@ mod tests {
         );
         let optimized = apply_optimizations_to_source(source, &program, &results).unwrap();
         assert!(optimized.contains("\"Hello, \" + name"));
+    }
+
+    #[test]
+    fn build_exec_round_trip() {
+        let source = "fn main() -> int { 1 + 2 * 3 }";
+        let (program, diagnostics) = analyze_source(source);
+        assert!(!diagnostics.has_errors());
+        let ir = fi_codegen::compile(&program.unwrap());
+        let bytes = fi_ir::encode(&ir).unwrap();
+        let decoded = fi_ir::decode(&bytes).unwrap();
+        let options = VmOptions::default();
+        let result = run(&decoded, &options).unwrap();
+        assert_eq!(result, Value::Int(7));
+    }
+
+    #[test]
+    fn standalone_trailer_round_trip() {
+        let payload = b"FIBC_TEST_PAYLOAD";
+        let tmp = std::env::temp_dir().join("fi_standalone_test.bin");
+        fs::write(&tmp, b"fake_exe_prefix").unwrap();
+        standalone::append_payload(&tmp, payload).unwrap();
+        let loaded = standalone::read_payload_from(&tmp).unwrap();
+        assert_eq!(loaded, Some(payload.to_vec()));
+        fs::remove_file(&tmp).unwrap();
+    }
+
+    #[test]
+    fn standalone_trailer_absent() {
+        let tmp = std::env::temp_dir().join("fi_no_trailer.bin");
+        fs::write(&tmp, b"plain binary without trailer").unwrap();
+        let loaded = standalone::read_payload_from(&tmp).unwrap();
+        assert!(loaded.is_none());
+        fs::remove_file(&tmp).unwrap();
     }
 
     #[test]

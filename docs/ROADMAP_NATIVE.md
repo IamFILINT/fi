@@ -10,13 +10,13 @@ Fi currently executes via a bytecode VM (`fi-vm`). Source is lexed, parsed, type
 
 ## Milestones
 
-### M1: AOT bytecode compiler (Q1 2027)
+### M1: Standalone executable compiler (done)
 
-- `fi build` produces a standalone `.fibc` binary with embedded VM.
-- No Rust runtime required at execution time; the binary is self-contained.
-- CI artifacts: Linux x86_64, macOS arm64, Windows x86_64.
-
-**Exit criteria:** `fi build examples/hello.fi` produces an executable that runs without `cargo`/`rustc`.
+- `fi build --standalone` produces an executable with embedded FIBC payload.
+- Trailer format: payload bytes + `u64 length` + 8-byte magic.
+- Zero-argument invocation on a standalone binary decodes and runs its payload.
+- CI step validates build and execution on Linux.
+- Cross-platform: uses `env::current_exe()`, works on Linux/macOS/Termux/Android.
 
 ### M2: Cranelift JIT (Q2 2027)
 

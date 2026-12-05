@@ -84,6 +84,13 @@ jobs:
           cargo run --quiet --release -p fi-cli -- test --allow-py --allow-py-module os examples/py_bridge.fi
       - name: Source-level tests
         run: cargo run --quiet --release -p fi-cli -- test examples/tests.fi
+      - name: Standalone build and run
+        run: |
+          set -euo pipefail
+          cargo run --quiet --release -p fi-cli -- build --standalone -o "$RUNNER_TEMP/fi_hello" examples/hello.fi
+          test -x "$RUNNER_TEMP/fi_hello"
+          "$RUNNER_TEMP/fi_hello"
+          echo "standalone executable ran successfully"
       - name: Check all examples
         run: |
           set -euo pipefail
