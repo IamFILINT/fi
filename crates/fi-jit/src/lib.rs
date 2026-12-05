@@ -235,7 +235,9 @@ impl<'a> Translator<'a> {
                     let cond = self.pop_stack()?;
                     let target_block = self.get_block(*target);
                     let fallthrough = self.get_block(self.current_ip + 1);
-                    self.builder.ins().brif(cond, fallthrough, &[], target_block, &[]);
+                    self.builder
+                        .ins()
+                        .brif(cond, fallthrough, &[], target_block, &[]);
                     self.terminated = true;
                 }
                 Op::Ret => {
