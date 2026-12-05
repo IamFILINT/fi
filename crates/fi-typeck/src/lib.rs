@@ -120,9 +120,7 @@ fn expr_always_returns(expr: &Expr) -> bool {
         | Expr::Index { value: expr, .. } => expr_always_returns(expr),
         Expr::Slice {
             value, start, end, ..
-        } => {
-            expr_always_returns(value) || expr_always_returns(start) || expr_always_returns(end)
-        }
+        } => expr_always_returns(value) || expr_always_returns(start) || expr_always_returns(end),
         Expr::Binary { lhs, rhs, .. } => expr_always_returns(lhs) || expr_always_returns(rhs),
         Expr::Call { callee, args, .. } => {
             expr_always_returns(callee) || args.iter().any(expr_always_returns)
@@ -178,9 +176,7 @@ fn expr_has_str_literal(expr: &Expr) -> bool {
         Expr::Slice {
             value, start, end, ..
         } => {
-            expr_has_str_literal(value)
-                || expr_has_str_literal(start)
-                || expr_has_str_literal(end)
+            expr_has_str_literal(value) || expr_has_str_literal(start) || expr_has_str_literal(end)
         }
         Expr::Binary { lhs, rhs, .. } => expr_has_str_literal(lhs) || expr_has_str_literal(rhs),
         Expr::Call { callee, args, .. } => {
@@ -904,17 +900,16 @@ impl<'a> TypeChecker<'a> {
                 let ty = self.resolve(&checked);
                 if !matches!(ty, Ty::Bytes) {
                     self.diagnostics.push(
-                        Diagnostic::error(
-                            "E0301",
-                            format!("cannot index `{}`", ty.display()),
-                        )
-                        .label(value.span(), "indexing requires bytes"),
+                        Diagnostic::error("E0301", format!("cannot index `{}`", ty.display()))
+                            .label(value.span(), "indexing requires bytes"),
                     );
                     return Ty::Error;
                 }
                 Ty::Int
             }
-            Expr::Slice { value, start, end, span } => {
+            Expr::Slice {
+                value, start, end, span,
+            } => {
                 let checked = self.check_expr(value, env);
                 let s_ty = self.check_expr(start, env);
                 let e_ty = self.check_expr(end, env);

@@ -400,7 +400,9 @@ impl<'a> Compiler<'a> {
                 self.expr(index);
                 self.emit(Op::Index);
             }
-            Expr::Slice { value, start, end, .. } => {
+            Expr::Slice {
+                value, start, end, ..
+            } => {
                 self.expr(value);
                 self.expr(start);
                 self.expr(end);
@@ -495,7 +497,12 @@ fn substitute_expr(expr: &Expr, params: &[String], args: &[Expr]) -> Expr {
             index: Box::new(substitute_expr(index, params, args)),
             span: *span,
         },
-        Expr::Slice { value, start, end, span } => Expr::Slice {
+        Expr::Slice {
+            value,
+            start,
+            end,
+            span,
+        } => Expr::Slice {
             value: Box::new(substitute_expr(value, params, args)),
             start: Box::new(substitute_expr(start, params, args)),
             end: Box::new(substitute_expr(end, params, args)),
