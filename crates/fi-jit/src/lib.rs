@@ -343,11 +343,23 @@ mod tests {
 
     fn compile_source(source: &str) -> Program {
         let (tokens, lex_errs) = tokenize(source);
-        assert!(!lex_errs.has_errors(), "lex: {}", lex_errs.render_all(source, "test.fi"));
+        assert!(
+            !lex_errs.has_errors(),
+            "lex: {}",
+            lex_errs.render_all(source, "test.fi")
+        );
         let (program, parse_errs) = parse(tokens);
-        assert!(!parse_errs.has_errors(), "parse: {}", parse_errs.render_all(source, "test.fi"));
+        assert!(
+            !parse_errs.has_errors(),
+            "parse: {}",
+            parse_errs.render_all(source, "test.fi")
+        );
         let type_errs = check(&program);
-        assert!(!type_errs.has_errors(), "type: {}", type_errs.render_all(source, "test.fi"));
+        assert!(
+            !type_errs.has_errors(),
+            "type: {}",
+            type_errs.render_all(source, "test.fi")
+        );
         compile(&program)
     }
 
