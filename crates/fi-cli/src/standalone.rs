@@ -7,10 +7,7 @@ const MAGIC: &[u8; 8] = b"FISTDv1\0";
 const TRAILER_SIZE: usize = 8 + 8;
 
 pub fn append_payload(exe_path: &Path, payload: &[u8]) -> io::Result<()> {
-    let mut file = fs::OpenOptions::new()
-        .write(true)
-        .append(true)
-        .open(exe_path)?;
+    let mut file = fs::OpenOptions::new().append(true).open(exe_path)?;
     file.write_all(payload)?;
     let len = payload.len() as u64;
     file.write_all(&len.to_le_bytes())?;
