@@ -240,6 +240,7 @@ impl Vm<'_> {
                         (Value::Float(a), Value::Float(b)) => {
                             a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal)
                         }
+                        (Value::Bytes(a), Value::Bytes(b)) => a.as_slice().cmp(b.as_slice()),
                         _ => {
                             return Err(runtime_error(
                                 "R0002",
@@ -2587,5 +2588,17 @@ fn main() -> float effects py { sqrt(-1.0) }
     fn bytes_len() {
         let source = r#"fn main() -> int { bytes_len(b"hi\x00") }"#;
         assert_eq!(run_source(source).unwrap(), Value::Int(3));
+    }
+
+    #[test]
+    fn compares_bytes_lexicographically() {
+        let source = r#"fn main() -> bool { b"a" < b"b" }"#;
+        assert_eq!(run_source(source).unwrap(), Value::Bool(true));
+        let source = r#"fn main() -> bool { b"b" < b"a" }"#;
+        assert_eq!(run_source(source).unwrap(), Value::Bool(false));
+        let source = r#"fn main() -> bool { b"a" <= b"a" }"#;
+        assert_eq!(run_source(source).unwrap(), Value::Bool(true));
+        let source = r#"fn main() -> bool { b"a\x00" > b"a" }"#;
+        assert_eq!(run_source(source).unwrap(), Value::Bool(true));
     }
 }

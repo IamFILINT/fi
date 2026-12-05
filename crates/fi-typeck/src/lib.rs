@@ -916,13 +916,13 @@ impl<'a> TypeChecker<'a> {
                     return Ty::Error;
                 }
                 let resolved = self.resolve(lhs);
-                if !resolved.is_numeric() {
+                if !resolved.is_numeric() && !matches!(resolved, Ty::Bytes) {
                     self.diagnostics.push(
                         Diagnostic::error(
                             "E0301",
                             format!("cannot compare `{}` values", resolved.display()),
                         )
-                        .label(span, "comparisons require int or float operands"),
+                        .label(span, "comparisons require int, float, or bytes operands"),
                     );
                     return Ty::Error;
                 }
@@ -1518,6 +1518,12 @@ fn main() -> int effects ffi { echo("x") }
     #[test]
     fn accepts_bytes_str_conversion() {
         let errors = check_source(r#"fn main() -> str { bytes_to_str(b"hello") }"#);
+        assert!(!errors.has_errors(), "{}", errors.render_all("", "t.fi"));
+    }
+
+    #[test]
+    fn accepts_bytes_comparison() {
+        let errors = check_source(r#"fn main() -> bool { b"a" < b"b" }"#);
         assert!(!errors.has_errors(), "{}", errors.render_all("", "t.fi"));
     }
 

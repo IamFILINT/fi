@@ -268,7 +268,7 @@ Diagnostics use stable codes:
 - `E07xx` enforcement challenges, fix receipts, and attestations
 - `R0xxx` runtime, including `R0009` assertion failure, `R0010` constraint failure,
   `R0011` missing test bytecode, `R0012` invalid schema or field access, `R0013`
-  invalid tool calls, and `R0014` integer overflow
+  invalid tool calls, `R0014` integer overflow, and `R0015` invalid UTF-8 bytes
 
 Every diagnostic carries a source span, a message, and where possible a fix hint.
 The compiler collects multiple errors in one pass instead of stopping at the first.
