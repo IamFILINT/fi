@@ -561,10 +561,9 @@ pub fn run_cli() -> u8 {
                                 println!("fi: wrote standalone executable to `{}`", output);
                                 0
                             }
-                            Err(error) => fail(format!(
-                                "cannot write standalone `{}`: {}",
-                                output, error
-                            )),
+                            Err(error) => {
+                                fail(format!("cannot write standalone `{}`: {}", output, error))
+                            }
                         }
                     } else {
                         match fs::write(&output, bytes) {
