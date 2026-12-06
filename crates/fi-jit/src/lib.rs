@@ -432,13 +432,14 @@ impl<'a> Translator<'a> {
             .func_ids
             .get(name)
             .ok_or_else(|| JitError::UnsupportedOp(format!("unknown function {}", name)))?;
+        let func_ref = self.builder.func.dfg.ext_funcs.get_or_new(*func_id);
 
         let mut args = Vec::with_capacity(argc as usize);
         for _ in 0..argc {
             args.push(self.pop_stack()?);
         }
         args.reverse();
-        let call = self.builder.ins().call(*func_id, &args);
+        let call = self.builder.ins().call(func_ref, &args);
         let results = self.builder.inst_results(call);
         self.push_stack(results[0])
     }
@@ -500,7 +501,7 @@ impl Jit {
         let arities = infer_arities(program)?;
 
         let mut func_ids: BTreeMap<String, cranelift_module::FuncId> = BTreeMap::new();
-        for (name, func) in &program.functions {
+        for name in program.functions.keys() {
             let argc = *arities.get(name).unwrap_or(&0);
             let mut sig = module.make_signature();
             for _ in 0..argc {
