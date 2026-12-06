@@ -3,6 +3,7 @@ use std::fmt;
 
 use cranelift::prelude::isa::TargetFrontendConfig;
 use cranelift::prelude::*;
+use cranelift_codegen::ir::FuncRef;
 use cranelift_jit::{JITBuilder, JITModule};
 use cranelift_module::{Linkage, Module};
 use fi_ir::{Function, Op, Program, Value as IrValue};

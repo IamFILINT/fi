@@ -11,6 +11,7 @@ rust-version.workspace = true
 [dependencies]
 fi-ir = { workspace = true }
 cranelift = "0"
+cranelift-codegen = "0"
 cranelift-jit = "0"
 cranelift-module = "0"
 
