@@ -55,6 +55,8 @@ fn is_op_supported(op: &Op) -> bool {
             | Op::Add
             | Op::Sub
             | Op::Mul
+            | Op::Div
+            | Op::Mod
             | Op::Neg
             | Op::Eq
             | Op::Ne
@@ -78,6 +80,8 @@ fn stack_pops(op: &Op) -> usize {
         Op::Add
         | Op::Sub
         | Op::Mul
+        | Op::Div
+        | Op::Mod
         | Op::Eq
         | Op::Ne
         | Op::Lt
@@ -101,6 +105,8 @@ fn stack_pushes(op: &Op) -> usize {
         Op::Add
         | Op::Sub
         | Op::Mul
+        | Op::Div
+        | Op::Mod
         | Op::Eq
         | Op::Ne
         | Op::Lt
@@ -307,6 +313,8 @@ impl<'a> Translator<'a> {
                 Op::Add => self.int_binop(|b, a, b2| b.ins().iadd(a, b2))?,
                 Op::Sub => self.int_binop(|b, a, b2| b.ins().isub(a, b2))?,
                 Op::Mul => self.int_binop(|b, a, b2| b.ins().imul(a, b2))?,
+                Op::Div => self.int_divmod(true)?,
+                Op::Mod => self.int_divmod(false)?,
                 Op::Neg => {
                     let v = self.pop_stack()?;
                     let val = self.builder.ins().ineg(v);
@@ -373,6 +381,26 @@ impl<'a> Translator<'a> {
         let lhs = self.pop_stack()?;
         let cmp = self.builder.ins().icmp(cc, lhs, rhs);
         let val = self.builder.ins().uextend(types::I64, cmp);
+        self.push_stack(val)
+    }
+
+    fn int_divmod(&mut self, is_div: bool) -> Result<(), JitError> {
+        let rhs = self.pop_stack()?;
+        let lhs = self.pop_stack()?;
+
+        let is_zero = self.builder.ins().icmp_imm_s(IntCC::Equal, rhs, 0);
+        self.builder.ins().trapnz(is_zero, TrapCode::UNREACHABLE_CODE_REACHED);
+
+        let is_min = self.builder.ins().icmp_imm_s(IntCC::Equal, lhs, i64::MIN);
+        let is_neg1 = self.builder.ins().icmp_imm_s(IntCC::Equal, rhs, -1);
+        let overflow = self.builder.ins().band(is_min, is_neg1);
+        self.builder.ins().trapnz(overflow, TrapCode::UNREACHABLE_CODE_REACHED);
+
+        let val = if is_div {
+            self.builder.ins().sdiv(lhs, rhs)
+        } else {
+            self.builder.ins().srem(lhs, rhs)
+        };
         self.push_stack(val)
     }
 
@@ -519,10 +547,21 @@ mod tests {
     }
 
     #[test]
-    fn jit_div_not_supported() {
+    fn jit_div() {
         let source = "fn main() -> int { 6 / 2 }";
         let program = compile_source(source);
-        assert!(!is_jittable(&program));
+        assert!(is_jittable(&program));
+        let mut jit = Jit::compile(&program).unwrap();
+        assert_eq!(jit.run_main(), 3);
+    }
+
+    #[test]
+    fn jit_mod() {
+        let source = "fn main() -> int { 7 % 3 }";
+        let program = compile_source(source);
+        assert!(is_jittable(&program));
+        let mut jit = Jit::compile(&program).unwrap();
+        assert_eq!(jit.run_main(), 1);
     }
 
     #[test]

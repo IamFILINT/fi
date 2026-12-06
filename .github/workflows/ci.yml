@@ -173,9 +173,15 @@ jobs:
           jit_out="$(cargo run --quiet --release -p fi-cli -- run --jit "$tmp/jit.fi")"
           echo "jit=$jit_out"
           if [ "$jit_out" != "20" ]; then echo "unexpected jit result"; exit 1; fi
-          # VM fallback: programs with Div/Call must run on the VM (produces no output for main())
+          # Div/Mod now JIT-compiled; verify with --jit
           printf 'fn main() -> int { 6 / 2 }\n' > "$tmp/div.fi"
-          cargo run --quiet --release -p fi-cli -- run --jit "$tmp/div.fi" && echo "fallback: ok"
+          div_out="$(cargo run --quiet --release -p fi-cli -- run --jit "$tmp/div.fi")"
+          echo "div=$div_out"
+          if [ "$div_out" != "3" ]; then echo "unexpected div result"; exit 1; fi
+          printf 'fn main() -> int { 7 %% 3 }\n' > "$tmp/mod.fi"
+          mod_out="$(cargo run --quiet --release -p fi-cli -- run --jit "$tmp/mod.fi")"
+          echo "mod=$mod_out"
+          if [ "$mod_out" != "1" ]; then echo "unexpected mod result"; exit 1; fi
           # exec bytecode with --jit round trips through the same path
           cargo run --quiet --release -p fi-cli -- build -o "$tmp/jit.fib" "$tmp/jit.fi"
           exec_out="$(cargo run --quiet --release -p fi-cli -- exec "$tmp/jit.fib" --jit)"
