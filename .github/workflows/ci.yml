@@ -177,7 +177,7 @@ jobs:
           printf 'fn main() -> int { 6 / 2 }\n' > "$tmp/div.fi"
           cargo run --quiet --release -p fi-cli -- run --jit "$tmp/div.fi" && echo "fallback: ok"
           # exec bytecode with --jit round trips through the same path
-          cargo run --quiet --release -p fi-cli -- build --output "$tmp/jit.fib" "$tmp/jit.fi"
+          cargo run --quiet --release -p fi-cli -- build -o "$tmp/jit.fib" "$tmp/jit.fi"
           exec_out="$(cargo run --quiet --release -p fi-cli -- exec "$tmp/jit.fib" --jit)"
           echo "exec=$exec_out"
           if [ "$exec_out" != "20" ]; then echo "unexpected exec jit result"; exit 1; fi
