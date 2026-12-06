@@ -78,7 +78,6 @@ cargo run -p fi-cli -- run examples/py_bridge.fi --allow-py
 cargo run -p fi-cli -- run examples/tools.fi --trace-jsonl --seed 0
 cargo run -p fi-cli -- run examples/validation.fi --trace-jsonl --seed 0
 cargo run -p fi-cli -- run examples/validation.fi --stream --seed 0
-cargo run -p fi-cli -- build examples/hello.fi -o hello.fib
 cargo run -p fi-cli -- run --jit examples/hello.fi
 cargo run -p fi-cli -- run --jit examples/float.fi
 cargo run -p fi-cli -- build examples/hello.fi -o hello.fib
@@ -97,7 +96,7 @@ Fi runs bytecode via a stack VM (`fi-vm`) by default. A Cranelift JIT (`fi-jit`)
 - Direct function calls are JIT-compiled; recursion works.
 - Benchmark the JIT vs VM with `cargo run --release -p fi-jit --example bench -- [n]` (default `n=30`; CI uses `22` for speed).
 
-The benchmark runs a recursive `fib(n)` in both engines and prints a speedup ratio. On CI `fib(22)` the JIT runs ~370× faster (46 ms VM → 0.125 ms JIT).
+The benchmark runs recursive integer and float `fib(n)` programs in both engines, checks that their results agree, and prints timings plus a speedup ratio for each.
 
 ## Layout
 

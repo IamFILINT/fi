@@ -18,7 +18,7 @@ Semantic Versioning.
 - First-class `bytes` type: `b"..."` literals with `\xNN` escapes, `bytes + bytes` concatenation, lexicographic byte comparison (`<`, `<=`, `>`, `>=`), indexing (`b[i]`), slicing (`b[start..end]`, clamped), Python bridge interop, explicit hex print representation (`bytes[3]{61 62 63}`), and `str_to_bytes`/`bytes_to_str`/`bytes_len` builtins (`R0015` invalid UTF-8, `R0016` index out of bounds).
 - M1 standalone executable compiler: `fi build --standalone` produces an executable with an embedded FIBC payload (trailer format: payload bytes + `u64 length` + 8-byte magic). Zero-argument invocation on the standalone binary decodes and runs its payload, validated in CI on Linux.
 - M2 Cranelift JIT backend (`fi-jit` crate): `fi run --jit` and `fi exec --jit` compile integer/bool/float functions (including Div, Mod, float arithmetic, direct calls) to native machine code via Cranelift. Automatic VM fallback for unsupported operations (agents, prompts, tensors, strings, float remainder) and for compilation errors. CI validates JIT/VM equivalence on arithmetic, if/else, bool and/or, neg/mul, Div/Mod, float arithmetic, calls, and bytecode exec round-trip.
-- `fi-jit` benchmark example (`cargo run --release -p fi-jit --example bench`) compares VM and JIT on recursive `fib`; CI smoke-run validates the JIT computes the same result.
+- `fi-jit` benchmark example (`cargo run --release -p fi-jit --example bench`) compares VM and JIT on recursive integer and float `fib`; CI smoke-run validates that both engines compute the same results.
 
 ### Changed
 

@@ -213,3 +213,4 @@ jobs:
           out="$(cargo run --quiet --release -p fi-jit --example bench -- 22)"
           echo "$out"
           case "$out" in *"fib(22) = 17711"*) ;; *) echo "unexpected benchmark output"; exit 1;; esac
+          case "$out" in *"fib_float(22) = 28657.0"*) ;; *) echo "unexpected float benchmark output"; exit 1;; esac
