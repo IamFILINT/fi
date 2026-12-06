@@ -1268,6 +1268,45 @@ mod tests {
     }
 
     #[test]
+    fn jit_float_call_two_args() {
+        let source =
+            "fn add(x: float, y: float) -> float { x + y } fn main() -> float { add(1.5, 2.0) }";
+        assert_eq!(jit_float(source), run_vm_float(source));
+        assert_eq!(jit_float(source), 3.5);
+    }
+
+    #[test]
+    fn jit_float_call_in_expression() {
+        let source =
+            "fn half(x: float) -> float { x / 2.0 } fn main() -> float { half(5.0) + 0.5 }";
+        assert_eq!(jit_float(source), run_vm_float(source));
+        assert_eq!(jit_float(source), 3.0);
+    }
+
+    #[test]
+    fn jit_float_identity_chain() {
+        let source = "fn aaa(x: float) -> float { zzz(x) } fn zzz(x: float) -> float { x } fn main() -> float { aaa(1.5) }";
+        assert_eq!(jit_float(source), run_vm_float(source));
+        assert_eq!(jit_float(source), 1.5);
+    }
+
+    #[test]
+    fn jit_float_if() {
+        let source = "fn main() -> float { if 1 < 2 { 2.5 } else { 4.5 } }";
+        assert_eq!(jit_float(source), run_vm_float(source));
+        assert_eq!(jit_float(source), 2.5);
+    }
+
+    #[test]
+    fn jit_float_mod_falls_back() {
+        let source = "fn main() -> float { 7.0 % 2.0 }";
+        let program = compile_source(source);
+        assert!(is_jittable(&program));
+        assert!(Jit::compile(&program).is_err());
+        assert_eq!(run_vm_float(source), 1.0);
+    }
+
+    #[test]
     fn jit_float_compare() {
         let source = "fn main() -> int { if 1.5 < 2.5 { 1 } else { 0 } }";
         let program = compile_source(source);

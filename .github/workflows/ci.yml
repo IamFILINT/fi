@@ -196,6 +196,11 @@ jobs:
           float_call_out="$(cargo run --quiet --release -p fi-cli -- run --jit "$tmp/float_call.fi")"
           echo "float_call=$float_call_out"
           if [ "$float_call_out" != "2.5" ]; then echo "unexpected float call result"; exit 1; fi
+          # exec bytecode with --jit preserves float return values
+          cargo run --quiet --release -p fi-cli -- build -o "$tmp/float.fib" "$tmp/float.fi"
+          float_exec_out="$(cargo run --quiet --release -p fi-cli -- exec "$tmp/float.fib" --jit)"
+          echo "float_exec=$float_exec_out"
+          if [ "$float_exec_out" != "4.0" ]; then echo "unexpected float exec jit result"; exit 1; fi
           # exec bytecode with --jit round trips through the same path
           cargo run --quiet --release -p fi-cli -- build -o "$tmp/jit.fib" "$tmp/jit.fi"
           exec_out="$(cargo run --quiet --release -p fi-cli -- exec "$tmp/jit.fib" --jit)"
