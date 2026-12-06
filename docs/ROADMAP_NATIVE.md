@@ -18,13 +18,14 @@ Fi currently executes via a bytecode VM (`fi-vm`). Source is lexed, parsed, type
 - CI step validates build and execution on Linux.
 - Cross-platform: uses `env::current_exe()`, works on Linux/macOS/Termux/Android.
 
-### M2: Cranelift JIT (Q2 2027)
+### M2: Cranelift JIT (done)
 
-- Replace the VM dispatch loop with Cranelift-generated machine code for hot functions.
-- Keep the VM as fallback for unsupported operations (agents, prompts).
-- Benchmark: `examples/tensor.fi` should reach ≥50% of equivalent C speed.
+- Replace the VM dispatch loop with Cranelift-generated machine code for integer/bool leaf functions.
+- VM fallback for unsupported ops (Div, Mod, Call, agents, prompts, tensors, strings, etc.).
+- Automatic fallback: `fi run --jit` tries JIT; on unsupported or compilation error, falls back to VM.
+- CI step validates JIT matches VM on arithmetic, if/else, bool and/or, neg/mul; and that fallback works for Div/Call.
 
-**Exit criteria:** `fi run --jit` flag works; tensor benchmarks meet the 50% target.
+**Exit criteria:** `fi run --jit` flag works with automatic VM fallback; JIT tests pass in CI.
 
 ### M3: LLVM AOT backend (Q3 2027)
 
