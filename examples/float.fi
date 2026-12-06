@@ -1,0 +1,8 @@
+// JIT float demo: arithmetic, comparison, and float return.
+fn half(x: float) -> float {
+    x / 2.0
+}
+
+fn main() -> float {
+    half(5.0)
+}
