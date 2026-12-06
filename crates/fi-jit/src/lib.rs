@@ -183,7 +183,7 @@ struct Translator<'a> {
     builder: FunctionBuilder<'a>,
     slots: u16,
     argc: u16,
-    func_refs: BTreeMap<String, cranelift::prelude::ir::FuncRef>,
+    func_refs: BTreeMap<String, FuncRef>,
     var_map: BTreeMap<u16, Variable>,
     stack_vars: Vec<Variable>,
     stack_depth: usize,
@@ -197,7 +197,7 @@ impl<'a> Translator<'a> {
         builder: FunctionBuilder<'a>,
         slots: u16,
         argc: u16,
-        func_refs: BTreeMap<String, cranelift::prelude::ir::FuncRef>,
+        func_refs: BTreeMap<String, FuncRef>,
     ) -> Self {
         Self {
             builder,
@@ -524,24 +524,14 @@ impl Jit {
             let mut ctx = module.make_context();
             ctx.func.signature = sig;
 
-            let mut func_refs: BTreeMap<String, cranelift::prelude::ir::FuncRef> = BTreeMap::new();
+            let mut func_refs: BTreeMap<String, FuncRef> = BTreeMap::new();
             for op in &func.code {
                 if let Op::Call {
-                    name: callee_name,
-                    argc: callee_argc,
+                    name: callee_name, ..
                 } = op
                 {
-                    let mut callee_sig = module.make_signature();
-                    for _ in 0..*callee_argc {
-                        callee_sig.params.push(AbiParam::new(types::I64));
-                    }
-                    callee_sig.returns.push(AbiParam::new(types::I64));
-                    let callee_ref = module.declare_function_in_func(
-                        &mut ctx.func,
-                        callee_name,
-                        Linkage::Local,
-                        &callee_sig,
-                    )?;
+                    let callee_id = func_ids[callee_name];
+                    let callee_ref = module.declare_func_in_func(callee_id, &mut ctx.func);
                     func_refs.insert(callee_name.clone(), callee_ref);
                 }
             }
