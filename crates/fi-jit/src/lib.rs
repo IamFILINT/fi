@@ -524,8 +524,7 @@ impl Jit {
             let mut ctx = module.make_context();
             ctx.func.signature = sig;
 
-            let mut func_refs: BTreeMap<String, cranelift::prelude::ir::FuncRef> =
-                BTreeMap::new();
+            let mut func_refs: BTreeMap<String, cranelift::prelude::ir::FuncRef> = BTreeMap::new();
             for op in &func.code {
                 if let Op::Call {
                     name: callee_name,
