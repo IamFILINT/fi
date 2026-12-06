@@ -183,7 +183,7 @@ struct Translator<'a> {
     builder: FunctionBuilder<'a>,
     slots: u16,
     argc: u16,
-    func_ids: BTreeMap<String, cranelift_module::FuncId>,
+    func_refs: BTreeMap<String, cranelift::prelude::ir::FuncRef>,
     var_map: BTreeMap<u16, Variable>,
     stack_vars: Vec<Variable>,
     stack_depth: usize,
@@ -197,13 +197,13 @@ impl<'a> Translator<'a> {
         builder: FunctionBuilder<'a>,
         slots: u16,
         argc: u16,
-        func_ids: BTreeMap<String, cranelift_module::FuncId>,
+        func_refs: BTreeMap<String, cranelift::prelude::ir::FuncRef>,
     ) -> Self {
         Self {
             builder,
             slots,
             argc,
-            func_ids,
+            func_refs,
             var_map: BTreeMap::new(),
             stack_vars: Vec::new(),
             stack_depth: 0,
@@ -428,18 +428,17 @@ impl<'a> Translator<'a> {
     }
 
     fn compile_call(&mut self, name: &str, argc: u16) -> Result<(), JitError> {
-        let func_id = self
-            .func_ids
+        let func_ref = self
+            .func_refs
             .get(name)
             .ok_or_else(|| JitError::UnsupportedOp(format!("unknown function {}", name)))?;
-        let func_ref = self.builder.func.dfg.ext_funcs.get_or_new(*func_id);
 
         let mut args = Vec::with_capacity(argc as usize);
         for _ in 0..argc {
             args.push(self.pop_stack()?);
         }
         args.reverse();
-        let call = self.builder.ins().call(func_ref, &args);
+        let call = self.builder.ins().call(*func_ref, &args);
         let results = self.builder.inst_results(call);
         self.push_stack(results[0])
     }
@@ -524,13 +523,37 @@ impl Jit {
 
             let mut ctx = module.make_context();
             ctx.func.signature = sig;
+
+            let mut func_refs: BTreeMap<String, cranelift::prelude::ir::FuncRef> =
+                BTreeMap::new();
+            for op in &func.code {
+                if let Op::Call {
+                    name: callee_name,
+                    argc: callee_argc,
+                } = op
+                {
+                    let mut callee_sig = module.make_signature();
+                    for _ in 0..*callee_argc {
+                        callee_sig.params.push(AbiParam::new(types::I64));
+                    }
+                    callee_sig.returns.push(AbiParam::new(types::I64));
+                    let callee_ref = module.declare_function_in_func(
+                        &mut ctx.func,
+                        callee_name,
+                        Linkage::Local,
+                        &callee_sig,
+                    )?;
+                    func_refs.insert(callee_name.clone(), callee_ref);
+                }
+            }
+
             let mut func_ctx = FunctionBuilderContext::new();
 
             let mut translator = Translator::new(
                 FunctionBuilder::new(&mut ctx.func, &mut func_ctx),
                 func.slots,
                 argc,
-                func_ids.clone(),
+                func_refs,
             );
             translator.translate(&func.code)?;
             translator.finish(frontend_config);
