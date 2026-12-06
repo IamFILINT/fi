@@ -247,10 +247,9 @@ impl<'a> Translator<'a> {
 
     fn translate(&mut self, code: &[Op]) -> Result<(), JitError> {
         let (targets, start_depths, max_depth) = analyze_stack(code)?;
-        self.init_vars(max_depth);
-
         let entry = self.get_block(0);
         self.builder.switch_to_block(entry);
+        self.init_vars(max_depth);
         self.stack_depth = 0;
 
         for (ip, op) in code.iter().enumerate() {
