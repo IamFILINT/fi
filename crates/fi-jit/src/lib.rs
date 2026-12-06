@@ -75,7 +75,17 @@ fn stack_pops(op: &Op) -> usize {
     match op {
         Op::Push(_) | Op::Load(_) => 0,
         Op::Store(_) | Op::Pop => 1,
-        Op::Add | Op::Sub | Op::Mul | Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge | Op::And | Op::Or => 2,
+        Op::Add
+        | Op::Sub
+        | Op::Mul
+        | Op::Eq
+        | Op::Ne
+        | Op::Lt
+        | Op::Le
+        | Op::Gt
+        | Op::Ge
+        | Op::And
+        | Op::Or => 2,
         Op::Neg | Op::Not => 1,
         Op::Jump(_) => 0,
         Op::JumpIfFalse(_) => 1,
@@ -88,14 +98,26 @@ fn stack_pushes(op: &Op) -> usize {
     match op {
         Op::Push(_) | Op::Load(_) => 1,
         Op::Store(_) | Op::Pop => 0,
-        Op::Add | Op::Sub | Op::Mul | Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge | Op::And | Op::Or => 1,
+        Op::Add
+        | Op::Sub
+        | Op::Mul
+        | Op::Eq
+        | Op::Ne
+        | Op::Lt
+        | Op::Le
+        | Op::Gt
+        | Op::Ge
+        | Op::And
+        | Op::Or => 1,
         Op::Neg | Op::Not => 1,
         Op::Jump(_) | Op::JumpIfFalse(_) | Op::Ret => 0,
         _ => 0,
     }
 }
 
-fn analyze_stack(code: &[Op]) -> Result<(BTreeSet<usize>, BTreeMap<usize, usize>, usize), JitError> {
+fn analyze_stack(
+    code: &[Op],
+) -> Result<(BTreeSet<usize>, BTreeMap<usize, usize>, usize), JitError> {
     let mut targets: BTreeSet<usize> = BTreeSet::new();
     targets.insert(0);
     for (ip, op) in code.iter().enumerate() {
