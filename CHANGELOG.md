@@ -16,6 +16,8 @@ Semantic Versioning.
 - Source-level `test` blocks may call extern C/Python functions, gated by `fi test`/`fi enforce` `--allow-ffi`/`--allow-py` (and allowlists).
 - `docs/INTEROP.md` updated with no-upstream-modification Rust/Python interop model and Phase B status.
 - First-class `bytes` type: `b"..."` literals with `\xNN` escapes, `bytes + bytes` concatenation, lexicographic byte comparison (`<`, `<=`, `>`, `>=`), indexing (`b[i]`), slicing (`b[start..end]`, clamped), Python bridge interop, explicit hex print representation (`bytes[3]{61 62 63}`), and `str_to_bytes`/`bytes_to_str`/`bytes_len` builtins (`R0015` invalid UTF-8, `R0016` index out of bounds).
+- M1 standalone executable compiler: `fi build --standalone` produces an executable with an embedded FIBC payload (trailer format: payload bytes + `u64 length` + 8-byte magic). Zero-argument invocation on the standalone binary decodes and runs its payload, validated in CI on Linux.
+- M2 Cranelift JIT backend (`fi-jit` crate): `fi run --jit` and `fi exec --jit` compile integer/bool leaf functions to native machine code via Cranelift. Automatic VM fallback for unsupported operations (Div, Mod, Call, agents, prompts, tensors, strings) and for compilation errors. CI validates JIT/VM equivalence on arithmetic, if/else, bool and/or, neg/mul, plus Div fallback and bytecode exec round-trip.
 
 ### Changed
 

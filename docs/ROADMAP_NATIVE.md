@@ -1,11 +1,12 @@
 # Fi Native Compiler Roadmap
 
-## Current state: VM prototype
+## Current state: VM + JIT
 
-Fi currently executes via a bytecode VM (`fi-vm`). Source is lexed, parsed, type-checked, and lowered to FIBC (Fi Bytecode) IR, then interpreted.
+Fi executes via a bytecode VM (`fi-vm`) by default, with a Cranelift JIT (`fi-jit`) fast path for integer/bool leaf functions and standalone native executables. Source is lexed, parsed, type-checked, and lowered to FIBC (Fi Bytecode) IR.
 
 ```
-.fi source → lexer → parser → typeck → codegen → FIBC → VM
+.fi source → lexer → parser → typeck → codegen → FIBC ─┬─→ VM (default, full semantics)
+                                                         └─→ Cranelift JIT (--jit, integer/bool)
 ```
 
 ## Milestones
