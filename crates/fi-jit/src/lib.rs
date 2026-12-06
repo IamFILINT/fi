@@ -115,9 +115,9 @@ fn stack_pushes(op: &Op) -> usize {
     }
 }
 
-fn analyze_stack(
-    code: &[Op],
-) -> Result<(BTreeSet<usize>, BTreeMap<usize, usize>, usize), JitError> {
+type StackAnalysis = (BTreeSet<usize>, BTreeMap<usize, usize>, usize);
+
+fn analyze_stack(code: &[Op]) -> Result<StackAnalysis, JitError> {
     let mut targets: BTreeSet<usize> = BTreeSet::new();
     targets.insert(0);
     for (ip, op) in code.iter().enumerate() {
