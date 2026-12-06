@@ -207,3 +207,9 @@ jobs:
           echo "exec=$exec_out"
           if [ "$exec_out" != "20" ]; then echo "unexpected exec jit result"; exit 1; fi
           rm -rf "$tmp"
+      - name: JIT benchmark smoke
+        run: |
+          set -euo pipefail
+          out="$(cargo run --quiet --release -p fi-jit --example bench -- 22)"
+          echo "$out"
+          case "$out" in *"fib(22) = 17711"*) ;; *) echo "unexpected benchmark output"; exit 1;; esac
