@@ -686,7 +686,8 @@ mod tests {
 
     #[test]
     fn jit_call_with_local() {
-        let source = "fn square(x: int) -> int { let y: int = x; y * y } fn main() -> int { square(5) + 1 }";
+        let source =
+            "fn square(x: int) -> int { let y: int = x; y * y } fn main() -> int { square(5) + 1 }";
         let program = compile_source(source);
         assert!(is_jittable(&program));
         let mut jit = Jit::compile(&program).unwrap();
