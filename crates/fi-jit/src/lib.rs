@@ -389,15 +389,16 @@ impl<'a> Translator<'a> {
         let lhs = self.pop_stack()?;
 
         let is_zero = self.builder.ins().icmp_imm_s(IntCC::Equal, rhs, 0);
-        self.builder.ins().trapnz(is_zero, TrapCode::UNREACHABLE_CODE_REACHED);
-
-        let is_min = self
-            .builder
+        self.builder
             .ins()
-            .icmp_imm_s(IntCC::Equal, lhs, i64::MIN);
+            .trapnz(is_zero, TrapCode::UNREACHABLE_CODE_REACHED);
+
+        let is_min = self.builder.ins().icmp_imm_s(IntCC::Equal, lhs, i64::MIN);
         let is_neg1 = self.builder.ins().icmp_imm_s(IntCC::Equal, rhs, -1);
         let overflow = self.builder.ins().band(is_min, is_neg1);
-        self.builder.ins().trapnz(overflow, TrapCode::UNREACHABLE_CODE_REACHED);
+        self.builder
+            .ins()
+            .trapnz(overflow, TrapCode::UNREACHABLE_CODE_REACHED);
 
         let val = if is_div {
             self.builder.ins().sdiv(lhs, rhs)
