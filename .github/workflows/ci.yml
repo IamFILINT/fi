@@ -182,6 +182,11 @@ jobs:
           mod_out="$(cargo run --quiet --release -p fi-cli -- run --jit "$tmp/mod.fi")"
           echo "mod=$mod_out"
           if [ "$mod_out" != "1" ]; then echo "unexpected mod result"; exit 1; fi
+          # Function calls now JIT-compiled
+          printf 'fn square(x: int) -> int { x * x }\nfn double(x: int) -> int { x * 2 }\nfn main() -> int { square(double(5)) + 1 }\n' > "$tmp/call.fi"
+          call_out="$(cargo run --quiet --release -p fi-cli -- run --jit "$tmp/call.fi")"
+          echo "call=$call_out"
+          if [ "$call_out" != "101" ]; then echo "unexpected call result"; exit 1; fi
           # exec bytecode with --jit round trips through the same path
           cargo run --quiet --release -p fi-cli -- build -o "$tmp/jit.fib" "$tmp/jit.fi"
           exec_out="$(cargo run --quiet --release -p fi-cli -- exec "$tmp/jit.fib" --jit)"

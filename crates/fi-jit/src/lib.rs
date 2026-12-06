@@ -69,6 +69,7 @@ fn is_op_supported(op: &Op) -> bool {
             | Op::Or
             | Op::Jump(_)
             | Op::JumpIfFalse(_)
+            | Op::Call { .. }
             | Op::Ret
     )
 }
@@ -93,6 +94,7 @@ fn stack_pops(op: &Op) -> usize {
         Op::Neg | Op::Not => 1,
         Op::Jump(_) => 0,
         Op::JumpIfFalse(_) => 1,
+        Op::Call { argc, .. } => *argc as usize,
         Op::Ret => 1,
         _ => 0,
     }
@@ -117,6 +119,7 @@ fn stack_pushes(op: &Op) -> usize {
         | Op::Or => 1,
         Op::Neg | Op::Not => 1,
         Op::Jump(_) | Op::JumpIfFalse(_) | Op::Ret => 0,
+        Op::Call { .. } => 1,
         _ => 0,
     }
 }
@@ -179,6 +182,8 @@ fn analyze_stack(code: &[Op]) -> Result<StackAnalysis, JitError> {
 struct Translator<'a> {
     builder: FunctionBuilder<'a>,
     slots: u16,
+    argc: u16,
+    func_ids: BTreeMap<String, cranelift_module::FuncId>,
     var_map: BTreeMap<u16, Variable>,
     stack_vars: Vec<Variable>,
     stack_depth: usize,
@@ -188,10 +193,17 @@ struct Translator<'a> {
 }
 
 impl<'a> Translator<'a> {
-    fn new(builder: FunctionBuilder<'a>, slots: u16) -> Self {
+    fn new(
+        builder: FunctionBuilder<'a>,
+        slots: u16,
+        argc: u16,
+        func_ids: BTreeMap<String, cranelift_module::FuncId>,
+    ) -> Self {
         Self {
             builder,
             slots,
+            argc,
+            func_ids,
             var_map: BTreeMap::new(),
             stack_vars: Vec::new(),
             stack_depth: 0,
@@ -201,11 +213,16 @@ impl<'a> Translator<'a> {
         }
     }
 
-    fn init_vars(&mut self, max_stack: usize) {
+    fn init_vars(&mut self, max_stack: usize, entry: Block) {
+        let block_params = self.builder.block_params(entry).to_vec();
         for i in 0..self.slots {
             let var = self.builder.declare_var(types::I64);
-            let zero = self.builder.ins().iconst(types::I64, 0);
-            self.builder.def_var(var, zero);
+            let init = if (i as u16) < self.argc {
+                block_params[i as usize]
+            } else {
+                self.builder.ins().iconst(types::I64, 0)
+            };
+            self.builder.def_var(var, init);
             self.var_map.insert(i, var);
         }
         for _ in 0..max_stack {
@@ -255,7 +272,8 @@ impl<'a> Translator<'a> {
         let (targets, start_depths, max_depth) = analyze_stack(code)?;
         let entry = self.get_block(0);
         self.builder.switch_to_block(entry);
-        self.init_vars(max_depth);
+        self.builder.append_block_params_for_function_params(entry);
+        self.init_vars(max_depth, entry);
         self.stack_depth = 0;
 
         for (ip, op) in code.iter().enumerate() {
@@ -334,6 +352,7 @@ impl<'a> Translator<'a> {
                 }
                 Op::And => self.int_binop(|b, a, b2| b.ins().band(a, b2))?,
                 Op::Or => self.int_binop(|b, a, b2| b.ins().bor(a, b2))?,
+                Op::Call { name, argc } => self.compile_call(name, *argc)?,
                 Op::Jump(target) => {
                     let block = self.get_block(*target);
                     self.builder.ins().jump(block, &[]);
@@ -408,6 +427,22 @@ impl<'a> Translator<'a> {
         self.push_stack(val)
     }
 
+    fn compile_call(&mut self, name: &str, argc: u16) -> Result<(), JitError> {
+        let func_id = self
+            .func_ids
+            .get(name)
+            .ok_or_else(|| JitError::UnsupportedOp(format!("unknown function {}", name)))?;
+
+        let mut args = Vec::with_capacity(argc as usize);
+        for _ in 0..argc {
+            args.push(self.pop_stack()?);
+        }
+        args.reverse();
+        let call = self.builder.ins().call(*func_id, &args);
+        let results = self.builder.inst_results(call);
+        self.push_stack(results[0])
+    }
+
     fn finish(mut self, frontend_config: TargetFrontendConfig) {
         self.builder.seal_all_blocks();
         self.builder.finalize(frontend_config);
@@ -419,39 +454,93 @@ pub struct Jit {
     main_id: cranelift_module::FuncId,
 }
 
+fn infer_arities(program: &Program) -> Result<BTreeMap<String, u16>, JitError> {
+    let mut arities: BTreeMap<String, u16> = BTreeMap::new();
+    for func in program.functions.values() {
+        for op in &func.code {
+            if let Op::Call { name, argc } = op {
+                match arities.get(name) {
+                    Some(existing) if *existing != *argc => {
+                        return Err(JitError::UnsupportedOp(format!(
+                            "inconsistent arity for {}",
+                            name
+                        )));
+                    }
+                    _ => {
+                        arities.insert(name.clone(), *argc);
+                    }
+                }
+            }
+        }
+    }
+    Ok(arities)
+}
+
 impl Jit {
     pub fn compile(program: &Program) -> Result<Self, JitError> {
         let jit_builder = JITBuilder::new(cranelift_module::default_libcall_names())?;
         let mut module = JITModule::new(jit_builder);
 
-        let mut sig = module.make_signature();
-        sig.returns.push(AbiParam::new(types::I64));
-
-        let func = program
+        let main_func = program
             .functions
             .get("main")
             .ok_or_else(|| JitError::UnsupportedOp("no main function".to_string()))?;
-        if !is_function_jittable(func) {
+        if !is_function_jittable(main_func) {
             return Err(JitError::UnsupportedOp("main not jittable".to_string()));
         }
+        for func in program.functions.values() {
+            if !is_function_jittable(func) {
+                return Err(JitError::UnsupportedOp(format!(
+                    "{} not jittable",
+                    func.name
+                )));
+            }
+        }
 
-        let main_id = module.declare_function("main", Linkage::Local, &sig)?;
-        let mut ctx = module.make_context();
-        ctx.func.signature = sig;
-        let mut func_ctx = FunctionBuilderContext::new();
+        let arities = infer_arities(program)?;
+
+        let mut func_ids: BTreeMap<String, cranelift_module::FuncId> = BTreeMap::new();
+        for (name, func) in &program.functions {
+            let argc = *arities.get(name).unwrap_or(&0);
+            let mut sig = module.make_signature();
+            for _ in 0..argc {
+                sig.params.push(AbiParam::new(types::I64));
+            }
+            sig.returns.push(AbiParam::new(types::I64));
+            let id = module.declare_function(name, Linkage::Local, &sig)?;
+            func_ids.insert(name.clone(), id);
+        }
 
         let frontend_config = module.target_config();
-        let mut translator = Translator::new(
-            FunctionBuilder::new(&mut ctx.func, &mut func_ctx),
-            func.slots,
-        );
-        translator.translate(&func.code)?;
-        translator.finish(frontend_config);
+        for (name, func) in &program.functions {
+            let argc = *arities.get(name).unwrap_or(&0);
+            let mut sig = module.make_signature();
+            for _ in 0..argc {
+                sig.params.push(AbiParam::new(types::I64));
+            }
+            sig.returns.push(AbiParam::new(types::I64));
+            let func_id = func_ids[name];
 
-        module.define_function(main_id, &mut ctx)?;
-        module.clear_context(&mut ctx);
+            let mut ctx = module.make_context();
+            ctx.func.signature = sig;
+            let mut func_ctx = FunctionBuilderContext::new();
+
+            let mut translator = Translator::new(
+                FunctionBuilder::new(&mut ctx.func, &mut func_ctx),
+                func.slots,
+                argc,
+                func_ids.clone(),
+            );
+            translator.translate(&func.code)?;
+            translator.finish(frontend_config);
+
+            module.define_function(func_id, &mut ctx)?;
+            module.clear_context(&mut ctx);
+        }
+
         module.finalize_definitions()?;
 
+        let main_id = func_ids["main"];
         Ok(Self { module, main_id })
     }
 
@@ -569,9 +658,38 @@ mod tests {
     }
 
     #[test]
-    fn jit_call_not_supported() {
+    fn jit_call() {
         let source = "fn square(x: int) -> int { x * x } fn main() -> int { square(7) }";
         let program = compile_source(source);
-        assert!(!is_jittable(&program));
+        assert!(is_jittable(&program));
+        let mut jit = Jit::compile(&program).unwrap();
+        assert_eq!(jit.run_main(), 49);
+    }
+
+    #[test]
+    fn jit_call_two_args() {
+        let source = "fn add(x: int, y: int) -> int { x + y } fn main() -> int { add(3, 4) }";
+        let program = compile_source(source);
+        assert!(is_jittable(&program));
+        let mut jit = Jit::compile(&program).unwrap();
+        assert_eq!(jit.run_main(), 7);
+    }
+
+    #[test]
+    fn jit_nested_call() {
+        let source = "fn double(x: int) -> int { x * 2 }\nfn triple(x: int) -> int { x * 3 }\nfn main() -> int { double(triple(5)) }";
+        let program = compile_source(source);
+        assert!(is_jittable(&program));
+        let mut jit = Jit::compile(&program).unwrap();
+        assert_eq!(jit.run_main(), 30);
+    }
+
+    #[test]
+    fn jit_call_with_local() {
+        let source = "fn square(x: int) -> int { let y: int = x; y * y } fn main() -> int { square(5) + 1 }";
+        let program = compile_source(source);
+        assert!(is_jittable(&program));
+        let mut jit = Jit::compile(&program).unwrap();
+        assert_eq!(jit.run_main(), 26);
     }
 }
