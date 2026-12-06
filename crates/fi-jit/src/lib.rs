@@ -71,11 +71,89 @@ fn is_op_supported(op: &Op) -> bool {
     )
 }
 
+fn stack_pops(op: &Op) -> usize {
+    match op {
+        Op::Push(_) | Op::Load(_) => 0,
+        Op::Store(_) | Op::Pop => 1,
+        Op::Add | Op::Sub | Op::Mul | Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge | Op::And | Op::Or => 2,
+        Op::Neg | Op::Not => 1,
+        Op::Jump(_) => 0,
+        Op::JumpIfFalse(_) => 1,
+        Op::Ret => 1,
+        _ => 0,
+    }
+}
+
+fn stack_pushes(op: &Op) -> usize {
+    match op {
+        Op::Push(_) | Op::Load(_) => 1,
+        Op::Store(_) | Op::Pop => 0,
+        Op::Add | Op::Sub | Op::Mul | Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge | Op::And | Op::Or => 1,
+        Op::Neg | Op::Not => 1,
+        Op::Jump(_) | Op::JumpIfFalse(_) | Op::Ret => 0,
+        _ => 0,
+    }
+}
+
+fn analyze_stack(code: &[Op]) -> Result<(BTreeSet<usize>, BTreeMap<usize, usize>, usize), JitError> {
+    let mut targets: BTreeSet<usize> = BTreeSet::new();
+    targets.insert(0);
+    for (ip, op) in code.iter().enumerate() {
+        match op {
+            Op::Jump(t) => {
+                if *t >= code.len() {
+                    return Err(JitError::JumpTargetOob(*t));
+                }
+                targets.insert(*t);
+            }
+            Op::JumpIfFalse(t) => {
+                if *t >= code.len() {
+                    return Err(JitError::JumpTargetOob(*t));
+                }
+                targets.insert(*t);
+                targets.insert(ip + 1);
+            }
+            _ => {}
+        }
+    }
+    let mut start_depth: BTreeMap<usize, usize> = BTreeMap::new();
+    start_depth.insert(0, 0);
+    let mut depth: usize = 0;
+    let mut max_depth = 0usize;
+    for (ip, op) in code.iter().enumerate() {
+        if let Some(&d) = start_depth.get(&ip) {
+            depth = d;
+        }
+        if depth > max_depth {
+            max_depth = depth;
+        }
+        let pops = stack_pops(op);
+        if depth < pops {
+            return Err(JitError::StackUnderflow(ip));
+        }
+        depth = depth.saturating_sub(pops);
+        let pushes = stack_pushes(op);
+        depth += pushes;
+        match op {
+            Op::Jump(t) => {
+                start_depth.entry(*t).or_insert(depth);
+            }
+            Op::JumpIfFalse(t) => {
+                start_depth.entry(*t).or_insert(depth);
+            }
+            Op::Ret => {}
+            _ => {}
+        }
+    }
+    Ok((targets, start_depth, max_depth))
+}
+
 struct Translator<'a> {
     builder: FunctionBuilder<'a>,
     slots: u16,
     var_map: BTreeMap<u16, Variable>,
-    stack: Vec<Value>,
+    stack_vars: Vec<Variable>,
+    stack_depth: usize,
     block_map: BTreeMap<usize, Block>,
     current_ip: usize,
     terminated: bool,
@@ -87,19 +165,26 @@ impl<'a> Translator<'a> {
             builder,
             slots,
             var_map: BTreeMap::new(),
-            stack: Vec::new(),
+            stack_vars: Vec::new(),
+            stack_depth: 0,
             block_map: BTreeMap::new(),
             current_ip: 0,
             terminated: false,
         }
     }
 
-    fn declare_vars(&mut self) {
+    fn init_vars(&mut self, max_stack: usize) {
         for i in 0..self.slots {
             let var = self.builder.declare_var(types::I64);
             let zero = self.builder.ins().iconst(types::I64, 0);
             self.builder.def_var(var, zero);
             self.var_map.insert(i, var);
+        }
+        for _ in 0..max_stack {
+            let var = self.builder.declare_var(types::I64);
+            let zero = self.builder.ins().iconst(types::I64, 0);
+            self.builder.def_var(var, zero);
+            self.stack_vars.push(var);
         }
     }
 
@@ -119,48 +204,41 @@ impl<'a> Translator<'a> {
         self.terminated = false;
     }
 
+    fn push_stack(&mut self, val: Value) -> Result<(), JitError> {
+        if self.stack_depth >= self.stack_vars.len() {
+            return Err(JitError::StackUnderflow(self.current_ip));
+        }
+        let var = self.stack_vars[self.stack_depth];
+        self.builder.def_var(var, val);
+        self.stack_depth += 1;
+        Ok(())
+    }
+
     fn pop_stack(&mut self) -> Result<Value, JitError> {
-        self.stack
-            .pop()
-            .ok_or(JitError::StackUnderflow(self.current_ip))
+        if self.stack_depth == 0 {
+            return Err(JitError::StackUnderflow(self.current_ip));
+        }
+        self.stack_depth -= 1;
+        let var = self.stack_vars[self.stack_depth];
+        Ok(self.builder.use_var(var))
     }
 
     fn translate(&mut self, code: &[Op]) -> Result<(), JitError> {
-        let mut targets = BTreeSet::new();
-        targets.insert(0);
-        for (ip, op) in code.iter().enumerate() {
-            match op {
-                Op::Jump(t) => {
-                    if *t >= code.len() {
-                        return Err(JitError::JumpTargetOob(*t));
-                    }
-                    targets.insert(*t);
-                }
-                Op::JumpIfFalse(t) => {
-                    if *t >= code.len() {
-                        return Err(JitError::JumpTargetOob(*t));
-                    }
-                    targets.insert(*t);
-                    targets.insert(ip + 1);
-                }
-                _ => {}
-            }
-        }
-        for ip in &targets {
-            self.get_block(*ip);
-        }
-        if !self.block_map.contains_key(&0) {
-            return Err(JitError::NoReturn);
-        }
+        let (targets, start_depths, max_depth) = analyze_stack(code)?;
+        self.init_vars(max_depth);
+
         let entry = self.get_block(0);
         self.builder.switch_to_block(entry);
-        self.declare_vars();
+        self.stack_depth = 0;
 
         for (ip, op) in code.iter().enumerate() {
             self.current_ip = ip;
             if ip > 0 {
                 if targets.contains(&ip) {
                     self.switch_to_ip(ip);
+                    if let Some(&d) = start_depths.get(&ip) {
+                        self.stack_depth = d;
+                    }
                 } else if self.terminated {
                     let orphan = self.builder.create_block();
                     self.builder.switch_to_block(orphan);
@@ -171,11 +249,11 @@ impl<'a> Translator<'a> {
             match op {
                 Op::Push(IrValue::Int(v)) => {
                     let val = self.builder.ins().iconst(types::I64, *v);
-                    self.stack.push(val);
+                    self.push_stack(val)?;
                 }
                 Op::Push(IrValue::Bool(b)) => {
                     let val = self.builder.ins().iconst(types::I64, i64::from(*b));
-                    self.stack.push(val);
+                    self.push_stack(val)?;
                 }
                 Op::Push(v) => {
                     return Err(JitError::UnsupportedOp(format!("value {:?}", v)));
@@ -189,7 +267,7 @@ impl<'a> Translator<'a> {
                     }
                     let var = self.var_map[slot];
                     let val = self.builder.use_var(var);
-                    self.stack.push(val);
+                    self.push_stack(val)?;
                 }
                 Op::Store(slot) => {
                     if *slot >= self.slots {
@@ -211,7 +289,7 @@ impl<'a> Translator<'a> {
                 Op::Neg => {
                     let v = self.pop_stack()?;
                     let val = self.builder.ins().ineg(v);
-                    self.stack.push(val);
+                    self.push_stack(val)?;
                 }
                 Op::Eq => self.cmp_binop(IntCC::Equal)?,
                 Op::Ne => self.cmp_binop(IntCC::NotEqual)?,
@@ -223,7 +301,7 @@ impl<'a> Translator<'a> {
                     let v = self.pop_stack()?;
                     let cmp = self.builder.ins().icmp_imm_s(IntCC::Equal, v, 0);
                     let val = self.builder.ins().uextend(types::I64, cmp);
-                    self.stack.push(val);
+                    self.push_stack(val)?;
                 }
                 Op::And => self.int_binop(|b, a, b2| b.ins().band(a, b2))?,
                 Op::Or => self.int_binop(|b, a, b2| b.ins().bor(a, b2))?,
@@ -234,11 +312,12 @@ impl<'a> Translator<'a> {
                 }
                 Op::JumpIfFalse(target) => {
                     let cond = self.pop_stack()?;
+                    let is_zero = self.builder.ins().icmp_imm_s(IntCC::Equal, cond, 0);
                     let target_block = self.get_block(*target);
                     let fallthrough = self.get_block(self.current_ip + 1);
                     self.builder
                         .ins()
-                        .brif(cond, fallthrough, &[], target_block, &[]);
+                        .brif(is_zero, target_block, &[], fallthrough, &[]);
                     self.terminated = true;
                 }
                 Op::Ret => {
@@ -265,8 +344,7 @@ impl<'a> Translator<'a> {
         let rhs = self.pop_stack()?;
         let lhs = self.pop_stack()?;
         let val = f(&mut self.builder, lhs, rhs);
-        self.stack.push(val);
-        Ok(())
+        self.push_stack(val)
     }
 
     fn cmp_binop(&mut self, cc: IntCC) -> Result<(), JitError> {
@@ -274,8 +352,7 @@ impl<'a> Translator<'a> {
         let lhs = self.pop_stack()?;
         let cmp = self.builder.ins().icmp(cc, lhs, rhs);
         let val = self.builder.ins().uextend(types::I64, cmp);
-        self.stack.push(val);
-        Ok(())
+        self.push_stack(val)
     }
 
     fn finish(mut self, frontend_config: TargetFrontendConfig) {
