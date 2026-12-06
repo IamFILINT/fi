@@ -187,6 +187,15 @@ jobs:
           call_out="$(cargo run --quiet --release -p fi-cli -- run --jit "$tmp/call.fi")"
           echo "call=$call_out"
           if [ "$call_out" != "101" ]; then echo "unexpected call result"; exit 1; fi
+          # Float arithmetic now JIT-compiled
+          printf 'fn main() -> float { 1.5 + 2.5 }\n' > "$tmp/float.fi"
+          float_out="$(cargo run --quiet --release -p fi-cli -- run --jit "$tmp/float.fi")"
+          echo "float=$float_out"
+          if [ "$float_out" != "4.0" ]; then echo "unexpected float result"; exit 1; fi
+          printf 'fn half(x: float) -> float { x / 2.0 }\nfn main() -> float { half(5.0) }\n' > "$tmp/float_call.fi"
+          float_call_out="$(cargo run --quiet --release -p fi-cli -- run --jit "$tmp/float_call.fi")"
+          echo "float_call=$float_call_out"
+          if [ "$float_call_out" != "2.5" ]; then echo "unexpected float call result"; exit 1; fi
           # exec bytecode with --jit round trips through the same path
           cargo run --quiet --release -p fi-cli -- build -o "$tmp/jit.fib" "$tmp/jit.fi"
           exec_out="$(cargo run --quiet --release -p fi-cli -- exec "$tmp/jit.fib" --jit)"

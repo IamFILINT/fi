@@ -514,7 +514,7 @@ pub fn run_cli() -> u8 {
             if jit_flag && !trace && !trace_jsonl && !stream && is_jittable(&program) {
                 match Jit::compile(&program) {
                     Ok(mut engine) => {
-                        let result = engine.run_main();
+                        let result = engine.run_main_value();
                         println!("{}", result);
                         return 0;
                     }
@@ -678,7 +678,7 @@ pub fn run_cli() -> u8 {
             if jit_flag && !trace && !trace_jsonl && !stream && is_jittable(&program) {
                 match Jit::compile(&program) {
                     Ok(mut engine) => {
-                        let result = engine.run_main();
+                        let result = engine.run_main_value();
                         println!("{}", result);
                         return 0;
                     }

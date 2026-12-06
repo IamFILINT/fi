@@ -3,10 +3,17 @@ use std::fmt;
 
 use cranelift::prelude::isa::TargetFrontendConfig;
 use cranelift::prelude::*;
-use cranelift_codegen::ir::FuncRef;
+use cranelift_codegen::ir::{FuncRef, MemFlagsData};
 use cranelift_jit::{JITBuilder, JITModule};
 use cranelift_module::{Linkage, Module};
 use fi_ir::{Function, Op, Program, Value as IrValue};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Ty {
+    Unknown,
+    Int,
+    Float,
+}
 
 #[derive(Debug)]
 pub enum JitError {
@@ -37,6 +44,23 @@ impl From<cranelift_module::ModuleError> for JitError {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum ArithOp {
+    Add,
+    Sub,
+    Mul,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum CmpKind {
+    Eq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+}
+
 pub fn is_jittable(program: &Program) -> bool {
     program.functions.values().all(is_function_jittable)
 }
@@ -49,6 +73,7 @@ fn is_op_supported(op: &Op) -> bool {
     matches!(
         op,
         Op::Push(IrValue::Int(_))
+            | Op::Push(IrValue::Float(_))
             | Op::Push(IrValue::Bool(_))
             | Op::Load(_)
             | Op::Store(_)
@@ -180,11 +205,342 @@ fn analyze_stack(code: &[Op]) -> Result<StackAnalysis, JitError> {
     Ok((targets, start_depth, max_depth))
 }
 
+fn merge_ty(a: Ty, b: Ty) -> Result<Ty, JitError> {
+    match (a, b) {
+        (Ty::Unknown, other) | (other, Ty::Unknown) => Ok(other),
+        (Ty::Int, Ty::Int) => Ok(Ty::Int),
+        (Ty::Float, Ty::Float) => Ok(Ty::Float),
+        (Ty::Int, Ty::Float) | (Ty::Float, Ty::Int) => Err(JitError::UnsupportedOp(
+            "mixed int and float types".to_string(),
+        )),
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, Debug)]
+struct FuncTypes {
+    slots: Vec<Ty>,
+    ret: Ty,
+    float_ops: BTreeSet<usize>,
+}
+
+struct SimResult {
+    own: FuncTypes,
+    callee_params: BTreeMap<String, Vec<Ty>>,
+}
+
+struct TypeInfo {
+    funcs: BTreeMap<String, FuncTypes>,
+    main_float: bool,
+}
+
+fn merge_into(
+    entry: &mut BTreeMap<usize, Vec<Ty>>,
+    target: usize,
+    stack: &[Ty],
+    changed: &mut bool,
+) -> Result<(), JitError> {
+    if let Some(es) = entry.get_mut(&target) {
+        if es.len() != stack.len() {
+            return Err(JitError::UnsupportedOp(
+                "branch stack depth mismatch".to_string(),
+            ));
+        }
+        for i in 0..stack.len() {
+            let merged = merge_ty(es[i], stack[i])?;
+            if merged != es[i] {
+                es[i] = merged;
+                *changed = true;
+            }
+        }
+    } else {
+        entry.insert(target, stack.to_vec());
+        *changed = true;
+    }
+    Ok(())
+}
+
+fn simulate_function(
+    func_name: &str,
+    func: &Function,
+    snapshot: &BTreeMap<String, FuncTypes>,
+) -> Result<SimResult, JitError> {
+    let base = snapshot
+        .get(func_name)
+        .ok_or_else(|| JitError::UnsupportedOp(format!("unknown function {}", func_name)))?;
+    let (targets, _, _) = analyze_stack(&func.code)?;
+
+    let mut slots = base.slots.clone();
+    let mut ret = base.ret;
+    let mut float_ops = base.float_ops.clone();
+    let mut callee_params: BTreeMap<String, Vec<Ty>> = BTreeMap::new();
+    let mut entry: BTreeMap<usize, Vec<Ty>> = BTreeMap::new();
+
+    let mut converged = false;
+    for _pass in 0..256 {
+        let mut changed = false;
+        let mut stack: Vec<Ty> = Vec::new();
+        let mut reachable = true;
+
+        for (ip, op) in func.code.iter().enumerate() {
+            if targets.contains(&ip) {
+                if let Some(es) = entry.get_mut(&ip) {
+                    if reachable {
+                        if es.len() != stack.len() {
+                            return Err(JitError::UnsupportedOp(format!(
+                                "stack depth mismatch at ip {}",
+                                ip
+                            )));
+                        }
+                        for i in 0..stack.len() {
+                            let merged = merge_ty(stack[i], es[i])?;
+                            if merged != es[i] {
+                                es[i] = merged;
+                                changed = true;
+                            }
+                            stack[i] = merged;
+                        }
+                    } else {
+                        stack = es.clone();
+                        reachable = true;
+                    }
+                } else if reachable {
+                    entry.insert(ip, stack.clone());
+                    changed = true;
+                }
+            }
+            if !reachable {
+                continue;
+            }
+
+            match op {
+                Op::Push(IrValue::Int(_)) | Op::Push(IrValue::Bool(_)) => stack.push(Ty::Int),
+                Op::Push(IrValue::Float(_)) => stack.push(Ty::Float),
+                Op::Load(slot) => {
+                    let s = *slot as usize;
+                    if s >= slots.len() {
+                        return Err(JitError::UnsupportedOp(format!(
+                            "slot {} out of bounds",
+                            slot
+                        )));
+                    }
+                    stack.push(slots[s]);
+                }
+                Op::Store(slot) => {
+                    let t = stack.pop().ok_or(JitError::StackUnderflow(ip))?;
+                    let s = *slot as usize;
+                    if s >= slots.len() {
+                        return Err(JitError::UnsupportedOp(format!(
+                            "slot {} out of bounds",
+                            slot
+                        )));
+                    }
+                    let merged = merge_ty(slots[s], t)?;
+                    if merged != slots[s] {
+                        slots[s] = merged;
+                        changed = true;
+                    }
+                }
+                Op::Pop => {
+                    stack.pop().ok_or(JitError::StackUnderflow(ip))?;
+                }
+                Op::Add | Op::Sub | Op::Mul | Op::Div => {
+                    let rhs = stack.pop().ok_or(JitError::StackUnderflow(ip))?;
+                    let lhs = stack.pop().ok_or(JitError::StackUnderflow(ip))?;
+                    let merged = merge_ty(lhs, rhs)?;
+                    if merged == Ty::Float && float_ops.insert(ip) {
+                        changed = true;
+                    }
+                    stack.push(merged);
+                }
+                Op::Mod => {
+                    let rhs = stack.pop().ok_or(JitError::StackUnderflow(ip))?;
+                    let lhs = stack.pop().ok_or(JitError::StackUnderflow(ip))?;
+                    let merged = merge_ty(lhs, rhs)?;
+                    merge_ty(merged, Ty::Int)?;
+                    stack.push(Ty::Int);
+                }
+                Op::Neg => {
+                    let t = stack.pop().ok_or(JitError::StackUnderflow(ip))?;
+                    if t == Ty::Float && float_ops.insert(ip) {
+                        changed = true;
+                    }
+                    stack.push(t);
+                }
+                Op::Not => {
+                    let t = stack.pop().ok_or(JitError::StackUnderflow(ip))?;
+                    merge_ty(t, Ty::Int)?;
+                    stack.push(Ty::Int);
+                }
+                Op::And | Op::Or => {
+                    let rhs = stack.pop().ok_or(JitError::StackUnderflow(ip))?;
+                    let lhs = stack.pop().ok_or(JitError::StackUnderflow(ip))?;
+                    merge_ty(lhs, Ty::Int)?;
+                    merge_ty(rhs, Ty::Int)?;
+                    stack.push(Ty::Int);
+                }
+                Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge => {
+                    let rhs = stack.pop().ok_or(JitError::StackUnderflow(ip))?;
+                    let lhs = stack.pop().ok_or(JitError::StackUnderflow(ip))?;
+                    let merged = merge_ty(lhs, rhs)?;
+                    if merged == Ty::Float && float_ops.insert(ip) {
+                        changed = true;
+                    }
+                    stack.push(Ty::Int);
+                }
+                Op::Jump(target) => {
+                    merge_into(&mut entry, *target, &stack, &mut changed)?;
+                    reachable = false;
+                }
+                Op::JumpIfFalse(target) => {
+                    let cond = stack.pop().ok_or(JitError::StackUnderflow(ip))?;
+                    merge_ty(cond, Ty::Int)?;
+                    merge_into(&mut entry, *target, &stack, &mut changed)?;
+                }
+                Op::Call { name, argc } => {
+                    let mut args = Vec::with_capacity(*argc as usize);
+                    for _ in 0..*argc {
+                        args.push(stack.pop().ok_or(JitError::StackUnderflow(ip))?);
+                    }
+                    args.reverse();
+                    if name == func_name {
+                        for (i, t) in args.iter().enumerate() {
+                            if i < slots.len() {
+                                let merged = merge_ty(slots[i], *t)?;
+                                if merged != slots[i] {
+                                    slots[i] = merged;
+                                    changed = true;
+                                }
+                            }
+                        }
+                        stack.push(ret);
+                    } else {
+                        let info = snapshot.get(name).ok_or_else(|| {
+                            JitError::UnsupportedOp(format!("unknown function {}", name))
+                        })?;
+                        let mut cslots = callee_params
+                            .get(name)
+                            .cloned()
+                            .unwrap_or_else(|| info.slots.clone());
+                        for (i, t) in args.iter().enumerate() {
+                            if i < cslots.len() {
+                                cslots[i] = merge_ty(cslots[i], *t)?;
+                            }
+                        }
+                        callee_params.insert(name.clone(), cslots);
+                        stack.push(info.ret);
+                    }
+                }
+                Op::Ret => {
+                    let t = stack.pop().ok_or(JitError::StackUnderflow(ip))?;
+                    let merged = merge_ty(ret, t)?;
+                    if merged != ret {
+                        ret = merged;
+                        changed = true;
+                    }
+                    reachable = false;
+                }
+                _ => {
+                    return Err(JitError::UnsupportedOp(format!("{:?}", op)));
+                }
+            }
+        }
+
+        if !changed {
+            converged = true;
+            break;
+        }
+    }
+
+    if !converged {
+        return Err(JitError::UnsupportedOp(
+            "type inference did not converge".to_string(),
+        ));
+    }
+
+    Ok(SimResult {
+        own: FuncTypes {
+            slots,
+            ret,
+            float_ops,
+        },
+        callee_params,
+    })
+}
+
+fn infer_types(program: &Program) -> Result<TypeInfo, JitError> {
+    let mut infos: BTreeMap<String, FuncTypes> = BTreeMap::new();
+    for (name, func) in &program.functions {
+        infos.insert(
+            name.clone(),
+            FuncTypes {
+                slots: vec![Ty::Unknown; func.slots as usize],
+                ret: Ty::Unknown,
+                float_ops: BTreeSet::new(),
+            },
+        );
+    }
+
+    let mut converged = false;
+    for _round in 0..256 {
+        let snapshot = infos.clone();
+        let mut results: Vec<(String, SimResult)> = Vec::new();
+        for (name, func) in &program.functions {
+            let result = simulate_function(name, func, &snapshot)?;
+            results.push((name.clone(), result));
+        }
+        let mut next = snapshot.clone();
+        for (name, result) in &results {
+            next.insert(name.clone(), result.own.clone());
+        }
+        for (_name, result) in &results {
+            for (callee, cslots) in &result.callee_params {
+                if let Some(callee_info) = next.get_mut(callee) {
+                    for (i, t) in cslots.iter().enumerate() {
+                        if i < callee_info.slots.len() {
+                            callee_info.slots[i] = merge_ty(callee_info.slots[i], *t)?;
+                        }
+                    }
+                }
+            }
+        }
+        let changed = next != snapshot;
+        infos = next;
+        if !changed {
+            converged = true;
+            break;
+        }
+    }
+
+    if !converged {
+        return Err(JitError::UnsupportedOp(
+            "type inference did not converge".to_string(),
+        ));
+    }
+
+    let main_float = matches!(infos.get("main"), Some(info) if info.ret == Ty::Float);
+
+    let mut funcs: BTreeMap<String, FuncTypes> = BTreeMap::new();
+    for (name, mut info) in infos {
+        for slot in info.slots.iter_mut() {
+            if *slot == Ty::Unknown {
+                *slot = Ty::Int;
+            }
+        }
+        if info.ret == Ty::Unknown {
+            info.ret = Ty::Int;
+        }
+        funcs.insert(name, info);
+    }
+
+    Ok(TypeInfo { funcs, main_float })
+}
+
 struct Translator<'a> {
     builder: FunctionBuilder<'a>,
     slots: u16,
     argc: u16,
     func_refs: BTreeMap<String, FuncRef>,
+    float_ops: BTreeSet<usize>,
     var_map: BTreeMap<u16, Variable>,
     stack_vars: Vec<Variable>,
     stack_depth: usize,
@@ -199,12 +555,14 @@ impl<'a> Translator<'a> {
         slots: u16,
         argc: u16,
         func_refs: BTreeMap<String, FuncRef>,
+        float_ops: BTreeSet<usize>,
     ) -> Self {
         Self {
             builder,
             slots,
             argc,
             func_refs,
+            float_ops,
             var_map: BTreeMap::new(),
             stack_vars: Vec::new(),
             stack_depth: 0,
@@ -269,6 +627,18 @@ impl<'a> Translator<'a> {
         Ok(self.builder.use_var(var))
     }
 
+    fn as_f64(&mut self, val: Value) -> Value {
+        self.builder
+            .ins()
+            .bitcast(types::F64, MemFlagsData::new(), val)
+    }
+
+    fn as_i64(&mut self, val: Value) -> Value {
+        self.builder
+            .ins()
+            .bitcast(types::I64, MemFlagsData::new(), val)
+    }
+
     fn translate(&mut self, code: &[Op]) -> Result<(), JitError> {
         let (targets, start_depths, max_depth) = analyze_stack(code)?;
         let entry = self.get_block(0);
@@ -295,6 +665,11 @@ impl<'a> Translator<'a> {
             match op {
                 Op::Push(IrValue::Int(v)) => {
                     let val = self.builder.ins().iconst(types::I64, *v);
+                    self.push_stack(val)?;
+                }
+                Op::Push(IrValue::Float(f)) => {
+                    let bits = f.to_bits() as i64;
+                    let val = self.builder.ins().iconst(types::I64, bits);
                     self.push_stack(val)?;
                 }
                 Op::Push(IrValue::Bool(b)) => {
@@ -329,30 +704,43 @@ impl<'a> Translator<'a> {
                 Op::Pop => {
                     self.pop_stack()?;
                 }
-                Op::Add => self.int_binop(|b, a, b2| b.ins().iadd(a, b2))?,
-                Op::Sub => self.int_binop(|b, a, b2| b.ins().isub(a, b2))?,
-                Op::Mul => self.int_binop(|b, a, b2| b.ins().imul(a, b2))?,
-                Op::Div => self.int_divmod(true)?,
-                Op::Mod => self.int_divmod(false)?,
+                Op::Add => self.arith_binop(ArithOp::Add)?,
+                Op::Sub => self.arith_binop(ArithOp::Sub)?,
+                Op::Mul => self.arith_binop(ArithOp::Mul)?,
+                Op::Div => self.divmod(false)?,
+                Op::Mod => {
+                    if self.float_ops.contains(&ip) {
+                        return Err(JitError::UnsupportedOp(
+                            "float remainder not supported".to_string(),
+                        ));
+                    }
+                    self.divmod(true)?;
+                }
                 Op::Neg => {
                     let v = self.pop_stack()?;
-                    let val = self.builder.ins().ineg(v);
+                    let val = if self.float_ops.contains(&ip) {
+                        let f = self.as_f64(v);
+                        let neg = self.builder.ins().fneg(f);
+                        self.as_i64(neg)
+                    } else {
+                        self.builder.ins().ineg(v)
+                    };
                     self.push_stack(val)?;
                 }
-                Op::Eq => self.cmp_binop(IntCC::Equal)?,
-                Op::Ne => self.cmp_binop(IntCC::NotEqual)?,
-                Op::Lt => self.cmp_binop(IntCC::SignedLessThan)?,
-                Op::Le => self.cmp_binop(IntCC::SignedLessThanOrEqual)?,
-                Op::Gt => self.cmp_binop(IntCC::SignedGreaterThan)?,
-                Op::Ge => self.cmp_binop(IntCC::SignedGreaterThanOrEqual)?,
+                Op::Eq => self.cmp_binop(CmpKind::Eq)?,
+                Op::Ne => self.cmp_binop(CmpKind::Ne)?,
+                Op::Lt => self.cmp_binop(CmpKind::Lt)?,
+                Op::Le => self.cmp_binop(CmpKind::Le)?,
+                Op::Gt => self.cmp_binop(CmpKind::Gt)?,
+                Op::Ge => self.cmp_binop(CmpKind::Ge)?,
                 Op::Not => {
                     let v = self.pop_stack()?;
                     let cmp = self.builder.ins().icmp_imm_s(IntCC::Equal, v, 0);
                     let val = self.builder.ins().uextend(types::I64, cmp);
                     self.push_stack(val)?;
                 }
-                Op::And => self.int_binop(|b, a, b2| b.ins().band(a, b2))?,
-                Op::Or => self.int_binop(|b, a, b2| b.ins().bor(a, b2))?,
+                Op::And => self.int_binop(|b, a, c| b.ins().band(a, c))?,
+                Op::Or => self.int_binop(|b, a, c| b.ins().bor(a, c))?,
                 Op::Call { name, argc } => self.compile_call(name, *argc)?,
                 Op::Jump(target) => {
                     let block = self.get_block(*target);
@@ -396,34 +784,97 @@ impl<'a> Translator<'a> {
         self.push_stack(val)
     }
 
-    fn cmp_binop(&mut self, cc: IntCC) -> Result<(), JitError> {
+    fn arith_binop(&mut self, which: ArithOp) -> Result<(), JitError> {
         let rhs = self.pop_stack()?;
         let lhs = self.pop_stack()?;
-        let cmp = self.builder.ins().icmp(cc, lhs, rhs);
-        let val = self.builder.ins().uextend(types::I64, cmp);
+        let val = if self.float_ops.contains(&self.current_ip) {
+            let a = self.as_f64(lhs);
+            let b = self.as_f64(rhs);
+            let res = match which {
+                ArithOp::Add => self.builder.ins().fadd(a, b),
+                ArithOp::Sub => self.builder.ins().fsub(a, b),
+                ArithOp::Mul => self.builder.ins().fmul(a, b),
+            };
+            self.as_i64(res)
+        } else {
+            match which {
+                ArithOp::Add => self.builder.ins().iadd(lhs, rhs),
+                ArithOp::Sub => self.builder.ins().isub(lhs, rhs),
+                ArithOp::Mul => self.builder.ins().imul(lhs, rhs),
+            }
+        };
         self.push_stack(val)
     }
 
-    fn int_divmod(&mut self, is_div: bool) -> Result<(), JitError> {
+    fn cmp_binop(&mut self, kind: CmpKind) -> Result<(), JitError> {
         let rhs = self.pop_stack()?;
         let lhs = self.pop_stack()?;
-
-        let is_zero = self.builder.ins().icmp_imm_s(IntCC::Equal, rhs, 0);
-        self.builder
-            .ins()
-            .trapnz(is_zero, TrapCode::INTEGER_DIVISION_BY_ZERO);
-
-        let is_min = self.builder.ins().icmp_imm_s(IntCC::Equal, lhs, i64::MIN);
-        let is_neg1 = self.builder.ins().icmp_imm_s(IntCC::Equal, rhs, -1);
-        let overflow = self.builder.ins().band(is_min, is_neg1);
-        self.builder
-            .ins()
-            .trapnz(overflow, TrapCode::INTEGER_OVERFLOW);
-
-        let val = if is_div {
-            self.builder.ins().sdiv(lhs, rhs)
+        if self.float_ops.contains(&self.current_ip) {
+            let a = self.as_f64(lhs);
+            let b = self.as_f64(rhs);
+            let (cc, invert) = match kind {
+                CmpKind::Eq => (FloatCC::Equal, false),
+                CmpKind::Ne => (FloatCC::Equal, true),
+                CmpKind::Lt => (FloatCC::LessThan, false),
+                CmpKind::Le => (FloatCC::GreaterThan, true),
+                CmpKind::Gt => (FloatCC::GreaterThan, false),
+                CmpKind::Ge => (FloatCC::LessThan, true),
+            };
+            let cmp = self.builder.ins().fcmp(cc, a, b);
+            let flag = self.builder.ins().uextend(types::I64, cmp);
+            let val = if invert {
+                let zero = self.builder.ins().icmp_imm_s(IntCC::Equal, flag, 0);
+                self.builder.ins().uextend(types::I64, zero)
+            } else {
+                flag
+            };
+            self.push_stack(val)
         } else {
-            self.builder.ins().srem(lhs, rhs)
+            let cc = match kind {
+                CmpKind::Eq => IntCC::Equal,
+                CmpKind::Ne => IntCC::NotEqual,
+                CmpKind::Lt => IntCC::SignedLessThan,
+                CmpKind::Le => IntCC::SignedLessThanOrEqual,
+                CmpKind::Gt => IntCC::SignedGreaterThan,
+                CmpKind::Ge => IntCC::SignedGreaterThanOrEqual,
+            };
+            let cmp = self.builder.ins().icmp(cc, lhs, rhs);
+            let val = self.builder.ins().uextend(types::I64, cmp);
+            self.push_stack(val)
+        }
+    }
+
+    fn divmod(&mut self, is_mod: bool) -> Result<(), JitError> {
+        let rhs = self.pop_stack()?;
+        let lhs = self.pop_stack()?;
+        let val = if self.float_ops.contains(&self.current_ip) {
+            let a = self.as_f64(lhs);
+            let b = self.as_f64(rhs);
+            let zero = self.builder.ins().f64const(0.0f64);
+            let is_zero = self.builder.ins().fcmp(FloatCC::Equal, b, zero);
+            self.builder
+                .ins()
+                .trapnz(is_zero, TrapCode::INTEGER_DIVISION_BY_ZERO);
+            let res = self.builder.ins().fdiv(a, b);
+            self.as_i64(res)
+        } else {
+            let is_zero = self.builder.ins().icmp_imm_s(IntCC::Equal, rhs, 0);
+            self.builder
+                .ins()
+                .trapnz(is_zero, TrapCode::INTEGER_DIVISION_BY_ZERO);
+
+            let is_min = self.builder.ins().icmp_imm_s(IntCC::Equal, lhs, i64::MIN);
+            let is_neg1 = self.builder.ins().icmp_imm_s(IntCC::Equal, rhs, -1);
+            let overflow = self.builder.ins().band(is_min, is_neg1);
+            self.builder
+                .ins()
+                .trapnz(overflow, TrapCode::INTEGER_OVERFLOW);
+
+            if is_mod {
+                self.builder.ins().srem(lhs, rhs)
+            } else {
+                self.builder.ins().sdiv(lhs, rhs)
+            }
         };
         self.push_stack(val)
     }
@@ -453,6 +904,28 @@ impl<'a> Translator<'a> {
 pub struct Jit {
     module: JITModule,
     main_id: cranelift_module::FuncId,
+    main_float: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum MainValue {
+    Int(i64),
+    Float(f64),
+}
+
+impl fmt::Display for MainValue {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            MainValue::Int(v) => write!(f, "{}", v),
+            MainValue::Float(v) => {
+                if v.fract() == 0.0 {
+                    write!(f, "{:.1}", v)
+                } else {
+                    write!(f, "{}", v)
+                }
+            }
+        }
+    }
 }
 
 fn infer_arities(program: &Program) -> Result<BTreeMap<String, u16>, JitError> {
@@ -499,6 +972,7 @@ impl Jit {
         }
 
         let arities = infer_arities(program)?;
+        let type_info = infer_types(program)?;
 
         let mut func_ids: BTreeMap<String, cranelift_module::FuncId> = BTreeMap::new();
         for name in program.functions.keys() {
@@ -537,6 +1011,11 @@ impl Jit {
                 }
             }
 
+            let float_ops = match type_info.funcs.get(name) {
+                Some(info) => info.float_ops.clone(),
+                None => BTreeSet::new(),
+            };
+
             let mut func_ctx = FunctionBuilderContext::new();
 
             let mut translator = Translator::new(
@@ -544,6 +1023,7 @@ impl Jit {
                 func.slots,
                 argc,
                 func_refs,
+                float_ops,
             );
             translator.translate(&func.code)?;
             translator.finish(frontend_config);
@@ -555,13 +1035,30 @@ impl Jit {
         module.finalize_definitions()?;
 
         let main_id = func_ids["main"];
-        Ok(Self { module, main_id })
+        Ok(Self {
+            module,
+            main_id,
+            main_float: type_info.main_float,
+        })
+    }
+
+    pub fn main_returns_float(&self) -> bool {
+        self.main_float
     }
 
     pub fn run_main(&mut self) -> i64 {
         let code = self.module.get_finalized_function(self.main_id);
         let func: extern "C" fn() -> i64 = unsafe { std::mem::transmute(code) };
         func()
+    }
+
+    pub fn run_main_value(&mut self) -> MainValue {
+        let bits = self.run_main();
+        if self.main_float {
+            MainValue::Float(f64::from_bits(bits as u64))
+        } else {
+            MainValue::Int(bits)
+        }
     }
 }
 
@@ -603,6 +1100,26 @@ mod tests {
         match result {
             Value::Int(v) => v,
             _ => panic!("expected int, got {:?}", result),
+        }
+    }
+
+    fn run_vm_float(source: &str) -> f64 {
+        let program = compile_source(source);
+        let result = run(&program, &VmOptions::default()).unwrap();
+        match result {
+            Value::Float(v) => v,
+            _ => panic!("expected float, got {:?}", result),
+        }
+    }
+
+    fn jit_float(source: &str) -> f64 {
+        let program = compile_source(source);
+        assert!(is_jittable(&program));
+        let mut jit = Jit::compile(&program).unwrap();
+        assert!(jit.main_returns_float());
+        match jit.run_main_value() {
+            MainValue::Float(v) => v,
+            other => panic!("expected float, got {:?}", other),
         }
     }
 
@@ -706,5 +1223,65 @@ mod tests {
         assert!(is_jittable(&program));
         let mut jit = Jit::compile(&program).unwrap();
         assert_eq!(jit.run_main(), 26);
+    }
+
+    #[test]
+    fn jit_float_add() {
+        let source = "fn main() -> float { 1.5 + 2.5 }";
+        assert_eq!(jit_float(source), run_vm_float(source));
+        assert_eq!(jit_float(source), 4.0);
+    }
+
+    #[test]
+    fn jit_float_sub_mul() {
+        let source = "fn main() -> float { (5.0 - 8.0) * -2.0 }";
+        assert_eq!(jit_float(source), run_vm_float(source));
+        assert_eq!(jit_float(source), 6.0);
+    }
+
+    #[test]
+    fn jit_float_div() {
+        let source = "fn main() -> float { 7.0 / 2.0 }";
+        assert_eq!(jit_float(source), run_vm_float(source));
+        assert_eq!(jit_float(source), 3.5);
+    }
+
+    #[test]
+    fn jit_float_neg() {
+        let source = "fn main() -> float { -3.5 }";
+        assert_eq!(jit_float(source), run_vm_float(source));
+        assert_eq!(jit_float(source), -3.5);
+    }
+
+    #[test]
+    fn jit_float_local() {
+        let source = "fn main() -> float { let x: float = 1.25; x * 2.0 }";
+        assert_eq!(jit_float(source), run_vm_float(source));
+        assert_eq!(jit_float(source), 2.5);
+    }
+
+    #[test]
+    fn jit_float_call() {
+        let source = "fn half(x: float) -> float { x / 2.0 } fn main() -> float { half(5.0) }";
+        assert_eq!(jit_float(source), run_vm_float(source));
+        assert_eq!(jit_float(source), 2.5);
+    }
+
+    #[test]
+    fn jit_float_compare() {
+        let source = "fn main() -> int { if 1.5 < 2.5 { 1 } else { 0 } }";
+        let program = compile_source(source);
+        assert!(is_jittable(&program));
+        let mut jit = Jit::compile(&program).unwrap();
+        assert_eq!(jit.run_main(), run_vm(source));
+        assert_eq!(jit.run_main(), 1);
+    }
+
+    #[test]
+    fn jit_float_display() {
+        let source = "fn main() -> float { 6.0 / 2.0 }";
+        let program = compile_source(source);
+        let mut jit = Jit::compile(&program).unwrap();
+        assert_eq!(jit.run_main_value().to_string(), "3.0");
     }
 }

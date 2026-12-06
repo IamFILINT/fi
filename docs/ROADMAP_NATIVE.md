@@ -2,11 +2,11 @@
 
 ## Current state: VM + JIT
 
-Fi executes via a bytecode VM (`fi-vm`) by default, with a Cranelift JIT (`fi-jit`) fast path for integer/bool programs (including arithmetic, control flow, Div/Mod, and direct function calls) and standalone native executables. Source is lexed, parsed, type-checked, and lowered to FIBC (Fi Bytecode) IR.
+Fi executes via a bytecode VM (`fi-vm`) by default, with a Cranelift JIT (`fi-jit`) fast path for integer/bool/float programs (including arithmetic, control flow, Div/Mod, float arithmetic, and direct function calls) and standalone native executables. Source is lexed, parsed, type-checked, and lowered to FIBC (Fi Bytecode) IR.
 
 ```
 .fi source → lexer → parser → typeck → codegen → FIBC ─┬─→ VM (default, full semantics)
-                                                         └─→ Cranelift JIT (--jit, integer/bool)
+                                                         └─→ Cranelift JIT (--jit, integer/bool/float)
 ```
 
 ## Milestones
@@ -21,10 +21,10 @@ Fi executes via a bytecode VM (`fi-vm`) by default, with a Cranelift JIT (`fi-ji
 
 ### M2: Cranelift JIT (done)
 
-- Replace the VM dispatch loop with Cranelift-generated machine code for integer/bool programs (arithmetic, comparisons, control flow, Div/Mod, direct function calls).
+- Replace the VM dispatch loop with Cranelift-generated machine code for integer/bool/float programs (arithmetic, comparisons, control flow, Div/Mod, float arithmetic, direct function calls).
 - VM fallback for unsupported ops (agents, prompts, tensors, strings, etc.).
 - Automatic fallback: `fi run --jit` tries JIT; on unsupported or compilation error, falls back to VM.
-- CI step validates JIT matches VM on arithmetic, if/else, bool and/or, neg/mul, Div/Mod, calls, and bytecode exec round-trip.
+- CI step validates JIT matches VM on arithmetic, if/else, bool and/or, neg/mul, Div/Mod, float arithmetic, calls, and bytecode exec round-trip.
 
 **Exit criteria:** `fi run --jit` flag works with automatic VM fallback; JIT tests pass in CI.
 
