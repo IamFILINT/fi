@@ -439,7 +439,7 @@ impl<'a> Translator<'a> {
             args.push(self.pop_stack()?);
         }
         args.reverse();
-        let call = self.builder.ins().call(*func_ref, &args);
+        let call = self.builder.ins().call(func_ref, &args);
         let results = self.builder.inst_results(call);
         self.push_stack(results[0])
     }
