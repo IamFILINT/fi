@@ -218,7 +218,7 @@ impl<'a> Translator<'a> {
         let block_params = self.builder.block_params(entry).to_vec();
         for i in 0..self.slots {
             let var = self.builder.declare_var(types::I64);
-            let init = if (i as u16) < self.argc {
+            let init = if i < self.argc {
                 block_params[i as usize]
             } else {
                 self.builder.ins().iconst(types::I64, 0)
