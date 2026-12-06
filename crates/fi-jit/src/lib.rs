@@ -429,7 +429,7 @@ impl<'a> Translator<'a> {
     }
 
     fn compile_call(&mut self, name: &str, argc: u16) -> Result<(), JitError> {
-        let func_ref = self
+        let func_ref = *self
             .func_refs
             .get(name)
             .ok_or_else(|| JitError::UnsupportedOp(format!("unknown function {}", name)))?;
