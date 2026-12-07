@@ -13,9 +13,9 @@ use inkwell::context::Context;
 use inkwell::targets::{
     CodeModel, FileType, InitializationConfig, RelocMode, Target, TargetMachine,
 };
-use inkwell::types::{BasicMetadataTypeEnum, IntType};
+use inkwell::types::{BasicMetadataTypeEnum, BasicType, BasicTypeEnum, FloatType, IntType};
 use inkwell::values::{BasicMetadataValueEnum, FunctionValue, IntValue, PointerValue};
-use inkwell::IntPredicate;
+use inkwell::{FloatPredicate, IntPredicate};
 
 #[derive(Debug)]
 pub enum AotError {
@@ -46,31 +46,60 @@ impl fmt::Display for AotError {
 
 impl std::error::Error for AotError {}
 
-const RUNTIME_C: &str = r#"#include <stdio.h>
+const RUNTIME_C: &str = r#"#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+
+static void fi_print_double(double value) {
+    if (value == trunc(value)) {
+        printf("%.1f\n", value);
+        return;
+    }
+    for (int precision = 1; precision <= 17; precision++) {
+        char buffer[64];
+        snprintf(buffer, sizeof buffer, "%.*g", precision, value);
+        if (strtod(buffer, NULL) == value) {
+            printf("%s\n", buffer);
+            return;
+        }
+    }
+    printf("%.17g\n", value);
+}
 
 void fi_print(long long value) {
     printf("%lld\n", value);
 }
 
-extern long long fi_main(void);
-
-int main(void) {
-    printf("%lld\n", fi_main());
-    return 0;
+void fi_print_f64(double value) {
+    fi_print_double(value);
 }
 "#;
+
+fn runtime_source(main_float: bool) -> String {
+    let main = if main_float {
+        "extern double fi_main(void);\n\nint main(void) {\n    fi_print_double(fi_main());\n    return 0;\n}\n"
+    } else {
+        "extern long long fi_main(void);\n\nint main(void) {\n    printf(\"%lld\\n\", fi_main());\n    return 0;\n}\n"
+    };
+    format!("{}{}", RUNTIME_C, main)
+}
 
 pub fn compile_executable(program: &Program, output: &Path) -> Result<(), AotError> {
     let dir = temp_dir();
     fs::create_dir_all(&dir).map_err(|e| AotError::Io(e.to_string()))?;
     let object = dir.join("program.o");
     let stub = dir.join("runtime.c");
+    let main_float = infer_types(program)?
+        .funcs
+        .get("main")
+        .map(|info| info.ret == Ty::Float)
+        .unwrap_or(false);
 
     if let Err(error) = compile_object(program, &object) {
         let _ = fs::remove_dir_all(&dir);
         return Err(error);
     }
-    fs::write(&stub, RUNTIME_C).map_err(|e| AotError::Io(e.to_string()))?;
+    fs::write(&stub, runtime_source(main_float)).map_err(|e| AotError::Io(e.to_string()))?;
 
     let cc = env::var("CC").unwrap_or_else(|_| "cc".to_string());
     let status = Command::new(&cc)
@@ -98,20 +127,33 @@ pub fn compile_object(program: &Program, output: &Path) -> Result<(), AotError> 
     let module = context.create_module("fi_aot");
     let builder = context.create_builder();
     let i64_type = context.i64_type();
+    let f64_type = context.f64_type();
     let void_type = context.void_type();
 
     let print_type = void_type.fn_type(&[i64_type.into()], false);
     let print_fn = module.add_function("fi_print", print_type, None);
+    let print_f64_type = void_type.fn_type(&[f64_type.into()], false);
+    let print_f64_fn = module.add_function("fi_print_f64", print_f64_type, None);
 
     let arities = infer_arities(program)?;
+    let type_info = infer_types(program)?;
     let mut names: Vec<&String> = program.functions.keys().collect();
     names.sort();
 
     let mut symbols: BTreeMap<String, FunctionValue> = BTreeMap::new();
     for (index, name) in names.iter().enumerate() {
         let argc = *arities.get(name.as_str()).unwrap_or(&0);
-        let params: Vec<BasicMetadataTypeEnum> = (0..argc).map(|_| i64_type.into()).collect();
-        let fn_type = i64_type.fn_type(&params, false);
+        let info = type_info
+            .funcs
+            .get(name.as_str())
+            .ok_or_else(|| AotError::UnsupportedOp(format!("unknown function {}", name)))?;
+        let params: Vec<BasicMetadataTypeEnum> = (0..argc)
+            .map(|i| {
+                let ty = info.slots.get(i as usize).copied().unwrap_or(Ty::Int);
+                llvm_type(ty, i64_type, f64_type).into()
+            })
+            .collect();
+        let fn_type = llvm_type(info.ret, i64_type, f64_type).fn_type(&params, false);
         let symbol = if name.as_str() == "main" {
             "fi_main".to_string()
         } else {
@@ -141,14 +183,19 @@ pub fn compile_object(program: &Program, output: &Path) -> Result<(), AotError> 
     for (name, function) in &program.functions {
         let llvm_fn = symbols[name];
         let argc = *arities.get(name).unwrap_or(&0);
+        let info = &type_info.funcs[name];
+        let starts = &type_info.starts[name];
         let translator = Translator {
             context: &context,
             builder: &builder,
             i64_type,
+            f64_type,
             print_fn,
+            print_f64_fn,
             symbols: &symbols,
+            func_types: &type_info.funcs,
         };
-        translator.translate(llvm_fn, function, argc)?;
+        translator.translate(llvm_fn, function, argc, info, starts)?;
     }
 
     module
@@ -164,8 +211,22 @@ struct Translator<'ctx, 'map> {
     context: &'ctx Context,
     builder: &'map Builder<'ctx>,
     i64_type: IntType<'ctx>,
+    f64_type: FloatType<'ctx>,
     print_fn: FunctionValue<'ctx>,
+    print_f64_fn: FunctionValue<'ctx>,
     symbols: &'map BTreeMap<String, FunctionValue<'ctx>>,
+    func_types: &'map BTreeMap<String, FuncTypes>,
+}
+
+fn llvm_type<'ctx>(
+    ty: Ty,
+    i64_type: IntType<'ctx>,
+    f64_type: FloatType<'ctx>,
+) -> BasicTypeEnum<'ctx> {
+    match ty {
+        Ty::Float => f64_type.into(),
+        Ty::Unknown | Ty::Int => i64_type.into(),
+    }
 }
 
 impl<'ctx, 'map> Translator<'ctx, 'map> {
@@ -174,6 +235,8 @@ impl<'ctx, 'map> Translator<'ctx, 'map> {
         llvm_fn: FunctionValue<'ctx>,
         function: &IrFunction,
         argc: u16,
+        info: &FuncTypes,
+        starts: &BTreeMap<usize, Vec<Ty>>,
     ) -> Result<(), AotError> {
         let (targets, start_depths, max_depth) = analyze_stack(&function.code)?;
         if function.code.is_empty() {
@@ -201,10 +264,16 @@ impl<'ctx, 'map> Translator<'ctx, 'map> {
                 .builder
                 .build_alloca(self.i64_type, &format!("slot{}", slot));
             let init = if slot < argc as usize {
-                llvm_fn
-                    .get_nth_param(slot as u32)
-                    .ok_or_else(|| AotError::UnsupportedOp(format!("missing parameter {}", slot)))?
-                    .into_int_value()
+                let param = llvm_fn.get_nth_param(slot as u32).ok_or_else(|| {
+                    AotError::UnsupportedOp(format!("missing parameter {}", slot))
+                })?;
+                if info.slots.get(slot).copied() == Some(Ty::Float) {
+                    self.builder
+                        .build_bitcast(param.into_float_value(), self.i64_type, "pbits")
+                        .into_int_value()
+                } else {
+                    param.into_int_value()
+                }
             } else {
                 self.i64_type.const_int(0, false)
             };
@@ -225,6 +294,7 @@ impl<'ctx, 'map> Translator<'ctx, 'map> {
         self.builder.build_unconditional_branch(blocks[&0]);
 
         let mut depth = 0usize;
+        let mut stack_tys: Vec<Ty> = Vec::new();
         let mut terminated = false;
 
         for (ip, op) in function.code.iter().enumerate() {
@@ -236,12 +306,16 @@ impl<'ctx, 'map> Translator<'ctx, 'map> {
                 if let Some(&start) = start_depths.get(&ip) {
                     depth = start;
                 }
+                if let Some(types) = starts.get(&ip) {
+                    stack_tys = types.clone();
+                }
                 terminated = false;
             } else if terminated {
                 let orphan = self
                     .context
                     .append_basic_block(llvm_fn, &format!("dead{}", ip));
                 self.builder.position_at_end(orphan);
+                stack_tys.clear();
                 terminated = false;
             }
 
@@ -251,7 +325,9 @@ impl<'ctx, 'map> Translator<'ctx, 'map> {
                         self.builder,
                         &stack_ptrs,
                         &mut depth,
+                        &mut stack_tys,
                         ip,
+                        Ty::Int,
                         self.i64_type.const_int(*value as u64, true),
                     )?;
                 }
@@ -261,14 +337,22 @@ impl<'ctx, 'map> Translator<'ctx, 'map> {
                         self.builder,
                         &stack_ptrs,
                         &mut depth,
+                        &mut stack_tys,
                         ip,
+                        Ty::Int,
                         self.i64_type.const_int(raw, false),
                     )?;
                 }
-                Op::Push(IrValue::Float(_)) => {
-                    return Err(AotError::UnsupportedOp(
-                        "float values in the LLVM AOT backend".to_string(),
-                    ));
+                Op::Push(IrValue::Float(value)) => {
+                    push(
+                        self.builder,
+                        &stack_ptrs,
+                        &mut depth,
+                        &mut stack_tys,
+                        ip,
+                        Ty::Float,
+                        self.i64_type.const_int(value.to_bits(), false),
+                    )?;
                 }
                 Op::Push(value) => {
                     return Err(AotError::UnsupportedOp(format!("{:?}", value)));
@@ -278,101 +362,222 @@ impl<'ctx, 'map> Translator<'ctx, 'map> {
                         AotError::UnsupportedOp(format!("slot {} out of range", slot))
                     })?;
                     let value = self.builder.build_load(ptr, "load").into_int_value();
-                    push(self.builder, &stack_ptrs, &mut depth, ip, value)?;
+                    let ty = info.slots.get(*slot as usize).copied().unwrap_or(Ty::Int);
+                    push(
+                        self.builder,
+                        &stack_ptrs,
+                        &mut depth,
+                        &mut stack_tys,
+                        ip,
+                        ty,
+                        value,
+                    )?;
                 }
                 Op::Store(slot) => {
-                    let value = pop(self.builder, &stack_ptrs, &mut depth, ip)?;
+                    let (_, value) =
+                        pop(self.builder, &stack_ptrs, &mut depth, &mut stack_tys, ip)?;
                     let ptr = *slot_ptrs.get(*slot as usize).ok_or_else(|| {
                         AotError::UnsupportedOp(format!("slot {} out of range", slot))
                     })?;
                     self.builder.build_store(ptr, value);
                 }
                 Op::Pop => {
-                    pop(self.builder, &stack_ptrs, &mut depth, ip)?;
+                    pop(self.builder, &stack_ptrs, &mut depth, &mut stack_tys, ip)?;
                 }
-                Op::Add => binop(self.builder, &stack_ptrs, &mut depth, ip, |b, l, r| {
-                    b.build_int_add(l, r, "add")
-                })?,
-                Op::Sub => binop(self.builder, &stack_ptrs, &mut depth, ip, |b, l, r| {
-                    b.build_int_sub(l, r, "sub")
-                })?,
-                Op::Mul => binop(self.builder, &stack_ptrs, &mut depth, ip, |b, l, r| {
-                    b.build_int_mul(l, r, "mul")
-                })?,
-                Op::Div => binop(self.builder, &stack_ptrs, &mut depth, ip, |b, l, r| {
-                    b.build_int_signed_div(l, r, "div")
-                })?,
-                Op::Mod => binop(self.builder, &stack_ptrs, &mut depth, ip, |b, l, r| {
-                    b.build_int_signed_rem(l, r, "mod")
-                })?,
+                Op::Add => arith_binop(
+                    self.builder,
+                    self.i64_type,
+                    self.f64_type,
+                    &info.float_ops,
+                    &stack_ptrs,
+                    &mut depth,
+                    &mut stack_tys,
+                    ip,
+                    ArithKind::Add,
+                )?,
+                Op::Sub => arith_binop(
+                    self.builder,
+                    self.i64_type,
+                    self.f64_type,
+                    &info.float_ops,
+                    &stack_ptrs,
+                    &mut depth,
+                    &mut stack_tys,
+                    ip,
+                    ArithKind::Sub,
+                )?,
+                Op::Mul => arith_binop(
+                    self.builder,
+                    self.i64_type,
+                    self.f64_type,
+                    &info.float_ops,
+                    &stack_ptrs,
+                    &mut depth,
+                    &mut stack_tys,
+                    ip,
+                    ArithKind::Mul,
+                )?,
+                Op::Div => arith_binop(
+                    self.builder,
+                    self.i64_type,
+                    self.f64_type,
+                    &info.float_ops,
+                    &stack_ptrs,
+                    &mut depth,
+                    &mut stack_tys,
+                    ip,
+                    ArithKind::Div,
+                )?,
+                Op::Mod => {
+                    if info.float_ops.contains(&ip) {
+                        return Err(AotError::UnsupportedOp(
+                            "float remainder not supported".to_string(),
+                        ));
+                    }
+                    binop(
+                        self.builder,
+                        &stack_ptrs,
+                        &mut depth,
+                        &mut stack_tys,
+                        ip,
+                        |b, l, r| b.build_int_signed_rem(l, r, "mod"),
+                    )?;
+                }
                 Op::Neg => {
-                    let value = pop(self.builder, &stack_ptrs, &mut depth, ip)?;
-                    let neg = self.builder.build_int_neg(value, "neg");
-                    push(self.builder, &stack_ptrs, &mut depth, ip, neg)?;
+                    let (ty, value) =
+                        pop(self.builder, &stack_ptrs, &mut depth, &mut stack_tys, ip)?;
+                    if info.float_ops.contains(&ip) {
+                        let float = self
+                            .builder
+                            .build_bitcast(value, self.f64_type, "asf64")
+                            .into_float_value();
+                        let neg = self.builder.build_float_neg(float, "fneg");
+                        let bits = self
+                            .builder
+                            .build_bitcast(neg, self.i64_type, "asbits")
+                            .into_int_value();
+                        push(
+                            self.builder,
+                            &stack_ptrs,
+                            &mut depth,
+                            &mut stack_tys,
+                            ip,
+                            Ty::Float,
+                            bits,
+                        )?;
+                    } else {
+                        let neg = self.builder.build_int_neg(value, "neg");
+                        push(
+                            self.builder,
+                            &stack_ptrs,
+                            &mut depth,
+                            &mut stack_tys,
+                            ip,
+                            ty,
+                            neg,
+                        )?;
+                    }
                 }
                 Op::Not => {
-                    let value = pop(self.builder, &stack_ptrs, &mut depth, ip)?;
+                    let (_, value) =
+                        pop(self.builder, &stack_ptrs, &mut depth, &mut stack_tys, ip)?;
                     let zero = self.i64_type.const_int(0, false);
                     let cmp = self
                         .builder
                         .build_int_compare(IntPredicate::EQ, value, zero, "not");
                     let flag = self.builder.build_int_z_extend(cmp, self.i64_type, "notz");
-                    push(self.builder, &stack_ptrs, &mut depth, ip, flag)?;
+                    push(
+                        self.builder,
+                        &stack_ptrs,
+                        &mut depth,
+                        &mut stack_tys,
+                        ip,
+                        Ty::Int,
+                        flag,
+                    )?;
                 }
                 Op::Eq => cmp_binop(
                     self.builder,
                     self.i64_type,
+                    self.f64_type,
+                    &info.float_ops,
                     &stack_ptrs,
                     &mut depth,
+                    &mut stack_tys,
                     ip,
-                    IntPredicate::EQ,
+                    CmpKind::Eq,
                 )?,
                 Op::Ne => cmp_binop(
                     self.builder,
                     self.i64_type,
+                    self.f64_type,
+                    &info.float_ops,
                     &stack_ptrs,
                     &mut depth,
+                    &mut stack_tys,
                     ip,
-                    IntPredicate::NE,
+                    CmpKind::Ne,
                 )?,
                 Op::Lt => cmp_binop(
                     self.builder,
                     self.i64_type,
+                    self.f64_type,
+                    &info.float_ops,
                     &stack_ptrs,
                     &mut depth,
+                    &mut stack_tys,
                     ip,
-                    IntPredicate::SLT,
+                    CmpKind::Lt,
                 )?,
                 Op::Le => cmp_binop(
                     self.builder,
                     self.i64_type,
+                    self.f64_type,
+                    &info.float_ops,
                     &stack_ptrs,
                     &mut depth,
+                    &mut stack_tys,
                     ip,
-                    IntPredicate::SLE,
+                    CmpKind::Le,
                 )?,
                 Op::Gt => cmp_binop(
                     self.builder,
                     self.i64_type,
+                    self.f64_type,
+                    &info.float_ops,
                     &stack_ptrs,
                     &mut depth,
+                    &mut stack_tys,
                     ip,
-                    IntPredicate::SGT,
+                    CmpKind::Gt,
                 )?,
                 Op::Ge => cmp_binop(
                     self.builder,
                     self.i64_type,
+                    self.f64_type,
+                    &info.float_ops,
                     &stack_ptrs,
                     &mut depth,
+                    &mut stack_tys,
                     ip,
-                    IntPredicate::SGE,
+                    CmpKind::Ge,
                 )?,
-                Op::And => binop(self.builder, &stack_ptrs, &mut depth, ip, |b, l, r| {
-                    b.build_and(l, r, "and")
-                })?,
-                Op::Or => binop(self.builder, &stack_ptrs, &mut depth, ip, |b, l, r| {
-                    b.build_or(l, r, "or")
-                })?,
+                Op::And => binop(
+                    self.builder,
+                    &stack_ptrs,
+                    &mut depth,
+                    &mut stack_tys,
+                    ip,
+                    |b, l, r| b.build_and(l, r, "and"),
+                )?,
+                Op::Or => binop(
+                    self.builder,
+                    &stack_ptrs,
+                    &mut depth,
+                    &mut stack_tys,
+                    ip,
+                    |b, l, r| b.build_or(l, r, "or"),
+                )?,
                 Op::Jump(target) => {
                     self.builder.build_unconditional_branch(blocks[target]);
                     terminated = true;
@@ -384,7 +589,8 @@ impl<'ctx, 'map> Translator<'ctx, 'map> {
                         ));
                     }
                     let fallthrough = blocks[&(ip + 1)];
-                    let condition = pop(self.builder, &stack_ptrs, &mut depth, ip)?;
+                    let (_, condition) =
+                        pop(self.builder, &stack_ptrs, &mut depth, &mut stack_tys, ip)?;
                     let zero = self.i64_type.const_int(0, false);
                     let is_zero =
                         self.builder
@@ -401,37 +607,109 @@ impl<'ctx, 'map> Translator<'ctx, 'map> {
                                 argc
                             )));
                         }
-                        let argument = pop(self.builder, &stack_ptrs, &mut depth, ip)?;
-                        self.builder
-                            .build_call(self.print_fn, &[argument.into()], "");
+                        let (ty, argument) =
+                            pop(self.builder, &stack_ptrs, &mut depth, &mut stack_tys, ip)?;
+                        if ty == Ty::Float {
+                            let float = self
+                                .builder
+                                .build_bitcast(argument, self.f64_type, "asf64")
+                                .into_float_value();
+                            self.builder
+                                .build_call(self.print_f64_fn, &[float.into()], "");
+                        } else {
+                            self.builder
+                                .build_call(self.print_fn, &[argument.into()], "");
+                        }
                         push(
                             self.builder,
                             &stack_ptrs,
                             &mut depth,
+                            &mut stack_tys,
                             ip,
+                            Ty::Int,
                             self.i64_type.const_int(0, false),
                         )?;
                     } else {
                         let callee = self.symbols.get(name).ok_or_else(|| {
                             AotError::UnsupportedOp(format!("unknown function {}", name))
                         })?;
-                        let mut args: Vec<BasicMetadataValueEnum> =
+                        let callee_info = self.func_types.get(name).ok_or_else(|| {
+                            AotError::UnsupportedOp(format!("unknown function {}", name))
+                        })?;
+                        let mut args: Vec<(Ty, IntValue<'ctx>)> =
                             Vec::with_capacity(*argc as usize);
                         for _ in 0..*argc {
-                            args.push(pop(self.builder, &stack_ptrs, &mut depth, ip)?.into());
+                            args.push(pop(
+                                self.builder,
+                                &stack_ptrs,
+                                &mut depth,
+                                &mut stack_tys,
+                                ip,
+                            )?);
                         }
                         args.reverse();
-                        let call = self.builder.build_call(*callee, &args, "call");
-                        let result = match call.try_as_basic_value().left() {
-                            Some(value) => value.into_int_value(),
-                            None => self.i64_type.const_int(0, false),
-                        };
-                        push(self.builder, &stack_ptrs, &mut depth, ip, result)?;
+                        let mut llvm_args: Vec<BasicMetadataValueEnum> =
+                            Vec::with_capacity(args.len());
+                        for (i, (_, bits)) in args.iter().enumerate() {
+                            let expected = callee_info.slots.get(i).copied().unwrap_or(Ty::Int);
+                            if expected == Ty::Float {
+                                let float = self
+                                    .builder
+                                    .build_bitcast(*bits, self.f64_type, "argf64")
+                                    .into_float_value();
+                                llvm_args.push(float.into());
+                            } else {
+                                llvm_args.push((*bits).into());
+                            }
+                        }
+                        let call = self.builder.build_call(*callee, &llvm_args, "call");
+                        if callee_info.ret == Ty::Float {
+                            let float = match call.try_as_basic_value().left() {
+                                Some(value) => value.into_float_value(),
+                                None => self.f64_type.const_float(0.0),
+                            };
+                            let bits = self
+                                .builder
+                                .build_bitcast(float, self.i64_type, "retbits")
+                                .into_int_value();
+                            push(
+                                self.builder,
+                                &stack_ptrs,
+                                &mut depth,
+                                &mut stack_tys,
+                                ip,
+                                Ty::Float,
+                                bits,
+                            )?;
+                        } else {
+                            let value = match call.try_as_basic_value().left() {
+                                Some(value) => value.into_int_value(),
+                                None => self.i64_type.const_int(0, false),
+                            };
+                            push(
+                                self.builder,
+                                &stack_ptrs,
+                                &mut depth,
+                                &mut stack_tys,
+                                ip,
+                                Ty::Int,
+                                value,
+                            )?;
+                        }
                     }
                 }
                 Op::Ret => {
-                    let value = pop(self.builder, &stack_ptrs, &mut depth, ip)?;
-                    self.builder.build_return(Some(&value));
+                    let (ty, value) =
+                        pop(self.builder, &stack_ptrs, &mut depth, &mut stack_tys, ip)?;
+                    if ty == Ty::Float || info.ret == Ty::Float {
+                        let float = self
+                            .builder
+                            .build_bitcast(value, self.f64_type, "asf64")
+                            .into_float_value();
+                        self.builder.build_return(Some(&float));
+                    } else {
+                        self.builder.build_return(Some(&value));
+                    }
                     terminated = true;
                 }
                 other => {
@@ -447,15 +725,44 @@ impl<'ctx, 'map> Translator<'ctx, 'map> {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Ty {
+    Unknown,
+    Int,
+    Float,
+}
+
+#[derive(Clone, Copy)]
+enum ArithKind {
+    Add,
+    Sub,
+    Mul,
+    Div,
+}
+
+#[derive(Clone, Copy)]
+enum CmpKind {
+    Eq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+}
+
 fn push<'ctx>(
     builder: &Builder<'ctx>,
     stack_ptrs: &[PointerValue<'ctx>],
     depth: &mut usize,
+    stack_tys: &mut Vec<Ty>,
     ip: usize,
+    ty: Ty,
     value: IntValue<'ctx>,
 ) -> Result<(), AotError> {
     let ptr = *stack_ptrs.get(*depth).ok_or(AotError::StackUnderflow(ip))?;
     builder.build_store(ptr, value);
+    stack_tys.truncate(*depth);
+    stack_tys.push(ty);
     *depth += 1;
     Ok(())
 }
@@ -464,45 +771,128 @@ fn pop<'ctx>(
     builder: &Builder<'ctx>,
     stack_ptrs: &[PointerValue<'ctx>],
     depth: &mut usize,
+    stack_tys: &mut Vec<Ty>,
     ip: usize,
-) -> Result<IntValue<'ctx>, AotError> {
+) -> Result<(Ty, IntValue<'ctx>), AotError> {
     if *depth == 0 {
         return Err(AotError::StackUnderflow(ip));
     }
     *depth -= 1;
     let ptr = stack_ptrs[*depth];
-    Ok(builder.build_load(ptr, "stk").into_int_value())
+    let ty = stack_tys.pop().unwrap_or(Ty::Int);
+    Ok((ty, builder.build_load(ptr, "stk").into_int_value()))
 }
 
 fn binop<'ctx, F>(
     builder: &Builder<'ctx>,
     stack_ptrs: &[PointerValue<'ctx>],
     depth: &mut usize,
+    stack_tys: &mut Vec<Ty>,
     ip: usize,
     apply: F,
 ) -> Result<(), AotError>
 where
     F: FnOnce(&Builder<'ctx>, IntValue<'ctx>, IntValue<'ctx>) -> IntValue<'ctx>,
 {
-    let rhs = pop(builder, stack_ptrs, depth, ip)?;
-    let lhs = pop(builder, stack_ptrs, depth, ip)?;
+    let (_, rhs) = pop(builder, stack_ptrs, depth, stack_tys, ip)?;
+    let (_, lhs) = pop(builder, stack_ptrs, depth, stack_tys, ip)?;
     let value = apply(builder, lhs, rhs);
-    push(builder, stack_ptrs, depth, ip, value)
+    push(builder, stack_ptrs, depth, stack_tys, ip, Ty::Int, value)
 }
 
+#[allow(clippy::too_many_arguments)]
+fn arith_binop<'ctx>(
+    builder: &Builder<'ctx>,
+    i64_type: IntType<'ctx>,
+    f64_type: FloatType<'ctx>,
+    float_ops: &BTreeSet<usize>,
+    stack_ptrs: &[PointerValue<'ctx>],
+    depth: &mut usize,
+    stack_tys: &mut Vec<Ty>,
+    ip: usize,
+    kind: ArithKind,
+) -> Result<(), AotError> {
+    let (_, rhs) = pop(builder, stack_ptrs, depth, stack_tys, ip)?;
+    let (_, lhs) = pop(builder, stack_ptrs, depth, stack_tys, ip)?;
+    if float_ops.contains(&ip) {
+        let a = builder
+            .build_bitcast(lhs, f64_type, "asf64")
+            .into_float_value();
+        let b = builder
+            .build_bitcast(rhs, f64_type, "asf64")
+            .into_float_value();
+        let value = match kind {
+            ArithKind::Add => builder.build_float_add(a, b, "fadd"),
+            ArithKind::Sub => builder.build_float_sub(a, b, "fsub"),
+            ArithKind::Mul => builder.build_float_mul(a, b, "fmul"),
+            ArithKind::Div => builder.build_float_div(a, b, "fdiv"),
+        };
+        let bits = builder
+            .build_bitcast(value, i64_type, "asbits")
+            .into_int_value();
+        push(builder, stack_ptrs, depth, stack_tys, ip, Ty::Float, bits)
+    } else {
+        let value = match kind {
+            ArithKind::Add => builder.build_int_add(lhs, rhs, "add"),
+            ArithKind::Sub => builder.build_int_sub(lhs, rhs, "sub"),
+            ArithKind::Mul => builder.build_int_mul(lhs, rhs, "mul"),
+            ArithKind::Div => builder.build_int_signed_div(lhs, rhs, "div"),
+        };
+        push(builder, stack_ptrs, depth, stack_tys, ip, Ty::Int, value)
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn cmp_binop<'ctx>(
     builder: &Builder<'ctx>,
     i64_type: IntType<'ctx>,
+    f64_type: FloatType<'ctx>,
+    float_ops: &BTreeSet<usize>,
     stack_ptrs: &[PointerValue<'ctx>],
     depth: &mut usize,
+    stack_tys: &mut Vec<Ty>,
     ip: usize,
-    predicate: IntPredicate,
+    kind: CmpKind,
 ) -> Result<(), AotError> {
-    let rhs = pop(builder, stack_ptrs, depth, ip)?;
-    let lhs = pop(builder, stack_ptrs, depth, ip)?;
-    let cmp = builder.build_int_compare(predicate, lhs, rhs, "cmp");
-    let value = builder.build_int_z_extend(cmp, i64_type, "cmpz");
-    push(builder, stack_ptrs, depth, ip, value)
+    let (_, rhs) = pop(builder, stack_ptrs, depth, stack_tys, ip)?;
+    let (_, lhs) = pop(builder, stack_ptrs, depth, stack_tys, ip)?;
+    let value = if float_ops.contains(&ip) {
+        let a = builder
+            .build_bitcast(lhs, f64_type, "asf64")
+            .into_float_value();
+        let b = builder
+            .build_bitcast(rhs, f64_type, "asf64")
+            .into_float_value();
+        let (predicate, invert) = match kind {
+            CmpKind::Eq => (FloatPredicate::OEQ, false),
+            CmpKind::Ne => (FloatPredicate::OEQ, true),
+            CmpKind::Lt => (FloatPredicate::OLT, false),
+            CmpKind::Le => (FloatPredicate::OGT, true),
+            CmpKind::Gt => (FloatPredicate::OGT, false),
+            CmpKind::Ge => (FloatPredicate::OLT, true),
+        };
+        let cmp = builder.build_float_compare(predicate, a, b, "fcmp");
+        let flag = builder.build_int_z_extend(cmp, i64_type, "fcmpz");
+        if invert {
+            let zero = i64_type.const_int(0, false);
+            let not = builder.build_int_compare(IntPredicate::EQ, flag, zero, "fnot");
+            builder.build_int_z_extend(not, i64_type, "fnotz")
+        } else {
+            flag
+        }
+    } else {
+        let predicate = match kind {
+            CmpKind::Eq => IntPredicate::EQ,
+            CmpKind::Ne => IntPredicate::NE,
+            CmpKind::Lt => IntPredicate::SLT,
+            CmpKind::Le => IntPredicate::SLE,
+            CmpKind::Gt => IntPredicate::SGT,
+            CmpKind::Ge => IntPredicate::SGE,
+        };
+        let cmp = builder.build_int_compare(predicate, lhs, rhs, "cmp");
+        builder.build_int_z_extend(cmp, i64_type, "cmpz")
+    };
+    push(builder, stack_ptrs, depth, stack_tys, ip, Ty::Int, value)
 }
 
 fn infer_arities(program: &Program) -> Result<BTreeMap<String, u16>, AotError> {
@@ -525,6 +915,344 @@ fn infer_arities(program: &Program) -> Result<BTreeMap<String, u16>, AotError> {
         }
     }
     Ok(arities)
+}
+
+#[derive(Clone, PartialEq, Eq, Debug)]
+struct FuncTypes {
+    slots: Vec<Ty>,
+    ret: Ty,
+    float_ops: BTreeSet<usize>,
+}
+
+struct SimResult {
+    own: FuncTypes,
+    callee_params: BTreeMap<String, Vec<Ty>>,
+    starts: BTreeMap<usize, Vec<Ty>>,
+}
+
+struct TypeInfo {
+    funcs: BTreeMap<String, FuncTypes>,
+    starts: BTreeMap<String, BTreeMap<usize, Vec<Ty>>>,
+}
+
+fn merge_ty(a: Ty, b: Ty) -> Result<Ty, AotError> {
+    match (a, b) {
+        (Ty::Unknown, other) | (other, Ty::Unknown) => Ok(other),
+        (Ty::Int, Ty::Int) => Ok(Ty::Int),
+        (Ty::Float, Ty::Float) => Ok(Ty::Float),
+        (Ty::Int, Ty::Float) | (Ty::Float, Ty::Int) => Err(AotError::UnsupportedOp(
+            "mixed int and float types".to_string(),
+        )),
+    }
+}
+
+fn merge_into(
+    entry: &mut BTreeMap<usize, Vec<Ty>>,
+    target: usize,
+    stack: &[Ty],
+    changed: &mut bool,
+) -> Result<(), AotError> {
+    if let Some(existing) = entry.get_mut(&target) {
+        if existing.len() != stack.len() {
+            return Err(AotError::UnsupportedOp(
+                "branch stack depth mismatch".to_string(),
+            ));
+        }
+        for i in 0..stack.len() {
+            let merged = merge_ty(existing[i], stack[i])?;
+            if merged != existing[i] {
+                existing[i] = merged;
+                *changed = true;
+            }
+        }
+    } else {
+        entry.insert(target, stack.to_vec());
+        *changed = true;
+    }
+    Ok(())
+}
+
+fn simulate_function(
+    func_name: &str,
+    func: &IrFunction,
+    snapshot: &BTreeMap<String, FuncTypes>,
+) -> Result<SimResult, AotError> {
+    let base = snapshot
+        .get(func_name)
+        .ok_or_else(|| AotError::UnsupportedOp(format!("unknown function {}", func_name)))?;
+    let (targets, _, _) = analyze_stack(&func.code)?;
+
+    let mut slots = base.slots.clone();
+    let mut ret = base.ret;
+    let mut float_ops = base.float_ops.clone();
+    let mut callee_params: BTreeMap<String, Vec<Ty>> = BTreeMap::new();
+    let mut entry: BTreeMap<usize, Vec<Ty>> = BTreeMap::new();
+
+    let mut converged = false;
+    for _pass in 0..256 {
+        let mut changed = false;
+        let mut stack: Vec<Ty> = Vec::new();
+        let mut reachable = true;
+
+        for (ip, op) in func.code.iter().enumerate() {
+            if targets.contains(&ip) {
+                if let Some(existing) = entry.get_mut(&ip) {
+                    if reachable {
+                        if existing.len() != stack.len() {
+                            return Err(AotError::UnsupportedOp(format!(
+                                "stack depth mismatch at ip {}",
+                                ip
+                            )));
+                        }
+                        for i in 0..stack.len() {
+                            let merged = merge_ty(stack[i], existing[i])?;
+                            if merged != existing[i] {
+                                existing[i] = merged;
+                                changed = true;
+                            }
+                            stack[i] = merged;
+                        }
+                    } else {
+                        stack = existing.clone();
+                        reachable = true;
+                    }
+                } else if reachable {
+                    entry.insert(ip, stack.clone());
+                    changed = true;
+                }
+            }
+            if !reachable {
+                continue;
+            }
+
+            match op {
+                Op::Push(IrValue::Int(_)) | Op::Push(IrValue::Bool(_)) => stack.push(Ty::Int),
+                Op::Push(IrValue::Float(_)) => stack.push(Ty::Float),
+                Op::Load(slot) => {
+                    let index = *slot as usize;
+                    if index >= slots.len() {
+                        return Err(AotError::UnsupportedOp(format!(
+                            "slot {} out of bounds",
+                            slot
+                        )));
+                    }
+                    stack.push(slots[index]);
+                }
+                Op::Store(slot) => {
+                    let ty = stack.pop().ok_or(AotError::StackUnderflow(ip))?;
+                    let index = *slot as usize;
+                    if index >= slots.len() {
+                        return Err(AotError::UnsupportedOp(format!(
+                            "slot {} out of bounds",
+                            slot
+                        )));
+                    }
+                    let merged = merge_ty(slots[index], ty)?;
+                    if merged != slots[index] {
+                        slots[index] = merged;
+                        changed = true;
+                    }
+                }
+                Op::Pop => {
+                    stack.pop().ok_or(AotError::StackUnderflow(ip))?;
+                }
+                Op::Add | Op::Sub | Op::Mul | Op::Div => {
+                    let rhs = stack.pop().ok_or(AotError::StackUnderflow(ip))?;
+                    let lhs = stack.pop().ok_or(AotError::StackUnderflow(ip))?;
+                    let merged = merge_ty(lhs, rhs)?;
+                    if merged == Ty::Float && float_ops.insert(ip) {
+                        changed = true;
+                    }
+                    stack.push(merged);
+                }
+                Op::Mod => {
+                    let rhs = stack.pop().ok_or(AotError::StackUnderflow(ip))?;
+                    let lhs = stack.pop().ok_or(AotError::StackUnderflow(ip))?;
+                    let merged = merge_ty(lhs, rhs)?;
+                    merge_ty(merged, Ty::Int)?;
+                    stack.push(Ty::Int);
+                }
+                Op::Neg => {
+                    let ty = stack.pop().ok_or(AotError::StackUnderflow(ip))?;
+                    if ty == Ty::Float && float_ops.insert(ip) {
+                        changed = true;
+                    }
+                    stack.push(ty);
+                }
+                Op::Not => {
+                    let ty = stack.pop().ok_or(AotError::StackUnderflow(ip))?;
+                    merge_ty(ty, Ty::Int)?;
+                    stack.push(Ty::Int);
+                }
+                Op::And | Op::Or => {
+                    let rhs = stack.pop().ok_or(AotError::StackUnderflow(ip))?;
+                    let lhs = stack.pop().ok_or(AotError::StackUnderflow(ip))?;
+                    merge_ty(lhs, Ty::Int)?;
+                    merge_ty(rhs, Ty::Int)?;
+                    stack.push(Ty::Int);
+                }
+                Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge => {
+                    let rhs = stack.pop().ok_or(AotError::StackUnderflow(ip))?;
+                    let lhs = stack.pop().ok_or(AotError::StackUnderflow(ip))?;
+                    let merged = merge_ty(lhs, rhs)?;
+                    if merged == Ty::Float && float_ops.insert(ip) {
+                        changed = true;
+                    }
+                    stack.push(Ty::Int);
+                }
+                Op::Jump(target) => {
+                    merge_into(&mut entry, *target, &stack, &mut changed)?;
+                    reachable = false;
+                }
+                Op::JumpIfFalse(target) => {
+                    let cond = stack.pop().ok_or(AotError::StackUnderflow(ip))?;
+                    merge_ty(cond, Ty::Int)?;
+                    merge_into(&mut entry, *target, &stack, &mut changed)?;
+                }
+                Op::Call { name, argc } => {
+                    let mut args = Vec::with_capacity(*argc as usize);
+                    for _ in 0..*argc {
+                        args.push(stack.pop().ok_or(AotError::StackUnderflow(ip))?);
+                    }
+                    args.reverse();
+                    if name == "print" {
+                        stack.push(Ty::Int);
+                    } else if name == func_name {
+                        for (i, ty) in args.iter().enumerate() {
+                            if i < slots.len() {
+                                let merged = merge_ty(slots[i], *ty)?;
+                                if merged != slots[i] {
+                                    slots[i] = merged;
+                                    changed = true;
+                                }
+                            }
+                        }
+                        stack.push(ret);
+                    } else {
+                        let info = snapshot.get(name).ok_or_else(|| {
+                            AotError::UnsupportedOp(format!("unknown function {}", name))
+                        })?;
+                        let mut callee_slots = callee_params
+                            .get(name)
+                            .cloned()
+                            .unwrap_or_else(|| info.slots.clone());
+                        for (i, ty) in args.iter().enumerate() {
+                            if i < callee_slots.len() {
+                                callee_slots[i] = merge_ty(callee_slots[i], *ty)?;
+                            }
+                        }
+                        callee_params.insert(name.clone(), callee_slots);
+                        stack.push(info.ret);
+                    }
+                }
+                Op::Ret => {
+                    let ty = stack.pop().ok_or(AotError::StackUnderflow(ip))?;
+                    let merged = merge_ty(ret, ty)?;
+                    if merged != ret {
+                        ret = merged;
+                        changed = true;
+                    }
+                    reachable = false;
+                }
+                _ => {
+                    return Err(AotError::UnsupportedOp(format!("{:?}", op)));
+                }
+            }
+        }
+
+        if !changed {
+            converged = true;
+            break;
+        }
+    }
+
+    if !converged {
+        return Err(AotError::UnsupportedOp(
+            "type inference did not converge".to_string(),
+        ));
+    }
+
+    Ok(SimResult {
+        own: FuncTypes {
+            slots,
+            ret,
+            float_ops,
+        },
+        callee_params,
+        starts: entry,
+    })
+}
+
+fn infer_types(program: &Program) -> Result<TypeInfo, AotError> {
+    let mut infos: BTreeMap<String, FuncTypes> = BTreeMap::new();
+    for (name, func) in &program.functions {
+        infos.insert(
+            name.clone(),
+            FuncTypes {
+                slots: vec![Ty::Unknown; func.slots as usize],
+                ret: Ty::Unknown,
+                float_ops: BTreeSet::new(),
+            },
+        );
+    }
+
+    let mut converged = false;
+    for _round in 0..256 {
+        let snapshot = infos.clone();
+        let mut results: Vec<(String, SimResult)> = Vec::new();
+        for (name, func) in &program.functions {
+            let result = simulate_function(name, func, &snapshot)?;
+            results.push((name.clone(), result));
+        }
+        let mut next = snapshot.clone();
+        for (name, result) in &results {
+            next.insert(name.clone(), result.own.clone());
+        }
+        for (_name, result) in &results {
+            for (callee, callee_slots) in &result.callee_params {
+                if let Some(callee_info) = next.get_mut(callee) {
+                    for (i, ty) in callee_slots.iter().enumerate() {
+                        if i < callee_info.slots.len() {
+                            callee_info.slots[i] = merge_ty(callee_info.slots[i], *ty)?;
+                        }
+                    }
+                }
+            }
+        }
+        let changed = next != snapshot;
+        infos = next;
+        if !changed {
+            converged = true;
+            break;
+        }
+    }
+
+    if !converged {
+        return Err(AotError::UnsupportedOp(
+            "type inference did not converge".to_string(),
+        ));
+    }
+
+    let mut funcs: BTreeMap<String, FuncTypes> = BTreeMap::new();
+    for (name, mut info) in infos {
+        for slot in info.slots.iter_mut() {
+            if *slot == Ty::Unknown {
+                *slot = Ty::Int;
+            }
+        }
+        if info.ret == Ty::Unknown {
+            info.ret = Ty::Int;
+        }
+        funcs.insert(name, info);
+    }
+
+    let mut starts: BTreeMap<String, BTreeMap<usize, Vec<Ty>>> = BTreeMap::new();
+    for (name, func) in &program.functions {
+        let result = simulate_function(name, func, &funcs)?;
+        starts.insert(name.clone(), result.starts);
+    }
+
+    Ok(TypeInfo { funcs, starts })
 }
 
 fn stack_pops(op: &Op) -> usize {
@@ -702,16 +1430,51 @@ fn main() -> int effects io {
     }
 
     #[test]
-    fn aot_rejects_float_values() {
+    fn aot_executable_runs_float_math() {
         let source = r#"
 fn main() -> float {
-    1.5
+    (1.5 + 2.5) * 2.0
+}
+"#;
+        assert_eq!(run_native("float_math", source), "8.0\n");
+    }
+
+    #[test]
+    fn aot_executable_float_call_and_compare() {
+        let source = r#"
+fn half(x: float) -> float {
+    x / 2.0
+}
+
+fn main() -> float {
+    if half(5.0) < 3.0 { 1.5 } else { 2.5 }
+}
+"#;
+        assert_eq!(run_native("float_if", source), "1.5\n");
+    }
+
+    #[test]
+    fn aot_executable_prints_float() {
+        let source = r#"
+fn main() -> float effects io {
+    print(1.5);
+    2.5
+}
+"#;
+        assert_eq!(run_native("float_print", source), "1.5\n2.5\n");
+    }
+
+    #[test]
+    fn aot_rejects_float_remainder() {
+        let source = r#"
+fn main() -> float {
+    7.0 % 2.0
 }
 "#;
         let program = compile_source(source);
         let dir = temp_dir();
         fs::create_dir_all(&dir).unwrap();
-        let object = dir.join("float.o");
+        let object = dir.join("float_mod.o");
         assert!(compile_object(&program, &object).is_err());
         let _ = fs::remove_dir_all(&dir);
     }
