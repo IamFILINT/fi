@@ -1146,7 +1146,7 @@ impl<'ctx, 'map> Translator<'ctx, 'map> {
                         "",
                     );
                 }
-                Op::MakeRecord { name, fields } => {
+                Op::MakeRecord { name: _, fields } => {
                     let count = fields.len();
                     let mut values = Vec::with_capacity(count);
                     for _ in 0..count {
@@ -1203,10 +1203,7 @@ impl<'ctx, 'map> Translator<'ctx, 'map> {
                         "",
                     );
 
-                    let record = call
-                        .try_as_basic_value()
-                        .left()
-                        .ok_or_else(|| AotError::NoReturn)?;
+                    let record = call.try_as_basic_value().left().ok_or(AotError::NoReturn)?;
                     let record_bits = self.builder.build_ptr_to_int(
                         record.into_pointer_value(),
                         self.i64_type,
@@ -1234,10 +1231,7 @@ impl<'ctx, 'map> Translator<'ctx, 'map> {
                         &[record.into(), name_ptr.as_pointer_value().into()],
                         "get",
                     );
-                    let value = call
-                        .try_as_basic_value()
-                        .left()
-                        .ok_or_else(|| AotError::NoReturn)?;
+                    let value = call.try_as_basic_value().left().ok_or(AotError::NoReturn)?;
                     push(
                         self.builder,
                         &stack_ptrs,
