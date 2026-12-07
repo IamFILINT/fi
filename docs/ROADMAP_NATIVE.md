@@ -33,7 +33,7 @@ Fi executes via a bytecode VM (`fi-vm`) by default, with a Cranelift JIT (`fi-ji
 
 - `fi build --backend llvm` produces native object files / executables via LLVM.
 - First slice (`fi-llvm`, Inkwell on LLVM 14): integer/bool/float arithmetic, comparisons, control flow, direct calls, and `print` compile to a native executable through LLVM object emission plus the system linker. CI builds and runs `examples/hello.fi` natively.
-- Float remainder, records, and strings remain on the VM/JIT paths until later M3 slices.
+- Records and strings remain on the VM/JIT paths until later M3 slices.
 - Supports all primitive types, records, and functions.
 - Link against C libraries directly (no `extern "C"` prototype shim needed).
 

@@ -428,21 +428,17 @@ impl<'ctx, 'map> Translator<'ctx, 'map> {
                     ip,
                     ArithKind::Div,
                 )?,
-                Op::Mod => {
-                    if info.float_ops.contains(&ip) {
-                        return Err(AotError::UnsupportedOp(
-                            "float remainder not supported".to_string(),
-                        ));
-                    }
-                    binop(
-                        self.builder,
-                        &stack_ptrs,
-                        &mut depth,
-                        &mut stack_tys,
-                        ip,
-                        |b, l, r| b.build_int_signed_rem(l, r, "mod"),
-                    )?;
-                }
+                Op::Mod => arith_binop(
+                    self.builder,
+                    self.i64_type,
+                    self.f64_type,
+                    &info.float_ops,
+                    &stack_ptrs,
+                    &mut depth,
+                    &mut stack_tys,
+                    ip,
+                    ArithKind::Rem,
+                )?,
                 Op::Neg => {
                     let (ty, value) =
                         pop(self.builder, &stack_ptrs, &mut depth, &mut stack_tys, ip)?;
@@ -738,6 +734,7 @@ enum ArithKind {
     Sub,
     Mul,
     Div,
+    Rem,
 }
 
 #[derive(Clone, Copy)]
@@ -826,6 +823,7 @@ fn arith_binop<'ctx>(
             ArithKind::Sub => builder.build_float_sub(a, b, "fsub"),
             ArithKind::Mul => builder.build_float_mul(a, b, "fmul"),
             ArithKind::Div => builder.build_float_div(a, b, "fdiv"),
+            ArithKind::Rem => builder.build_float_rem(a, b, "frem"),
         };
         let bits = builder
             .build_bitcast(value, i64_type, "asbits")
@@ -837,6 +835,7 @@ fn arith_binop<'ctx>(
             ArithKind::Sub => builder.build_int_sub(lhs, rhs, "sub"),
             ArithKind::Mul => builder.build_int_mul(lhs, rhs, "mul"),
             ArithKind::Div => builder.build_int_signed_div(lhs, rhs, "div"),
+            ArithKind::Rem => builder.build_int_signed_rem(lhs, rhs, "mod"),
         };
         push(builder, stack_ptrs, depth, stack_tys, ip, Ty::Int, value)
     }
@@ -1069,8 +1068,10 @@ fn simulate_function(
                     let rhs = stack.pop().ok_or(AotError::StackUnderflow(ip))?;
                     let lhs = stack.pop().ok_or(AotError::StackUnderflow(ip))?;
                     let merged = merge_ty(lhs, rhs)?;
-                    merge_ty(merged, Ty::Int)?;
-                    stack.push(Ty::Int);
+                    if merged == Ty::Float && float_ops.insert(ip) {
+                        changed = true;
+                    }
+                    stack.push(merged);
                 }
                 Op::Neg => {
                     let ty = stack.pop().ok_or(AotError::StackUnderflow(ip))?;
@@ -1465,17 +1466,12 @@ fn main() -> float effects io {
     }
 
     #[test]
-    fn aot_rejects_float_remainder() {
+    fn aot_executable_float_remainder() {
         let source = r#"
 fn main() -> float {
-    7.0 % 2.0
+    7.5 % 2.0
 }
 "#;
-        let program = compile_source(source);
-        let dir = temp_dir();
-        fs::create_dir_all(&dir).unwrap();
-        let object = dir.join("float_mod.o");
-        assert!(compile_object(&program, &object).is_err());
-        let _ = fs::remove_dir_all(&dir);
+        assert_eq!(run_native("float_mod", source), "1.5\n");
     }
 }
