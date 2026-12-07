@@ -171,7 +171,7 @@ int main(void) {
             "extern long long fi_main(void);
 
 int main(void) {
-    printf(\"%lld\n\", fi_main());
+    printf(\"%lld\\n\", fi_main());
     return 0;
 }
 "
