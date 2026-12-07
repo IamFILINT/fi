@@ -1225,11 +1225,9 @@ impl<'ctx, 'map> Translator<'ctx, 'map> {
                 Op::GetField(name) => {
                     let (_, record_bits) =
                         pop(self.builder, &stack_ptrs, &mut depth, &mut stack_tys, ip)?;
-                    let record = self.builder.build_int_to_ptr(
-                        record_bits.into_int_value(),
-                        self.i8_ptr_type,
-                        "recptr",
-                    );
+                    let record =
+                        self.builder
+                            .build_int_to_ptr(record_bits, self.i8_ptr_type, "recptr");
                     let name_ptr = self.builder.build_global_string_ptr(name, "getfieldname");
                     let call = self.builder.build_call(
                         self.record_get_fn,
