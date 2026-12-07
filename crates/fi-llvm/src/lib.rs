@@ -132,7 +132,7 @@ static void fi_print_double(double value) {
 }
 
 void fi_print(long long value) {
-    printf("%lld\\n", value);
+    printf("%lld\n", value);
 }
 
 void fi_print_f64(double value) {
