@@ -43,8 +43,9 @@ missing declarations are errors, not warnings.
 ## Expressions
 
 Literals, variables, unary `-` and `!`, binary operators (arithmetic, comparison,
-`&&`, `||`), calls, `if`/`else`, blocks, tensor literals `[1.0, 2.0]`, agent blocks,
-and record field access (`value.field`). Byte sequences (`bytes`) concatenate with `+`.
+`&&`, `||`), calls, `if`/`else`, blocks, tensor literals `[1.0, 2.0]`, record literals
+(`Name { field: expr, ... }`), agent blocks, and record field access (`value.field`).
+Byte sequences (`bytes`) concatenate with `+`.
 
 Agent blocks are typed scopes for model interaction:
 
@@ -90,6 +91,12 @@ record Person {
     active: bool,
     score: float,
 }
+```
+
+Record literals construct values directly:
+
+```
+let p: Person = Person { name: "Fi", age: 1 };
 ```
 
 `schema("Person")` produces a schema value for a declared record. Inside an agent

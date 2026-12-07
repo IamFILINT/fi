@@ -164,19 +164,10 @@ record Person {
 }
 
 # construction
-let p: Person = Person {
-    name: "Alice",
-    age: 30,
-    active: true,
-    scores: [1.0, 2.0, 3.0],
-}
+let p: Person = Person { name: "Alice", age: 30, active: true, scores: [1.0, 2.0, 3.0] }
 
 # field access
 p.name
-p.age
-
-# structural equality
-p == p  # true
 ```
 
 ## Extern C ABI
