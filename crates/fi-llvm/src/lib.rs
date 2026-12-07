@@ -2264,7 +2264,7 @@ fn main() -> int {
     fn aot_executable_slices_bytes() {
         let source = r#"
 fn main() -> int effects io {
-    let b: bytes = b"abcdef"[1:4];
+    let b: bytes = b"abcdef"[1..4];
     print(b);
     0
 }
