@@ -140,11 +140,42 @@ void fi_print_f64(double value) {
 }
 "#;
 
-fn runtime_source(main_float: bool) -> String {
-    let main = if main_float {
-        "extern double fi_main(void);\n\nint main(void) {\n    fi_print_double(fi_main());\n    return 0;\n}\n"
-    } else {
-        "extern long long fi_main(void);\n\nint main(void) {\n    printf(\"%lld\\n\", fi_main());\n    return 0;\n}\n"
+#[derive(Clone, Copy)]
+enum MainKind {
+    Int,
+    Float,
+    Unit,
+}
+
+fn runtime_source(kind: MainKind) -> String {
+    let main = match kind {
+        MainKind::Float => {
+            "extern double fi_main(void);
+
+int main(void) {
+    fi_print_double(fi_main());
+    return 0;
+}
+"
+        }
+        MainKind::Unit => {
+            "extern long long fi_main(void);
+
+int main(void) {
+    fi_main();
+    return 0;
+}
+"
+        }
+        MainKind::Int => {
+            "extern long long fi_main(void);
+
+int main(void) {
+    printf(\"%lld\n\", fi_main());
+    return 0;
+}
+"
+        }
     };
     format!("{}{}", RUNTIME_C, main)
 }
@@ -154,17 +185,21 @@ pub fn compile_executable(program: &Program, output: &Path) -> Result<(), AotErr
     fs::create_dir_all(&dir).map_err(|e| AotError::Io(e.to_string()))?;
     let object = dir.join("program.o");
     let stub = dir.join("runtime.c");
-    let main_float = infer_types(program)?
+    let main_kind = infer_types(program)?
         .funcs
         .get("main")
-        .map(|info| info.ret == Ty::Float)
-        .unwrap_or(false);
+        .map(|info| match info.ret {
+            Ty::Float => MainKind::Float,
+            Ty::Unit => MainKind::Unit,
+            _ => MainKind::Int,
+        })
+        .unwrap_or(MainKind::Int);
 
     if let Err(error) = compile_object(program, &object) {
         let _ = fs::remove_dir_all(&dir);
         return Err(error);
     }
-    fs::write(&stub, runtime_source(main_float)).map_err(|e| AotError::Io(e.to_string()))?;
+    fs::write(&stub, runtime_source(main_kind)).map_err(|e| AotError::Io(e.to_string()))?;
 
     let cc = env::var("CC").unwrap_or_else(|_| "cc".to_string());
     let status = Command::new(&cc)
@@ -324,7 +359,7 @@ fn llvm_type<'ctx>(
     match ty {
         Ty::Float => f64_type.into(),
         Ty::Str | Ty::Bytes => string_ptr_type.into(),
-        Ty::Unknown | Ty::Int => i64_type.into(),
+        Ty::Unknown | Ty::Int | Ty::Unit => i64_type.into(),
     }
 }
 
@@ -445,6 +480,17 @@ impl<'ctx, 'map> Translator<'ctx, 'map> {
                         ip,
                         Ty::Int,
                         self.i64_type.const_int(raw, false),
+                    )?;
+                }
+                Op::Push(IrValue::Unit) => {
+                    push(
+                        self.builder,
+                        &stack_ptrs,
+                        &mut depth,
+                        &mut stack_tys,
+                        ip,
+                        Ty::Unit,
+                        self.i64_type.const_int(0, false),
                     )?;
                 }
                 Op::Push(IrValue::Float(value)) => {
@@ -882,7 +928,7 @@ impl<'ctx, 'map> Translator<'ctx, 'map> {
                             &mut depth,
                             &mut stack_tys,
                             ip,
-                            Ty::Int,
+                            Ty::Unit,
                             self.i64_type.const_int(0, false),
                         )?;
                     } else {
@@ -966,6 +1012,18 @@ impl<'ctx, 'map> Translator<'ctx, 'map> {
                                     ip,
                                     callee_info.ret,
                                     bits,
+                                )?;
+                            }
+                            Ty::Unit => {
+                                let value = self.i64_type.const_int(0, false);
+                                push(
+                                    self.builder,
+                                    &stack_ptrs,
+                                    &mut depth,
+                                    &mut stack_tys,
+                                    ip,
+                                    Ty::Unit,
+                                    value,
                                 )?;
                             }
                             _ => {
@@ -1060,6 +1118,7 @@ enum Ty {
     Float,
     Str,
     Bytes,
+    Unit,
 }
 
 #[derive(Clone, Copy)]
@@ -1368,6 +1427,7 @@ fn merge_ty(a: Ty, b: Ty) -> Result<Ty, AotError> {
         (Ty::Float, Ty::Float) => Ok(Ty::Float),
         (Ty::Str, Ty::Str) => Ok(Ty::Str),
         (Ty::Bytes, Ty::Bytes) => Ok(Ty::Bytes),
+        (Ty::Unit, Ty::Unit) => Ok(Ty::Unit),
         _ => Err(AotError::UnsupportedOp(format!(
             "mixed {:?} and {:?} types",
             a, b
@@ -1459,6 +1519,7 @@ fn simulate_function(
 
             match op {
                 Op::Push(IrValue::Int(_)) | Op::Push(IrValue::Bool(_)) => stack.push(Ty::Int),
+                Op::Push(IrValue::Unit) => stack.push(Ty::Unit),
                 Op::Push(IrValue::Float(_)) => stack.push(Ty::Float),
                 Op::Push(IrValue::Str(_)) => stack.push(Ty::Str),
                 Op::Push(IrValue::Bytes(_)) => stack.push(Ty::Bytes),
@@ -1589,7 +1650,7 @@ fn simulate_function(
                     }
                     args.reverse();
                     if name == "print" {
-                        stack.push(Ty::Int);
+                        stack.push(Ty::Unit);
                     } else if name == func_name {
                         for (i, ty) in args.iter().enumerate() {
                             if i < slots.len() {
@@ -2036,6 +2097,39 @@ fn main() -> int effects io {
 }
 "#;
         assert_eq!(run_native("bytes_call", source), "bytes[2]{68 69}\n0\n");
+    }
+
+    #[test]
+    fn aot_executable_unit_main_prints_only_print_output() {
+        let source = r#"
+fn main() -> unit effects io {
+    print("hi");
+}
+"#;
+        assert_eq!(run_native("unit_main", source), "hi\n");
+    }
+
+    #[test]
+    fn aot_executable_unit_literal_main() {
+        let source = r#"
+fn main() -> unit {
+    ()
+}
+"#;
+        assert_eq!(run_native("unit_literal", source), "");
+    }
+
+    #[test]
+    fn aot_executable_calls_unit_function() {
+        let source = r#"
+fn log() -> unit effects io {
+    print("x");
+}
+fn main() -> unit effects io {
+    log();
+}
+"#;
+        assert_eq!(run_native("unit_call", source), "x\n");
     }
 
     #[test]
