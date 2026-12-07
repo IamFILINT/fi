@@ -188,6 +188,7 @@ void fi_print_f64(double value) {
 enum MainKind {
     Int,
     Float,
+    Bool,
     Unit,
 }
 
@@ -198,6 +199,15 @@ fn runtime_source(kind: MainKind) -> String {
 
 int main(void) {
     fi_print_double(fi_main());
+    return 0;
+}
+"
+        }
+        MainKind::Bool => {
+            "extern long long fi_main(void);
+
+int main(void) {
+    fi_print_bool(fi_main());
     return 0;
 }
 "
@@ -234,6 +244,7 @@ pub fn compile_executable(program: &Program, output: &Path) -> Result<(), AotErr
         .get("main")
         .map(|info| match info.ret {
             Ty::Float => MainKind::Float,
+            Ty::Bool => MainKind::Bool,
             Ty::Unit => MainKind::Unit,
             _ => MainKind::Int,
         })
@@ -2098,6 +2109,16 @@ fn main() -> float {
 }
 "#;
         assert_eq!(run_native("float_if", source), "1.5\n");
+    }
+
+    #[test]
+    fn aot_executable_bool_main() {
+        let source = r#"
+fn main() -> bool {
+    true
+}
+"#;
+        assert_eq!(run_native("bool_main", source), "true\n");
     }
 
     #[test]
