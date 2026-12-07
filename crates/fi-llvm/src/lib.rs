@@ -1768,6 +1768,44 @@ fn simulate_function(
     })
 }
 
+fn builtin_func_types() -> BTreeMap<String, FuncTypes> {
+    let mut m = BTreeMap::new();
+    m.insert(
+        "str_to_bytes".to_string(),
+        FuncTypes {
+            slots: vec![Ty::Str],
+            ret: Ty::Bytes,
+            float_ops: BTreeSet::new(),
+            str_ops: BTreeSet::new(),
+            str_cmp_ops: BTreeSet::new(),
+            bytes_ord_ops: BTreeSet::new(),
+        },
+    );
+    m.insert(
+        "bytes_to_str".to_string(),
+        FuncTypes {
+            slots: vec![Ty::Bytes],
+            ret: Ty::Str,
+            float_ops: BTreeSet::new(),
+            str_ops: BTreeSet::new(),
+            str_cmp_ops: BTreeSet::new(),
+            bytes_ord_ops: BTreeSet::new(),
+        },
+    );
+    m.insert(
+        "bytes_len".to_string(),
+        FuncTypes {
+            slots: vec![Ty::Bytes],
+            ret: Ty::Int,
+            float_ops: BTreeSet::new(),
+            str_ops: BTreeSet::new(),
+            str_cmp_ops: BTreeSet::new(),
+            bytes_ord_ops: BTreeSet::new(),
+        },
+    );
+    m
+}
+
 fn infer_types(program: &Program) -> Result<TypeInfo, AotError> {
     let mut infos: BTreeMap<String, FuncTypes> = BTreeMap::new();
     for (name, func) in &program.functions {
@@ -1783,6 +1821,7 @@ fn infer_types(program: &Program) -> Result<TypeInfo, AotError> {
             },
         );
     }
+    infos.extend(builtin_func_types());
 
     let mut converged = false;
     for _round in 0..256 {
