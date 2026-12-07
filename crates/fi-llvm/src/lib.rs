@@ -180,6 +180,8 @@ impl<'ctx, 'map> Translator<'ctx, 'map> {
             return Err(AotError::NoReturn);
         }
 
+        let entry = self.context.append_basic_block(llvm_fn, "entry");
+
         let mut blocks: BTreeMap<usize, BasicBlock> = BTreeMap::new();
         for target in &targets {
             if *target >= function.code.len() {
@@ -191,7 +193,6 @@ impl<'ctx, 'map> Translator<'ctx, 'map> {
             blocks.insert(*target, block);
         }
 
-        let entry = self.context.append_basic_block(llvm_fn, "entry");
         self.builder.position_at_end(entry);
 
         let mut slot_ptrs: Vec<PointerValue> = Vec::with_capacity(function.slots as usize);
