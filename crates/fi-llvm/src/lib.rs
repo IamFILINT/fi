@@ -172,6 +172,16 @@ fi_string *fi_bytes_slice(fi_string *s, long long start, long long end) {
     return out;
 }
 
+void fi_trace(const char *message) {
+    printf("[trace] %s\n", message);
+}
+
+void fi_check(long long condition, const char *message) {
+    if (!condition) {
+        printf("[trace] %s\n", message);
+    }
+}
+
 static void fi_print_double(double value) {
     if (value == trunc(value)) {
         printf("%.1f\n", value);
@@ -401,6 +411,10 @@ pub fn compile_object(program: &Program, output: &Path) -> Result<(), AotError> 
         false,
     );
     let bytes_slice_fn = module.add_function("fi_bytes_slice", bytes_slice_type, None);
+    let trace_type = void_type.fn_type(&[i8_ptr_type.into()], false);
+    let trace_fn = module.add_function("fi_trace", trace_type, None);
+    let check_type = void_type.fn_type(&[i64_type.into(), i8_ptr_type.into()], false);
+    let check_fn = module.add_function("fi_check", check_type, None);
 
     for (name, function) in &program.functions {
         let llvm_fn = symbols[name];
@@ -424,6 +438,8 @@ pub fn compile_object(program: &Program, output: &Path) -> Result<(), AotError> 
             bytes_cmp_fn,
             bytes_index_fn,
             bytes_slice_fn,
+            trace_fn,
+            check_fn,
             string_type,
             string_ptr_type,
             symbols: &symbols,
@@ -458,6 +474,8 @@ struct Translator<'ctx, 'map> {
     bytes_cmp_fn: FunctionValue<'ctx>,
     bytes_index_fn: FunctionValue<'ctx>,
     bytes_slice_fn: FunctionValue<'ctx>,
+    trace_fn: FunctionValue<'ctx>,
+    check_fn: FunctionValue<'ctx>,
     string_type: StructType<'ctx>,
     string_ptr_type: PointerType<'ctx>,
     symbols: &'map BTreeMap<String, FunctionValue<'ctx>>,
@@ -1062,6 +1080,28 @@ impl<'ctx, 'map> Translator<'ctx, 'map> {
                         Ty::Bytes,
                         value,
                     )?;
+                }
+                Op::Trace(message) => {
+                    let message = self
+                        .builder
+                        .build_global_string_ptr(message, "tracemessage");
+                    self.builder.build_call(
+                        self.trace_fn,
+                        &[message.as_pointer_value().into()],
+                        "",
+                    );
+                }
+                Op::Check { message } => {
+                    let (_, condition) =
+                        pop(self.builder, &stack_ptrs, &mut depth, &mut stack_tys, ip)?;
+                    let message = self
+                        .builder
+                        .build_global_string_ptr(message, "checkmessage");
+                    self.builder.build_call(
+                        self.check_fn,
+                        &[condition.into(), message.as_pointer_value().into()],
+                        "",
+                    );
                 }
                 Op::Call { name, argc } => {
                     if name.as_str() == "print" {
@@ -1853,6 +1893,11 @@ fn simulate_function(
                     merge_ty(bytes, Ty::Bytes)?;
                     stack.push(Ty::Bytes);
                 }
+                Op::Trace(_) => {}
+                Op::Check { .. } => {
+                    let cond = stack.pop().ok_or(AotError::StackUnderflow(ip))?;
+                    merge_ty(cond, Ty::Bool)?;
+                }
                 Op::Call { name, argc } => {
                     let mut args = Vec::with_capacity(*argc as usize);
                     for _ in 0..*argc {
@@ -2064,6 +2109,7 @@ fn stack_pops(op: &Op) -> usize {
         Op::Neg | Op::Not | Op::Assert { .. } => 1,
         Op::Index => 2,
         Op::Slice => 3,
+        Op::Check { .. } => 1,
         Op::Jump(_) => 0,
         Op::JumpIfFalse(_) => 1,
         Op::Call { argc, .. } => *argc as usize,
@@ -2089,7 +2135,7 @@ fn stack_pushes(op: &Op) -> usize {
         | Op::Ge
         | Op::And
         | Op::Or => 1,
-        Op::Neg | Op::Not | Op::Index | Op::Slice => 1,
+        Op::Neg | Op::Not | Op::Index | Op::Slice | Op::Check { .. } => 1,
         Op::Jump(_) | Op::JumpIfFalse(_) | Op::Ret => 0,
         Op::Call { .. } => 1,
         _ => 0,
@@ -2248,6 +2294,28 @@ fn main() -> float {
 }
 "#;
         assert_eq!(run_native("float_if", source), "1.5\n");
+    }
+
+    #[test]
+    fn aot_executable_emits_trace() {
+        let source = r#"
+fn main() -> int effects io {
+    trace "hello";
+    0
+}
+"#;
+        assert_eq!(run_native("trace_basic", source), "[trace] hello\n0\n");
+    }
+
+    #[test]
+    fn aot_executable_check_failure_emits_trace() {
+        let source = r#"
+fn main() -> int effects io {
+    check false, "boom";
+    0
+}
+"#;
+        assert_eq!(run_native("check_fail", source), "[trace] boom\n0\n");
     }
 
     #[test]
