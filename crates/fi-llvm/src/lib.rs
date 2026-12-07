@@ -106,6 +106,7 @@ pub fn compile_executable(program: &Program, output: &Path) -> Result<(), AotErr
         .arg("-O2")
         .arg(&stub)
         .arg(&object)
+        .arg("-lm")
         .arg("-o")
         .arg(output)
         .status()
