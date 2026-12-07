@@ -1,0 +1,50 @@
+record Point {
+    x: int,
+    y: int,
+}
+
+record Person {
+    name: str,
+    age: int,
+}
+
+fn add_point(p: Point) -> int {
+    p.x + p.y
+}
+
+fn greet(p: Person) -> str {
+    "Hello, " + p.name + "!"
+}
+
+fn main() -> int effects io {
+    let p1: Point = Point { x: 10, y: 20 };
+    let p2: Point = Point { y: 5, x: 3 }; // field order doesn't matter
+    let sum1: int = add_point(p1);
+    let sum2: int = add_point(p2);
+    print(sum1);
+    print(sum2);
+
+    let person: Person = Person { name: "Fi", age: 42 };
+    let greeting: str = greet(person);
+    print(greeting);
+
+    0
+}
+
+test "record literals construct correctly" {
+    let p: Point = Point { x: 7, y: 6 };
+    @@assert p.x == 7;
+    @@assert p.y == 6;
+    @@assert p.x + p.y == 13;
+}
+
+test "record field order independent" {
+    let p: Point = Point { y: 40, x: 2 };
+    @@assert p.x + p.y == 42;
+}
+
+test "record with string field" {
+    let p: Person = Person { name: "test", age: 1 };
+    @@assert p.name == "test";
+    @@assert p.age == 1;
+}
