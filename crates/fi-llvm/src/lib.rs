@@ -179,6 +179,13 @@ void fi_print_bool(long long value) {
     }
 }
 
+void fi_assert(long long condition, const char *message) {
+    if (!condition) {
+        fprintf(stderr, "R0009: %s\n", message);
+        exit(1);
+    }
+}
+
 void fi_print_f64(double value) {
     fi_print_double(value);
 }
@@ -293,6 +300,8 @@ pub fn compile_object(program: &Program, output: &Path) -> Result<(), AotError> 
     let print_fn = module.add_function("fi_print", print_type, None);
     let print_bool_type = void_type.fn_type(&[i64_type.into()], false);
     let print_bool_fn = module.add_function("fi_print_bool", print_bool_type, None);
+    let assert_type = void_type.fn_type(&[i64_type.into(), i8_ptr_type.into()], false);
+    let assert_fn = module.add_function("fi_assert", assert_type, None);
     let print_f64_type = void_type.fn_type(&[f64_type.into()], false);
     let print_f64_fn = module.add_function("fi_print_f64", print_f64_type, None);
     let print_str_type = void_type.fn_type(&[string_ptr_type.into()], false);
@@ -378,6 +387,7 @@ pub fn compile_object(program: &Program, output: &Path) -> Result<(), AotError> 
             f64_type,
             print_fn,
             print_bool_fn,
+            assert_fn,
             print_f64_fn,
             print_str_fn,
             print_bytes_fn,
@@ -409,6 +419,7 @@ struct Translator<'ctx, 'map> {
     f64_type: FloatType<'ctx>,
     print_fn: FunctionValue<'ctx>,
     print_bool_fn: FunctionValue<'ctx>,
+    assert_fn: FunctionValue<'ctx>,
     print_f64_fn: FunctionValue<'ctx>,
     print_str_fn: FunctionValue<'ctx>,
     print_bytes_fn: FunctionValue<'ctx>,
@@ -950,6 +961,16 @@ impl<'ctx, 'map> Translator<'ctx, 'map> {
                     self.builder
                         .build_conditional_branch(is_zero, blocks[target], fallthrough);
                     terminated = true;
+                }
+                Op::Assert { message } => {
+                    let (_, condition) =
+                        pop(self.builder, &stack_ptrs, &mut depth, &mut stack_tys, ip)?;
+                    let message = self.builder.build_global_string_ptr(message, "assertmsg");
+                    self.builder.build_call(
+                        self.assert_fn,
+                        &[condition.into(), message.as_pointer_value().into()],
+                        "",
+                    );
                 }
                 Op::Call { name, argc } => {
                     if name.as_str() == "print" {
@@ -1721,6 +1742,10 @@ fn simulate_function(
                     merge_ty(cond, Ty::Bool)?;
                     merge_into(&mut entry, *target, &stack, &mut changed)?;
                 }
+                Op::Assert { .. } => {
+                    let cond = stack.pop().ok_or(AotError::StackUnderflow(ip))?;
+                    merge_ty(cond, Ty::Bool)?;
+                }
                 Op::Call { name, argc } => {
                     let mut args = Vec::with_capacity(*argc as usize);
                     for _ in 0..*argc {
@@ -1929,7 +1954,7 @@ fn stack_pops(op: &Op) -> usize {
         | Op::Ge
         | Op::And
         | Op::Or => 2,
-        Op::Neg | Op::Not => 1,
+        Op::Neg | Op::Not | Op::Assert { .. } => 1,
         Op::Jump(_) => 0,
         Op::JumpIfFalse(_) => 1,
         Op::Call { argc, .. } => *argc as usize,
@@ -2042,7 +2067,7 @@ mod tests {
         compile(&ast)
     }
 
-    fn run_native(label: &str, source: &str) -> String {
+    fn run_native_output(label: &str, source: &str) -> std::process::Output {
         let program = compile_source(source);
         let dir = temp_dir();
         fs::create_dir_all(&dir).unwrap();
@@ -2052,6 +2077,11 @@ mod tests {
             .output()
             .expect("failed to run native executable");
         let _ = fs::remove_dir_all(&dir);
+        output
+    }
+
+    fn run_native(label: &str, source: &str) -> String {
+        let output = run_native_output(label, source);
         assert!(output.status.success());
         String::from_utf8(output.stdout).unwrap()
     }
@@ -2109,6 +2139,29 @@ fn main() -> float {
 }
 "#;
         assert_eq!(run_native("float_if", source), "1.5\n");
+    }
+
+    #[test]
+    fn aot_executable_assert_passes() {
+        let source = r#"
+fn main() -> int {
+    assert(true, "must hold");
+    7
+}
+"#;
+        assert_eq!(run_native("assert_pass", source), "7\n");
+    }
+
+    #[test]
+    fn aot_executable_assert_failure_exits_nonzero() {
+        let source = r#"
+fn main() -> unit {
+    assert(false, "boom");
+}
+"#;
+        let output = run_native_output("assert_fail", source);
+        assert!(!output.status.success());
+        assert_eq!(String::from_utf8(output.stderr).unwrap(), "R0009: boom\n");
     }
 
     #[test]
