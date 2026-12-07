@@ -890,7 +890,7 @@ impl<'a> TypeChecker<'a> {
                         .find(|(declared, _)| declared == &field_name.name)
                     {
                         Some((_, expected)) => {
-                            self.unify(&ty, &expected, value.span(), "record field value");
+                            self.unify(&ty, expected, value.span(), "record field value");
                         }
                         None => {
                             self.diagnostics.push(
