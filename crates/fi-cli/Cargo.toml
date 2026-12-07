@@ -15,3 +15,4 @@ fi-ir.workspace = true
 fi-codegen.workspace = true
 fi-vm.workspace = true
 fi-jit.workspace = true
+fi-llvm.workspace = true

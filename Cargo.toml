@@ -9,6 +9,7 @@ members = [
     "crates/fi-codegen",
     "crates/fi-vm",
     "crates/fi-jit",
+    "crates/fi-llvm",
     "crates/fi-cli",
 ]
 resolver = "2"
@@ -31,3 +32,4 @@ fi-ir = { path = "crates/fi-ir", version = "0.4.0" }
 fi-codegen = { path = "crates/fi-codegen", version = "0.4.0" }
 fi-vm = { path = "crates/fi-vm", version = "0.4.0" }
 fi-jit = { path = "crates/fi-jit", version = "0.4.0" }
+fi-llvm = { path = "crates/fi-llvm", version = "0.4.0" }

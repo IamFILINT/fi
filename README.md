@@ -82,6 +82,8 @@ cargo run -p fi-cli -- run --jit examples/hello.fi
 cargo run -p fi-cli -- run --jit examples/float.fi
 cargo run -p fi-cli -- build examples/hello.fi -o hello.fib
 cargo run -p fi-cli -- exec --jit hello.fib
+cargo run -p fi-cli -- build --backend llvm examples/hello.fi -o hello
+./hello
 cargo run -p fi-cli -- explain E0301
 cargo run -p fi-cli -- --version
 ```
@@ -98,6 +100,13 @@ Fi runs bytecode via a stack VM (`fi-vm`) by default. A Cranelift JIT (`fi-jit`)
 
 The benchmark runs recursive integer and float `fib(n)` programs in both engines, checks that their results agree, and prints timings plus a speedup ratio for each.
 
+An LLVM AOT backend (`fi-llvm`) provides ahead-of-time native builds:
+
+- `fi build --backend llvm -o hello examples/hello.fi` emits an LLVM object and links it into a native executable with the system C compiler.
+- The first slice supports integer/bool arithmetic, comparisons, control flow, direct calls, and `print(int)`.
+- Float, records, strings, and other runtime features remain on the VM/JIT paths until later LLVM slices.
+- Building requires LLVM 14 development files (`LLVM_SYS_140_PREFIX`) and a C compiler for linking.
+
 ## Layout
 
 | Crate | Role |
@@ -111,6 +120,7 @@ The benchmark runs recursive integer and float `fib(n)` programs in both engines
 | `fi-codegen` | AST to bytecode |
 | `fi-vm` | register-free stack VM and host builtins |
 | `fi-jit` | Cranelift JIT fast path for integer/bool/float programs |
+| `fi-llvm` | LLVM AOT native backend for integer/bool programs |
 | `fi-cli` | `fi check / test / enforce / optimize / run / build / explain` |
 
 See [docs/VISION.md](docs/VISION.md) for the language/product north-star vision,

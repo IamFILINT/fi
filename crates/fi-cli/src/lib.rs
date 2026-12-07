@@ -547,18 +547,46 @@ pub fn run_cli() -> u8 {
             }
         }
         "build" => {
-            if let Err(code) = validate_flags(&args, &["-o", "--standalone"], &["-o"]) {
+            if let Err(code) = validate_flags(
+                &args,
+                &["-o", "--standalone", "--backend"],
+                &["-o", "--backend"],
+            ) {
                 return code;
             }
             let standalone = args.iter().any(|arg| arg == "--standalone");
-            let Some(path) = positional_args(&args, "build", &["-o"]).first().cloned() else {
+            let Some(path) = positional_args(&args, "build", &["-o", "--backend"])
+                .first()
+                .cloned()
+            else {
                 return usage("build needs a source file");
             };
+            let backend = args
+                .iter()
+                .position(|arg| arg == "--backend")
+                .and_then(|i| args.get(i + 1))
+                .cloned()
+                .unwrap_or_else(|| "bytecode".to_string());
+            if backend != "bytecode" && backend != "llvm" {
+                return usage(&format!("unknown backend `{}`", backend));
+            }
+            if standalone && backend == "llvm" {
+                return usage("--standalone cannot be combined with --backend llvm");
+            }
             let output = args
                 .iter()
                 .position(|arg| arg == "-o")
                 .and_then(|i| args.get(i + 1))
-                .map_or_else(|| "out.fib".to_string(), String::clone);
+                .map_or_else(
+                    || {
+                        if backend == "llvm" {
+                            "a.out".to_string()
+                        } else {
+                            "out.fib".to_string()
+                        }
+                    },
+                    String::clone,
+                );
             let Ok(source) = fs::read_to_string(&path) else {
                 return fail(format!("cannot read `{}`", path));
             };
@@ -570,6 +598,18 @@ pub fn run_cli() -> u8 {
             let Some(program) = program else {
                 return 1;
             };
+            if backend == "llvm" {
+                return match fi_llvm::compile_executable(&program, Path::new(&output)) {
+                    Ok(()) => {
+                        println!("fi: wrote native executable to `{}`", output);
+                        0
+                    }
+                    Err(error) => fail(format!(
+                        "cannot build native executable `{}`: {}",
+                        output, error
+                    )),
+                };
+            }
             match encode(&program) {
                 Ok(bytes) => {
                     if standalone {
@@ -1243,8 +1283,8 @@ fn print_help() {
         "  fi run <file.fi> [--trace] [--trace-jsonl] [--stream] [--seed N] [--jit] [--allow-ffi] [--allow-ffi-lib <path>] [--allow-py] [--allow-py-module <name>]"
     );
     println!("                             compile and run a program");
-    println!("  fi build <file.fi> [-o out] [--standalone]");
-    println!("                             emit FIBC bytecode, or a standalone executable with --standalone");
+    println!("  fi build <file.fi> [-o out] [--standalone] [--backend llvm]");
+    println!("                             emit FIBC bytecode, a standalone executable, or a native LLVM executable");
     println!("  fi dis <out.fib>            disassemble bytecode");
     println!(
         "  fi exec <out.fib> [--trace] [--trace-jsonl] [--stream] [--seed N] [--jit] [--allow-ffi] [--allow-ffi-lib <path>] [--allow-py] [--allow-py-module <name>]"

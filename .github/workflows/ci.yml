@@ -8,12 +8,18 @@ on:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    env:
+      LLVM_SYS_140_PREFIX: /usr/lib/llvm-14
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+      - name: Install LLVM 14
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y llvm-14-dev
       - name: Format
         run: cargo fmt --all -- --check
       - name: Lint
@@ -91,6 +97,19 @@ jobs:
           test -x "$RUNNER_TEMP/fi_hello"
           "$RUNNER_TEMP/fi_hello"
           echo "standalone executable ran successfully"
+      - name: LLVM AOT build and run
+        run: |
+          set -euo pipefail
+          cargo run --quiet --release -p fi-cli -- build --backend llvm -o "$RUNNER_TEMP/fi_aot_hello" examples/hello.fi
+          test -x "$RUNNER_TEMP/fi_aot_hello"
+          output="$("$RUNNER_TEMP/fi_aot_hello")"
+          echo "$output"
+          expected=$'49\n42'
+          if [ "$output" != "$expected" ]; then
+            echo "unexpected AOT output: $output"
+            exit 1
+          fi
+          echo "LLVM AOT executable ran successfully"
       - name: Check all examples
         run: |
           set -euo pipefail
