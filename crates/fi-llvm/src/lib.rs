@@ -151,6 +151,27 @@ long long fi_bytes_len(fi_string *s) {
     return s->len;
 }
 
+long long fi_bytes_index(fi_string *s, long long index) {
+    if (index < 0 || index >= s->len) {
+        fprintf(stderr, "R0016: index out of bounds\n");
+        exit(1);
+    }
+    return (unsigned char)s->data[index];
+}
+
+fi_string *fi_bytes_slice(fi_string *s, long long start, long long end) {
+    long long start_idx = start < 0 ? 0 : (start > s->len ? s->len : start);
+    long long end_idx = end < 0 ? 0 : (end > s->len ? s->len : end);
+    long long len = end_idx > start_idx ? end_idx - start_idx : 0;
+    fi_string *out = malloc(sizeof *out);
+    out->len = len;
+    out->data = malloc((size_t)(len > 0 ? len : 1));
+    if (len > 0) {
+        memcpy(out->data, s->data + start_idx, (size_t)len);
+    }
+    return out;
+}
+
 static void fi_print_double(double value) {
     if (value == trunc(value)) {
         printf("%.1f\n", value);
@@ -373,6 +394,13 @@ pub fn compile_object(program: &Program, output: &Path) -> Result<(), AotError> 
     let bytes_len_type = i64_type.fn_type(&[string_ptr_type.into()], false);
     let bytes_len_fn = module.add_function("fi_bytes_len", bytes_len_type, None);
     symbols.insert("bytes_len".to_string(), bytes_len_fn);
+    let bytes_index_type = i64_type.fn_type(&[string_ptr_type.into(), i64_type.into()], false);
+    let bytes_index_fn = module.add_function("fi_bytes_index", bytes_index_type, None);
+    let bytes_slice_type = string_ptr_type.fn_type(
+        &[string_ptr_type.into(), i64_type.into(), i64_type.into()],
+        false,
+    );
+    let bytes_slice_fn = module.add_function("fi_bytes_slice", bytes_slice_type, None);
 
     for (name, function) in &program.functions {
         let llvm_fn = symbols[name];
@@ -394,6 +422,8 @@ pub fn compile_object(program: &Program, output: &Path) -> Result<(), AotError> 
             str_concat_fn,
             str_eq_fn,
             bytes_cmp_fn,
+            bytes_index_fn,
+            bytes_slice_fn,
             string_type,
             string_ptr_type,
             symbols: &symbols,
@@ -426,6 +456,8 @@ struct Translator<'ctx, 'map> {
     str_concat_fn: FunctionValue<'ctx>,
     str_eq_fn: FunctionValue<'ctx>,
     bytes_cmp_fn: FunctionValue<'ctx>,
+    bytes_index_fn: FunctionValue<'ctx>,
+    bytes_slice_fn: FunctionValue<'ctx>,
     string_type: StructType<'ctx>,
     string_ptr_type: PointerType<'ctx>,
     symbols: &'map BTreeMap<String, FunctionValue<'ctx>>,
@@ -971,6 +1003,65 @@ impl<'ctx, 'map> Translator<'ctx, 'map> {
                         &[condition.into(), message.as_pointer_value().into()],
                         "",
                     );
+                }
+                Op::Index => {
+                    let (_, index) =
+                        pop(self.builder, &stack_ptrs, &mut depth, &mut stack_tys, ip)?;
+                    let (_, bytes) =
+                        pop(self.builder, &stack_ptrs, &mut depth, &mut stack_tys, ip)?;
+                    let bytes =
+                        self.builder
+                            .build_int_to_ptr(bytes, self.string_ptr_type, "indexbytes");
+                    let call = self.builder.build_call(
+                        self.bytes_index_fn,
+                        &[bytes.into(), index.into()],
+                        "byteindex",
+                    );
+                    let value = match call.try_as_basic_value().left() {
+                        Some(value) => value.into_int_value(),
+                        None => self.i64_type.const_int(0, false),
+                    };
+                    push(
+                        self.builder,
+                        &stack_ptrs,
+                        &mut depth,
+                        &mut stack_tys,
+                        ip,
+                        Ty::Int,
+                        value,
+                    )?;
+                }
+                Op::Slice => {
+                    let (_, end) = pop(self.builder, &stack_ptrs, &mut depth, &mut stack_tys, ip)?;
+                    let (_, start) =
+                        pop(self.builder, &stack_ptrs, &mut depth, &mut stack_tys, ip)?;
+                    let (_, bytes) =
+                        pop(self.builder, &stack_ptrs, &mut depth, &mut stack_tys, ip)?;
+                    let bytes =
+                        self.builder
+                            .build_int_to_ptr(bytes, self.string_ptr_type, "slicebytes");
+                    let call = self.builder.build_call(
+                        self.bytes_slice_fn,
+                        &[bytes.into(), start.into(), end.into()],
+                        "byteslice",
+                    );
+                    let value = match call.try_as_basic_value().left() {
+                        Some(value) => self.builder.build_ptr_to_int(
+                            value.into_pointer_value(),
+                            self.i64_type,
+                            "slicebits",
+                        ),
+                        None => self.i64_type.const_int(0, false),
+                    };
+                    push(
+                        self.builder,
+                        &stack_ptrs,
+                        &mut depth,
+                        &mut stack_tys,
+                        ip,
+                        Ty::Bytes,
+                        value,
+                    )?;
                 }
                 Op::Call { name, argc } => {
                     if name.as_str() == "print" {
@@ -1746,6 +1837,22 @@ fn simulate_function(
                     let cond = stack.pop().ok_or(AotError::StackUnderflow(ip))?;
                     merge_ty(cond, Ty::Bool)?;
                 }
+                Op::Index => {
+                    let index = stack.pop().ok_or(AotError::StackUnderflow(ip))?;
+                    let bytes = stack.pop().ok_or(AotError::StackUnderflow(ip))?;
+                    merge_ty(index, Ty::Int)?;
+                    merge_ty(bytes, Ty::Bytes)?;
+                    stack.push(Ty::Int);
+                }
+                Op::Slice => {
+                    let end = stack.pop().ok_or(AotError::StackUnderflow(ip))?;
+                    let start = stack.pop().ok_or(AotError::StackUnderflow(ip))?;
+                    let bytes = stack.pop().ok_or(AotError::StackUnderflow(ip))?;
+                    merge_ty(end, Ty::Int)?;
+                    merge_ty(start, Ty::Int)?;
+                    merge_ty(bytes, Ty::Bytes)?;
+                    stack.push(Ty::Bytes);
+                }
                 Op::Call { name, argc } => {
                     let mut args = Vec::with_capacity(*argc as usize);
                     for _ in 0..*argc {
@@ -1955,6 +2062,8 @@ fn stack_pops(op: &Op) -> usize {
         | Op::And
         | Op::Or => 2,
         Op::Neg | Op::Not | Op::Assert { .. } => 1,
+        Op::Index => 2,
+        Op::Slice => 3,
         Op::Jump(_) => 0,
         Op::JumpIfFalse(_) => 1,
         Op::Call { argc, .. } => *argc as usize,
@@ -1980,7 +2089,7 @@ fn stack_pushes(op: &Op) -> usize {
         | Op::Ge
         | Op::And
         | Op::Or => 1,
-        Op::Neg | Op::Not => 1,
+        Op::Neg | Op::Not | Op::Index | Op::Slice => 1,
         Op::Jump(_) | Op::JumpIfFalse(_) | Op::Ret => 0,
         Op::Call { .. } => 1,
         _ => 0,
@@ -2139,6 +2248,43 @@ fn main() -> float {
 }
 "#;
         assert_eq!(run_native("float_if", source), "1.5\n");
+    }
+
+    #[test]
+    fn aot_executable_indexes_bytes() {
+        let source = r#"
+fn main() -> int {
+    b"abc"[1]
+}
+"#;
+        assert_eq!(run_native("bytes_index", source), "98\n");
+    }
+
+    #[test]
+    fn aot_executable_slices_bytes() {
+        let source = r#"
+fn main() -> int effects io {
+    let b: bytes = b"abcdef"[1:4];
+    print(b);
+    0
+}
+"#;
+        assert_eq!(run_native("bytes_slice", source), "bytes[3]{62 63 64}\n0\n");
+    }
+
+    #[test]
+    fn aot_executable_bytes_index_out_of_bounds_exits_nonzero() {
+        let source = r#"
+fn main() -> int {
+    b"a"[1]
+}
+"#;
+        let output = run_native_output("bytes_index_oob", source);
+        assert!(!output.status.success());
+        assert_eq!(
+            String::from_utf8(output.stderr).unwrap(),
+            "R0016: index out of bounds\n"
+        );
     }
 
     #[test]
