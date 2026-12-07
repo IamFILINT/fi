@@ -2145,7 +2145,7 @@ fn main() -> float {
     fn aot_executable_assert_passes() {
         let source = r#"
 fn main() -> int {
-    assert(true, "must hold");
+    assert true, "must hold";
     7
 }
 "#;
@@ -2155,8 +2155,9 @@ fn main() -> int {
     #[test]
     fn aot_executable_assert_failure_exits_nonzero() {
         let source = r#"
-fn main() -> unit {
-    assert(false, "boom");
+fn main() -> int {
+    assert false, "boom";
+    0
 }
 "#;
         let output = run_native_output("assert_fail", source);
