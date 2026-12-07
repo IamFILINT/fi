@@ -10,12 +10,15 @@ use fi_ir::{Function as IrFunction, Op, Program, Value as IrValue};
 use inkwell::basic_block::BasicBlock;
 use inkwell::builder::Builder;
 use inkwell::context::Context;
+use inkwell::module::{Linkage, Module};
 use inkwell::targets::{
     CodeModel, FileType, InitializationConfig, RelocMode, Target, TargetMachine,
 };
-use inkwell::types::{BasicMetadataTypeEnum, BasicType, BasicTypeEnum, FloatType, IntType};
+use inkwell::types::{
+    BasicMetadataTypeEnum, BasicType, BasicTypeEnum, FloatType, IntType, PointerType, StructType,
+};
 use inkwell::values::{BasicMetadataValueEnum, FunctionValue, IntValue, PointerValue};
-use inkwell::{FloatPredicate, IntPredicate};
+use inkwell::{AddressSpace, FloatPredicate, IntPredicate};
 
 #[derive(Debug)]
 pub enum AotError {
@@ -49,6 +52,42 @@ impl std::error::Error for AotError {}
 const RUNTIME_C: &str = r#"#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
+
+typedef struct {
+    long long len;
+    char *data;
+} fi_string;
+
+void fi_print_str(fi_string *value) {
+    if (value->len > 0) {
+        fwrite(value->data, 1, (size_t)value->len, stdout);
+    }
+    putchar('\n');
+}
+
+fi_string *fi_str_concat(fi_string *a, fi_string *b) {
+    fi_string *out = malloc(sizeof *out);
+    out->len = a->len + b->len;
+    out->data = malloc((size_t)(out->len > 0 ? out->len : 1));
+    if (a->len > 0) {
+        memcpy(out->data, a->data, (size_t)a->len);
+    }
+    if (b->len > 0) {
+        memcpy(out->data + a->len, b->data, (size_t)b->len);
+    }
+    return out;
+}
+
+long long fi_str_eq(fi_string *a, fi_string *b) {
+    if (a->len != b->len) {
+        return 0;
+    }
+    if (a->len == 0) {
+        return 1;
+    }
+    return memcmp(a->data, b->data, (size_t)a->len) == 0;
+}
 
 static void fi_print_double(double value) {
     if (value == trunc(value)) {
@@ -130,11 +169,21 @@ pub fn compile_object(program: &Program, output: &Path) -> Result<(), AotError> 
     let i64_type = context.i64_type();
     let f64_type = context.f64_type();
     let void_type = context.void_type();
+    let i8_ptr_type = context.i8_type().ptr_type(AddressSpace::default());
+    let string_type = context.struct_type(&[i64_type.into(), i8_ptr_type.into()], false);
+    let string_ptr_type = string_type.ptr_type(AddressSpace::default());
 
     let print_type = void_type.fn_type(&[i64_type.into()], false);
     let print_fn = module.add_function("fi_print", print_type, None);
     let print_f64_type = void_type.fn_type(&[f64_type.into()], false);
     let print_f64_fn = module.add_function("fi_print_f64", print_f64_type, None);
+    let print_str_type = void_type.fn_type(&[string_ptr_type.into()], false);
+    let print_str_fn = module.add_function("fi_print_str", print_str_type, None);
+    let str_concat_type =
+        string_ptr_type.fn_type(&[string_ptr_type.into(), string_ptr_type.into()], false);
+    let str_concat_fn = module.add_function("fi_str_concat", str_concat_type, None);
+    let str_eq_type = i64_type.fn_type(&[string_ptr_type.into(), string_ptr_type.into()], false);
+    let str_eq_fn = module.add_function("fi_str_eq", str_eq_type, None);
 
     let arities = infer_arities(program)?;
     let type_info = infer_types(program)?;
@@ -151,10 +200,11 @@ pub fn compile_object(program: &Program, output: &Path) -> Result<(), AotError> 
         let params: Vec<BasicMetadataTypeEnum> = (0..argc)
             .map(|i| {
                 let ty = info.slots.get(i as usize).copied().unwrap_or(Ty::Int);
-                llvm_type(ty, i64_type, f64_type).into()
+                llvm_type(ty, i64_type, f64_type, string_ptr_type).into()
             })
             .collect();
-        let fn_type = llvm_type(info.ret, i64_type, f64_type).fn_type(&params, false);
+        let fn_type =
+            llvm_type(info.ret, i64_type, f64_type, string_ptr_type).fn_type(&params, false);
         let symbol = if name.as_str() == "main" {
             "fi_main".to_string()
         } else {
@@ -188,11 +238,17 @@ pub fn compile_object(program: &Program, output: &Path) -> Result<(), AotError> 
         let starts = &type_info.starts[name];
         let translator = Translator {
             context: &context,
+            module: &module,
             builder: &builder,
             i64_type,
             f64_type,
             print_fn,
             print_f64_fn,
+            print_str_fn,
+            str_concat_fn,
+            str_eq_fn,
+            string_type,
+            string_ptr_type,
             symbols: &symbols,
             func_types: &type_info.funcs,
         };
@@ -210,11 +266,17 @@ pub fn compile_object(program: &Program, output: &Path) -> Result<(), AotError> 
 
 struct Translator<'ctx, 'map> {
     context: &'ctx Context,
+    module: &'map Module<'ctx>,
     builder: &'map Builder<'ctx>,
     i64_type: IntType<'ctx>,
     f64_type: FloatType<'ctx>,
     print_fn: FunctionValue<'ctx>,
     print_f64_fn: FunctionValue<'ctx>,
+    print_str_fn: FunctionValue<'ctx>,
+    str_concat_fn: FunctionValue<'ctx>,
+    str_eq_fn: FunctionValue<'ctx>,
+    string_type: StructType<'ctx>,
+    string_ptr_type: PointerType<'ctx>,
     symbols: &'map BTreeMap<String, FunctionValue<'ctx>>,
     func_types: &'map BTreeMap<String, FuncTypes>,
 }
@@ -223,9 +285,11 @@ fn llvm_type<'ctx>(
     ty: Ty,
     i64_type: IntType<'ctx>,
     f64_type: FloatType<'ctx>,
+    string_ptr_type: PointerType<'ctx>,
 ) -> BasicTypeEnum<'ctx> {
     match ty {
         Ty::Float => f64_type.into(),
+        Ty::Str => string_ptr_type.into(),
         Ty::Unknown | Ty::Int => i64_type.into(),
     }
 }
@@ -268,12 +332,17 @@ impl<'ctx, 'map> Translator<'ctx, 'map> {
                 let param = llvm_fn.get_nth_param(slot as u32).ok_or_else(|| {
                     AotError::UnsupportedOp(format!("missing parameter {}", slot))
                 })?;
-                if info.slots.get(slot).copied() == Some(Ty::Float) {
-                    self.builder
+                match info.slots.get(slot).copied() {
+                    Some(Ty::Float) => self
+                        .builder
                         .build_bitcast(param.into_float_value(), self.i64_type, "pbits")
-                        .into_int_value()
-                } else {
-                    param.into_int_value()
+                        .into_int_value(),
+                    Some(Ty::Str) => self.builder.build_ptr_to_int(
+                        param.into_pointer_value(),
+                        self.i64_type,
+                        "pbits",
+                    ),
+                    _ => param.into_int_value(),
                 }
             } else {
                 self.i64_type.const_int(0, false)
@@ -355,6 +424,18 @@ impl<'ctx, 'map> Translator<'ctx, 'map> {
                         self.i64_type.const_int(value.to_bits(), false),
                     )?;
                 }
+                Op::Push(IrValue::Str(value)) => {
+                    let bits = self.string_literal(value);
+                    push(
+                        self.builder,
+                        &stack_ptrs,
+                        &mut depth,
+                        &mut stack_tys,
+                        ip,
+                        Ty::Str,
+                        bits,
+                    )?;
+                }
                 Op::Push(value) => {
                     return Err(AotError::UnsupportedOp(format!("{:?}", value)));
                 }
@@ -385,17 +466,32 @@ impl<'ctx, 'map> Translator<'ctx, 'map> {
                 Op::Pop => {
                     pop(self.builder, &stack_ptrs, &mut depth, &mut stack_tys, ip)?;
                 }
-                Op::Add => arith_binop(
-                    self.builder,
-                    self.i64_type,
-                    self.f64_type,
-                    &info.float_ops,
-                    &stack_ptrs,
-                    &mut depth,
-                    &mut stack_tys,
-                    ip,
-                    ArithKind::Add,
-                )?,
+                Op::Add => {
+                    if info.str_ops.contains(&ip) {
+                        str_binop(
+                            self.builder,
+                            self.i64_type,
+                            self.string_ptr_type,
+                            self.str_concat_fn,
+                            &stack_ptrs,
+                            &mut depth,
+                            &mut stack_tys,
+                            ip,
+                        )?;
+                    } else {
+                        arith_binop(
+                            self.builder,
+                            self.i64_type,
+                            self.f64_type,
+                            &info.float_ops,
+                            &stack_ptrs,
+                            &mut depth,
+                            &mut stack_tys,
+                            ip,
+                            ArithKind::Add,
+                        )?;
+                    }
+                }
                 Op::Sub => arith_binop(
                     self.builder,
                     self.i64_type,
@@ -493,28 +589,60 @@ impl<'ctx, 'map> Translator<'ctx, 'map> {
                         flag,
                     )?;
                 }
-                Op::Eq => cmp_binop(
-                    self.builder,
-                    self.i64_type,
-                    self.f64_type,
-                    &info.float_ops,
-                    &stack_ptrs,
-                    &mut depth,
-                    &mut stack_tys,
-                    ip,
-                    CmpKind::Eq,
-                )?,
-                Op::Ne => cmp_binop(
-                    self.builder,
-                    self.i64_type,
-                    self.f64_type,
-                    &info.float_ops,
-                    &stack_ptrs,
-                    &mut depth,
-                    &mut stack_tys,
-                    ip,
-                    CmpKind::Ne,
-                )?,
+                Op::Eq => {
+                    if info.str_cmp_ops.contains(&ip) {
+                        str_cmp(
+                            self.builder,
+                            self.i64_type,
+                            self.string_ptr_type,
+                            self.str_eq_fn,
+                            &stack_ptrs,
+                            &mut depth,
+                            &mut stack_tys,
+                            ip,
+                            false,
+                        )?;
+                    } else {
+                        cmp_binop(
+                            self.builder,
+                            self.i64_type,
+                            self.f64_type,
+                            &info.float_ops,
+                            &stack_ptrs,
+                            &mut depth,
+                            &mut stack_tys,
+                            ip,
+                            CmpKind::Eq,
+                        )?;
+                    }
+                }
+                Op::Ne => {
+                    if info.str_cmp_ops.contains(&ip) {
+                        str_cmp(
+                            self.builder,
+                            self.i64_type,
+                            self.string_ptr_type,
+                            self.str_eq_fn,
+                            &stack_ptrs,
+                            &mut depth,
+                            &mut stack_tys,
+                            ip,
+                            true,
+                        )?;
+                    } else {
+                        cmp_binop(
+                            self.builder,
+                            self.i64_type,
+                            self.f64_type,
+                            &info.float_ops,
+                            &stack_ptrs,
+                            &mut depth,
+                            &mut stack_tys,
+                            ip,
+                            CmpKind::Ne,
+                        )?;
+                    }
+                }
                 Op::Lt => cmp_binop(
                     self.builder,
                     self.i64_type,
@@ -606,16 +734,28 @@ impl<'ctx, 'map> Translator<'ctx, 'map> {
                         }
                         let (ty, argument) =
                             pop(self.builder, &stack_ptrs, &mut depth, &mut stack_tys, ip)?;
-                        if ty == Ty::Float {
-                            let float = self
-                                .builder
-                                .build_bitcast(argument, self.f64_type, "asf64")
-                                .into_float_value();
-                            self.builder
-                                .build_call(self.print_f64_fn, &[float.into()], "");
-                        } else {
-                            self.builder
-                                .build_call(self.print_fn, &[argument.into()], "");
+                        match ty {
+                            Ty::Float => {
+                                let float = self
+                                    .builder
+                                    .build_bitcast(argument, self.f64_type, "asf64")
+                                    .into_float_value();
+                                self.builder
+                                    .build_call(self.print_f64_fn, &[float.into()], "");
+                            }
+                            Ty::Str => {
+                                let string = self.builder.build_int_to_ptr(
+                                    argument,
+                                    self.string_ptr_type,
+                                    "asstr",
+                                );
+                                self.builder
+                                    .build_call(self.print_str_fn, &[string.into()], "");
+                            }
+                            _ => {
+                                self.builder
+                                    .build_call(self.print_fn, &[argument.into()], "");
+                            }
                         }
                         push(
                             self.builder,
@@ -649,56 +789,93 @@ impl<'ctx, 'map> Translator<'ctx, 'map> {
                             Vec::with_capacity(args.len());
                         for (i, (_, bits)) in args.iter().enumerate() {
                             let expected = callee_info.slots.get(i).copied().unwrap_or(Ty::Int);
-                            if expected == Ty::Float {
-                                let float = self
-                                    .builder
-                                    .build_bitcast(*bits, self.f64_type, "argf64")
-                                    .into_float_value();
-                                llvm_args.push(float.into());
-                            } else {
-                                llvm_args.push((*bits).into());
+                            match expected {
+                                Ty::Float => {
+                                    let float = self
+                                        .builder
+                                        .build_bitcast(*bits, self.f64_type, "argf64")
+                                        .into_float_value();
+                                    llvm_args.push(float.into());
+                                }
+                                Ty::Str => {
+                                    let string = self.builder.build_int_to_ptr(
+                                        *bits,
+                                        self.string_ptr_type,
+                                        "argstr",
+                                    );
+                                    llvm_args.push(string.into());
+                                }
+                                _ => {
+                                    llvm_args.push((*bits).into());
+                                }
                             }
                         }
                         let call = self.builder.build_call(*callee, &llvm_args, "call");
-                        if callee_info.ret == Ty::Float {
-                            let float = match call.try_as_basic_value().left() {
-                                Some(value) => value.into_float_value(),
-                                None => self.f64_type.const_float(0.0),
-                            };
-                            let bits = self
-                                .builder
-                                .build_bitcast(float, self.i64_type, "retbits")
-                                .into_int_value();
-                            push(
-                                self.builder,
-                                &stack_ptrs,
-                                &mut depth,
-                                &mut stack_tys,
-                                ip,
-                                Ty::Float,
-                                bits,
-                            )?;
-                        } else {
-                            let value = match call.try_as_basic_value().left() {
-                                Some(value) => value.into_int_value(),
-                                None => self.i64_type.const_int(0, false),
-                            };
-                            push(
-                                self.builder,
-                                &stack_ptrs,
-                                &mut depth,
-                                &mut stack_tys,
-                                ip,
-                                Ty::Int,
-                                value,
-                            )?;
+                        match callee_info.ret {
+                            Ty::Float => {
+                                let float = match call.try_as_basic_value().left() {
+                                    Some(value) => value.into_float_value(),
+                                    None => self.f64_type.const_float(0.0),
+                                };
+                                let bits = self
+                                    .builder
+                                    .build_bitcast(float, self.i64_type, "retbits")
+                                    .into_int_value();
+                                push(
+                                    self.builder,
+                                    &stack_ptrs,
+                                    &mut depth,
+                                    &mut stack_tys,
+                                    ip,
+                                    Ty::Float,
+                                    bits,
+                                )?;
+                            }
+                            Ty::Str => {
+                                let string = match call.try_as_basic_value().left() {
+                                    Some(value) => value.into_pointer_value(),
+                                    None => self.string_ptr_type.const_null(),
+                                };
+                                let bits =
+                                    self.builder
+                                        .build_ptr_to_int(string, self.i64_type, "retbits");
+                                push(
+                                    self.builder,
+                                    &stack_ptrs,
+                                    &mut depth,
+                                    &mut stack_tys,
+                                    ip,
+                                    Ty::Str,
+                                    bits,
+                                )?;
+                            }
+                            _ => {
+                                let value = match call.try_as_basic_value().left() {
+                                    Some(value) => value.into_int_value(),
+                                    None => self.i64_type.const_int(0, false),
+                                };
+                                push(
+                                    self.builder,
+                                    &stack_ptrs,
+                                    &mut depth,
+                                    &mut stack_tys,
+                                    ip,
+                                    Ty::Int,
+                                    value,
+                                )?;
+                            }
                         }
                     }
                 }
                 Op::Ret => {
                     let (ty, value) =
                         pop(self.builder, &stack_ptrs, &mut depth, &mut stack_tys, ip)?;
-                    if ty == Ty::Float || info.ret == Ty::Float {
+                    if ty == Ty::Str || info.ret == Ty::Str {
+                        let string =
+                            self.builder
+                                .build_int_to_ptr(value, self.string_ptr_type, "asstr");
+                        self.builder.build_return(Some(&string));
+                    } else if ty == Ty::Float || info.ret == Ty::Float {
                         let float = self
                             .builder
                             .build_bitcast(value, self.f64_type, "asf64")
@@ -720,6 +897,41 @@ impl<'ctx, 'map> Translator<'ctx, 'map> {
         }
         Ok(())
     }
+
+    fn string_literal(&self, value: &str) -> IntValue<'ctx> {
+        let id = STRING_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let bytes = value.as_bytes();
+        let count = bytes.len().max(1) as u32;
+        let i8_type = self.context.i8_type();
+        let values: Vec<IntValue<'ctx>> = if bytes.is_empty() {
+            vec![i8_type.const_int(0, false)]
+        } else {
+            bytes
+                .iter()
+                .map(|byte| i8_type.const_int(*byte as u64, false))
+                .collect()
+        };
+        let data_global = self.module.add_global(
+            i8_type.array_type(count),
+            None,
+            &format!("fi_str_data_{}", id),
+        );
+        data_global.set_initializer(&i8_type.const_array(&values));
+        data_global.set_constant(true);
+        data_global.set_linkage(Linkage::Private);
+        let initializer = self.string_type.const_named_struct(&[
+            self.i64_type.const_int(bytes.len() as u64, false).into(),
+            data_global.as_pointer_value().into(),
+        ]);
+        let object_global =
+            self.module
+                .add_global(self.string_type, None, &format!("fi_str_obj_{}", id));
+        object_global.set_initializer(&initializer);
+        object_global.set_constant(true);
+        object_global.set_linkage(Linkage::Private);
+        self.builder
+            .build_ptr_to_int(object_global.as_pointer_value(), self.i64_type, "str")
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -727,6 +939,7 @@ enum Ty {
     Unknown,
     Int,
     Float,
+    Str,
 }
 
 #[derive(Clone, Copy)]
@@ -746,6 +959,61 @@ enum CmpKind {
     Le,
     Gt,
     Ge,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn str_binop<'ctx>(
+    builder: &Builder<'ctx>,
+    i64_type: IntType<'ctx>,
+    string_ptr_type: PointerType<'ctx>,
+    concat_fn: FunctionValue<'ctx>,
+    stack_ptrs: &[PointerValue<'ctx>],
+    depth: &mut usize,
+    stack_tys: &mut Vec<Ty>,
+    ip: usize,
+) -> Result<(), AotError> {
+    let (_, rhs) = pop(builder, stack_ptrs, depth, stack_tys, ip)?;
+    let (_, lhs) = pop(builder, stack_ptrs, depth, stack_tys, ip)?;
+    let a = builder.build_int_to_ptr(lhs, string_ptr_type, "lstr");
+    let b = builder.build_int_to_ptr(rhs, string_ptr_type, "rstr");
+    let call = builder.build_call(concat_fn, &[a.into(), b.into()], "concat");
+    let string = match call.try_as_basic_value().left() {
+        Some(value) => value.into_pointer_value(),
+        None => string_ptr_type.const_null(),
+    };
+    let bits = builder.build_ptr_to_int(string, i64_type, "concatbits");
+    push(builder, stack_ptrs, depth, stack_tys, ip, Ty::Str, bits)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn str_cmp<'ctx>(
+    builder: &Builder<'ctx>,
+    i64_type: IntType<'ctx>,
+    string_ptr_type: PointerType<'ctx>,
+    eq_fn: FunctionValue<'ctx>,
+    stack_ptrs: &[PointerValue<'ctx>],
+    depth: &mut usize,
+    stack_tys: &mut Vec<Ty>,
+    ip: usize,
+    invert: bool,
+) -> Result<(), AotError> {
+    let (_, rhs) = pop(builder, stack_ptrs, depth, stack_tys, ip)?;
+    let (_, lhs) = pop(builder, stack_ptrs, depth, stack_tys, ip)?;
+    let a = builder.build_int_to_ptr(lhs, string_ptr_type, "lstr");
+    let b = builder.build_int_to_ptr(rhs, string_ptr_type, "rstr");
+    let call = builder.build_call(eq_fn, &[a.into(), b.into()], "streq");
+    let value = match call.try_as_basic_value().left() {
+        Some(value) => value.into_int_value(),
+        None => i64_type.const_int(0, false),
+    };
+    let value = if invert {
+        let zero = i64_type.const_int(0, false);
+        let cmp = builder.build_int_compare(IntPredicate::EQ, value, zero, "strne");
+        builder.build_int_z_extend(cmp, i64_type, "strnez")
+    } else {
+        value
+    };
+    push(builder, stack_ptrs, depth, stack_tys, ip, Ty::Int, value)
 }
 
 fn push<'ctx>(
@@ -922,6 +1190,8 @@ struct FuncTypes {
     slots: Vec<Ty>,
     ret: Ty,
     float_ops: BTreeSet<usize>,
+    str_ops: BTreeSet<usize>,
+    str_cmp_ops: BTreeSet<usize>,
 }
 
 struct SimResult {
@@ -940,9 +1210,11 @@ fn merge_ty(a: Ty, b: Ty) -> Result<Ty, AotError> {
         (Ty::Unknown, other) | (other, Ty::Unknown) => Ok(other),
         (Ty::Int, Ty::Int) => Ok(Ty::Int),
         (Ty::Float, Ty::Float) => Ok(Ty::Float),
-        (Ty::Int, Ty::Float) | (Ty::Float, Ty::Int) => Err(AotError::UnsupportedOp(
-            "mixed int and float types".to_string(),
-        )),
+        (Ty::Str, Ty::Str) => Ok(Ty::Str),
+        _ => Err(AotError::UnsupportedOp(format!(
+            "mixed {:?} and {:?} types",
+            a, b
+        ))),
     }
 }
 
@@ -985,6 +1257,8 @@ fn simulate_function(
     let mut slots = base.slots.clone();
     let mut ret = base.ret;
     let mut float_ops = base.float_ops.clone();
+    let mut str_ops = base.str_ops.clone();
+    let mut str_cmp_ops = base.str_cmp_ops.clone();
     let mut callee_params: BTreeMap<String, Vec<Ty>> = BTreeMap::new();
     let mut entry: BTreeMap<usize, Vec<Ty>> = BTreeMap::new();
 
@@ -1028,6 +1302,7 @@ fn simulate_function(
             match op {
                 Op::Push(IrValue::Int(_)) | Op::Push(IrValue::Bool(_)) => stack.push(Ty::Int),
                 Op::Push(IrValue::Float(_)) => stack.push(Ty::Float),
+                Op::Push(IrValue::Str(_)) => stack.push(Ty::Str),
                 Op::Load(slot) => {
                     let index = *slot as usize;
                     if index >= slots.len() {
@@ -1056,10 +1331,27 @@ fn simulate_function(
                 Op::Pop => {
                     stack.pop().ok_or(AotError::StackUnderflow(ip))?;
                 }
-                Op::Add | Op::Sub | Op::Mul | Op::Div => {
+                Op::Add => {
                     let rhs = stack.pop().ok_or(AotError::StackUnderflow(ip))?;
                     let lhs = stack.pop().ok_or(AotError::StackUnderflow(ip))?;
                     let merged = merge_ty(lhs, rhs)?;
+                    if merged == Ty::Float && float_ops.insert(ip) {
+                        changed = true;
+                    }
+                    if merged == Ty::Str && str_ops.insert(ip) {
+                        changed = true;
+                    }
+                    stack.push(merged);
+                }
+                Op::Sub | Op::Mul | Op::Div => {
+                    let rhs = stack.pop().ok_or(AotError::StackUnderflow(ip))?;
+                    let lhs = stack.pop().ok_or(AotError::StackUnderflow(ip))?;
+                    let merged = merge_ty(lhs, rhs)?;
+                    if merged == Ty::Str {
+                        return Err(AotError::UnsupportedOp(
+                            "string arithmetic is not supported".to_string(),
+                        ));
+                    }
                     if merged == Ty::Float && float_ops.insert(ip) {
                         changed = true;
                     }
@@ -1093,10 +1385,27 @@ fn simulate_function(
                     merge_ty(rhs, Ty::Int)?;
                     stack.push(Ty::Int);
                 }
-                Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge => {
+                Op::Eq | Op::Ne => {
                     let rhs = stack.pop().ok_or(AotError::StackUnderflow(ip))?;
                     let lhs = stack.pop().ok_or(AotError::StackUnderflow(ip))?;
                     let merged = merge_ty(lhs, rhs)?;
+                    if merged == Ty::Float && float_ops.insert(ip) {
+                        changed = true;
+                    }
+                    if merged == Ty::Str && str_cmp_ops.insert(ip) {
+                        changed = true;
+                    }
+                    stack.push(Ty::Int);
+                }
+                Op::Lt | Op::Le | Op::Gt | Op::Ge => {
+                    let rhs = stack.pop().ok_or(AotError::StackUnderflow(ip))?;
+                    let lhs = stack.pop().ok_or(AotError::StackUnderflow(ip))?;
+                    let merged = merge_ty(lhs, rhs)?;
+                    if merged == Ty::Str {
+                        return Err(AotError::UnsupportedOp(
+                            "string ordering is not supported".to_string(),
+                        ));
+                    }
                     if merged == Ty::Float && float_ops.insert(ip) {
                         changed = true;
                     }
@@ -1179,6 +1488,8 @@ fn simulate_function(
             slots,
             ret,
             float_ops,
+            str_ops,
+            str_cmp_ops,
         },
         callee_params,
         starts: entry,
@@ -1194,6 +1505,8 @@ fn infer_types(program: &Program) -> Result<TypeInfo, AotError> {
                 slots: vec![Ty::Unknown; func.slots as usize],
                 ret: Ty::Unknown,
                 float_ops: BTreeSet::new(),
+                str_ops: BTreeSet::new(),
+                str_cmp_ops: BTreeSet::new(),
             },
         );
     }
@@ -1362,6 +1675,7 @@ fn analyze_stack(code: &[Op]) -> Result<StackAnalysis, AotError> {
 }
 
 static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+static STRING_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 fn temp_dir() -> PathBuf {
     let id = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
@@ -1464,6 +1778,54 @@ fn main() -> float effects io {
 }
 "#;
         assert_eq!(run_native("float_print", source), "1.5\n2.5\n");
+    }
+
+    #[test]
+    fn aot_executable_prints_string() {
+        let source = r#"
+fn main() -> int effects io {
+    print("hello");
+    0
+}
+"#;
+        assert_eq!(run_native("string_print", source), "hello\n0\n");
+    }
+
+    #[test]
+    fn aot_executable_concatenates_strings() {
+        let source = r#"
+fn main() -> int effects io {
+    let greeting: str = "foo" + "bar";
+    print(greeting);
+    0
+}
+"#;
+        assert_eq!(run_native("string_concat", source), "foobar\n0\n");
+    }
+
+    #[test]
+    fn aot_executable_compares_strings() {
+        let source = r#"
+fn main() -> int {
+    if "a" + "b" == "ab" { 1 } else { 0 }
+}
+"#;
+        assert_eq!(run_native("string_eq", source), "1\n");
+    }
+
+    #[test]
+    fn aot_executable_passes_strings_through_functions() {
+        let source = r#"
+fn greet(name: str) -> str {
+    "hi " + name
+}
+
+fn main() -> int effects io {
+    print(greet("fi"));
+    0
+}
+"#;
+        assert_eq!(run_native("string_call", source), "hi fi\n0\n");
     }
 
     #[test]
