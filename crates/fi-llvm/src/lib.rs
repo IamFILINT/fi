@@ -538,7 +538,7 @@ impl<'ctx, 'map> Translator<'ctx, 'map> {
                         &mut depth,
                         &mut stack_tys,
                         ip,
-                        Ty::Int,
+                        Ty::Bool,
                         self.i64_type.const_int(raw, false),
                     )?;
                 }
@@ -737,7 +737,7 @@ impl<'ctx, 'map> Translator<'ctx, 'map> {
                         &mut depth,
                         &mut stack_tys,
                         ip,
-                        Ty::Int,
+                        Ty::Bool,
                         flag,
                     )?;
                 }
@@ -903,7 +903,7 @@ impl<'ctx, 'map> Translator<'ctx, 'map> {
                         )?;
                     }
                 }
-                Op::And => binop(
+                Op::And => bool_binop(
                     self.builder,
                     &stack_ptrs,
                     &mut depth,
@@ -911,7 +911,7 @@ impl<'ctx, 'map> Translator<'ctx, 'map> {
                     ip,
                     |b, l, r| b.build_and(l, r, "and"),
                 )?,
-                Op::Or => binop(
+                Op::Or => bool_binop(
                     self.builder,
                     &stack_ptrs,
                     &mut depth,
@@ -1257,7 +1257,7 @@ fn str_cmp<'ctx>(
     } else {
         value
     };
-    push(builder, stack_ptrs, depth, stack_tys, ip, Ty::Int, value)
+    push(builder, stack_ptrs, depth, stack_tys, ip, Ty::Bool, value)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1292,7 +1292,7 @@ fn bytes_ord<'ctx>(
     };
     let cmp = builder.build_int_compare(predicate, value, zero, "bytesord");
     let flag = builder.build_int_z_extend(cmp, i64_type, "bytesordz");
-    push(builder, stack_ptrs, depth, stack_tys, ip, Ty::Int, flag)
+    push(builder, stack_ptrs, depth, stack_tys, ip, Ty::Bool, flag)
 }
 
 fn push<'ctx>(
@@ -1328,7 +1328,7 @@ fn pop<'ctx>(
     Ok((ty, builder.build_load(ptr, "stk").into_int_value()))
 }
 
-fn binop<'ctx, F>(
+fn bool_binop<'ctx, F>(
     builder: &Builder<'ctx>,
     stack_ptrs: &[PointerValue<'ctx>],
     depth: &mut usize,
@@ -1342,7 +1342,7 @@ where
     let (_, rhs) = pop(builder, stack_ptrs, depth, stack_tys, ip)?;
     let (_, lhs) = pop(builder, stack_ptrs, depth, stack_tys, ip)?;
     let value = apply(builder, lhs, rhs);
-    push(builder, stack_ptrs, depth, stack_tys, ip, Ty::Int, value)
+    push(builder, stack_ptrs, depth, stack_tys, ip, Ty::Bool, value)
 }
 
 #[allow(clippy::too_many_arguments)]
