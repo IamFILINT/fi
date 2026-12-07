@@ -371,7 +371,7 @@ impl<'ctx, 'map> Translator<'ctx, 'map> {
                         .builder
                         .build_bitcast(param.into_float_value(), self.i64_type, "pbits")
                         .into_int_value(),
-                    Some(Ty::Str) => self.builder.build_ptr_to_int(
+                    Some(Ty::Str) | Some(Ty::Bytes) => self.builder.build_ptr_to_int(
                         param.into_pointer_value(),
                         self.i64_type,
                         "pbits",
