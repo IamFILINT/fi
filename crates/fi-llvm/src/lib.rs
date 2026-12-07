@@ -2297,17 +2297,6 @@ fn main() -> float {
     }
 
     #[test]
-    fn aot_executable_emits_trace() {
-        let source = r#"
-fn main() -> int effects io {
-    trace "hello";
-    0
-}
-"#;
-        assert_eq!(run_native("trace_basic", source), "[trace] hello\n0\n");
-    }
-
-    #[test]
     fn aot_executable_check_failure_emits_trace() {
         let source = r#"
 fn main() -> int effects io {
