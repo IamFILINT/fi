@@ -115,6 +115,42 @@ long long fi_bytes_cmp(fi_string *a, fi_string *b) {
     return 0;
 }
 
+fi_string *fi_str_to_bytes(fi_string *s) {
+    return s;
+}
+
+fi_string *fi_bytes_to_str(fi_string *s) {
+    for (long long i = 0; i < s->len; i++) {
+        unsigned char c = (unsigned char)s->data[i];
+        if (c < 0x80) {
+            continue;
+        }
+        if ((c & 0xE0) == 0xC0 || (c & 0xF0) == 0xE0 || (c & 0xF8) == 0xF0) {
+            long long extra = (c & 0xE0) == 0xC0 ? 1 : ((c & 0xF0) == 0xE0 ? 2 : 3);
+            if (i + extra >= s->len) {
+                fprintf(stderr, "bytes_to_str: bytes are not valid UTF-8\n");
+                exit(1);
+            }
+            for (long long j = 1; j <= extra; j++) {
+                unsigned char cc = (unsigned char)s->data[i + j];
+                if ((cc & 0xC0) != 0x80) {
+                    fprintf(stderr, "bytes_to_str: bytes are not valid UTF-8\n");
+                    exit(1);
+                }
+            }
+            i += extra;
+            continue;
+        }
+        fprintf(stderr, "bytes_to_str: bytes are not valid UTF-8\n");
+        exit(1);
+    }
+    return s;
+}
+
+long long fi_bytes_len(fi_string *s) {
+    return s->len;
+}
+
 static void fi_print_double(double value) {
     if (value == trunc(value)) {
         printf("%.1f\n", value);
@@ -295,6 +331,18 @@ pub fn compile_object(program: &Program, output: &Path) -> Result<(), AotError> 
     module.set_triple(&triple);
     let data_layout = machine.get_target_data().get_data_layout();
     module.set_data_layout(&data_layout);
+
+    let str_to_bytes_type = string_ptr_type.fn_type(&[string_ptr_type.into()], false);
+    let str_to_bytes_fn = module.add_function("fi_str_to_bytes", str_to_bytes_type, None);
+    symbols.insert("str_to_bytes".to_string(), str_to_bytes_fn);
+
+    let bytes_to_str_type = string_ptr_type.fn_type(&[string_ptr_type.into()], false);
+    let bytes_to_str_fn = module.add_function("fi_bytes_to_str", bytes_to_str_type, None);
+    symbols.insert("bytes_to_str".to_string(), bytes_to_str_fn);
+
+    let bytes_len_type = i64_type.fn_type(&[string_ptr_type.into()], false);
+    let bytes_len_fn = module.add_function("fi_bytes_len", bytes_len_type, None);
+    symbols.insert("bytes_len".to_string(), bytes_len_fn);
 
     for (name, function) in &program.functions {
         let llvm_fn = symbols[name];
@@ -2130,6 +2178,40 @@ fn main() -> unit effects io {
 }
 "#;
         assert_eq!(run_native("unit_call", source), "x\n");
+    }
+
+    #[test]
+    fn aot_executable_converts_str_to_bytes() {
+        let source = r#"
+fn main() -> int effects io {
+    let b: bytes = str_to_bytes("hi");
+    print(b);
+    0
+}
+"#;
+        assert_eq!(run_native("str_to_bytes", source), "bytes[2]{68 69}\n0\n");
+    }
+
+    #[test]
+    fn aot_executable_converts_bytes_to_str() {
+        let source = r#"
+fn main() -> int effects io {
+    let s: str = bytes_to_str(b"hi");
+    print(s);
+    0
+}
+"#;
+        assert_eq!(run_native("bytes_to_str", source), "hi\n0\n");
+    }
+
+    #[test]
+    fn aot_executable_gets_bytes_len() {
+        let source = r#"
+fn main() -> int {
+    bytes_len(b"hello")
+}
+"#;
+        assert_eq!(run_native("bytes_len", source), "5\n");
     }
 
     #[test]
