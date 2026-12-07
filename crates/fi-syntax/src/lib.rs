@@ -320,6 +320,11 @@ pub enum Expr {
         end: Box<Expr>,
         span: Span,
     },
+    RecordLiteral {
+        name: Ident,
+        fields: Vec<(Ident, Expr)>,
+        span: Span,
+    },
 }
 
 impl Expr {
@@ -340,7 +345,8 @@ impl Expr {
             | Self::Chain { span: s, .. }
             | Self::FieldAccess { span: s, .. }
             | Self::Index { span: s, .. }
-            | Self::Slice { span: s, .. } => *s,
+            | Self::Slice { span: s, .. }
+            | Self::RecordLiteral { span: s, .. } => *s,
             Self::Var(id) => id.span,
             Self::Block(block) => block.span,
         }

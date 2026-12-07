@@ -839,9 +839,13 @@ impl Parser {
                 self.pos += 1;
                 Expr::Bool(false, token.span)
             }
-            TokenKind::Ident(name) => {
-                self.pos += 1;
-                Expr::Var(Ident::new(name, token.span))
+            TokenKind::Ident(ref name) => {
+                if self.record_literal_ahead() {
+                    self.record_literal(token.clone())
+                } else {
+                    self.pos += 1;
+                    Expr::Var(Ident::new(name.clone(), token.span))
+                }
             }
             TokenKind::LParen => {
                 self.pos += 1;
@@ -945,6 +949,53 @@ impl Parser {
                 );
                 Expr::Unit(token.span)
             }
+        }
+    }
+
+    fn record_literal_ahead(&self) -> bool {
+        if !matches!(
+            self.token_at(self.pos + 1).map(|token| &token.kind),
+            Some(TokenKind::LBrace)
+        ) {
+            return false;
+        }
+        match self.token_at(self.pos + 2).map(|token| &token.kind) {
+            Some(TokenKind::RBrace) => true,
+            Some(TokenKind::Ident(_)) => matches!(
+                self.token_at(self.pos + 3).map(|token| &token.kind),
+                Some(TokenKind::Colon)
+            ),
+            _ => false,
+        }
+    }
+
+    fn token_at(&self, index: usize) -> Option<&Token> {
+        self.tokens.get(index)
+    }
+
+    fn record_literal(&mut self, token: Token) -> Expr {
+        let name = match token.kind.clone() {
+            TokenKind::Ident(name) => name,
+            _ => String::new(),
+        };
+        self.pos += 1;
+        self.expect(&TokenKind::LBrace, "`{` to start a record literal");
+        let mut fields = Vec::new();
+        while !self.check(&TokenKind::RBrace) && !self.check(&TokenKind::Eof) {
+            let field_name = self.ident("field name");
+            self.expect(&TokenKind::Colon, "`:` after record field name");
+            let value = self.expr();
+            fields.push((field_name, value));
+            if !self.match_token(&TokenKind::Comma) {
+                break;
+            }
+        }
+        let end = self.peek().span.end;
+        self.expect(&TokenKind::RBrace, "`}` to close a record literal");
+        Expr::RecordLiteral {
+            name: Ident::new(name, token.span),
+            fields,
+            span: Span::new(token.span.start, end),
         }
     }
 
@@ -1088,6 +1139,34 @@ mod tests {
         assert!(matches!(
             program.functions[0].body.tail.as_deref(),
             Some(Expr::FieldAccess { .. })
+        ));
+    }
+
+    #[test]
+    fn parses_record_literals() {
+        let (program, errors) = parse_source(
+            "record Person { name: str, age: int, } fn make(p: str, a: int) -> Person { Person { name: p, age: a } }",
+        );
+        assert!(!errors.has_errors(), "{}", errors.render_all("", "t.fi"));
+        let Some(Expr::RecordLiteral { name, fields, .. }) =
+            program.functions[0].body.tail.as_deref()
+        else {
+            panic!("expected record literal");
+        };
+        assert_eq!(name.name, "Person");
+        assert_eq!(fields.len(), 2);
+        assert_eq!(fields[0].0.name, "name");
+        assert_eq!(fields[1].0.name, "age");
+    }
+
+    #[test]
+    fn keeps_if_blocks_from_record_literal_lookahead() {
+        let (program, errors) =
+            parse_source("fn pick(flag: bool) -> int { if flag { 1 } else { 2 } }");
+        assert!(!errors.has_errors(), "{}", errors.render_all("", "t.fi"));
+        assert!(matches!(
+            program.functions[0].body.tail.as_deref(),
+            Some(Expr::If { .. })
         ));
     }
 

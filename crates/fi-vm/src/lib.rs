@@ -326,6 +326,14 @@ impl Vm<'_> {
                         self.emit_trace("check_failed", &message);
                     }
                 }
+                Op::MakeRecord { name, fields } => {
+                    let values = self.pop_args(fields.len() as u16)?;
+                    let fields = fields.iter().cloned().zip(values).collect();
+                    self.stack.push(Value::Record {
+                        name: name.clone(),
+                        fields,
+                    });
+                }
                 Op::GetField(name) => {
                     let value = self.pop()?;
                     let fields = match value {
@@ -2283,6 +2291,41 @@ fn main() -> bytes effects py { b64encode(b"fi") }
     fn prints_bytes_as_hex() {
         let display = display_value(&Value::Bytes(vec![0x61, 0x00, 0xff]));
         assert_eq!(display, "bytes[3]{61 00 ff}");
+    }
+
+    #[test]
+    fn builds_and_reads_record_literals() {
+        let source = r#"
+record Point { x: int, y: str, }
+fn main() -> str {
+    let p: Point = Point { x: 7, y: "fi" };
+    p.y
+}
+"#;
+        assert_eq!(run_source(source).unwrap(), Value::Str("fi".to_string()));
+    }
+
+    #[test]
+    fn record_literal_field_order_is_independent() {
+        let source = r#"
+record Point { x: int, y: int, }
+fn main() -> int {
+    let p: Point = Point { y: 40, x: 2 };
+    p.x + p.y
+}
+"#;
+        assert_eq!(run_source(source).unwrap(), Value::Int(42));
+    }
+
+    #[test]
+    fn record_literal_disambiguation_with_if_blocks() {
+        let source = r#"
+record Point { x: int, y: int, }
+fn main() -> int {
+    if true { 1 } else { 2 }
+}
+"#;
+        assert_eq!(run_source(source).unwrap(), Value::Int(1));
     }
 
     fn python_available() -> bool {

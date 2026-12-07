@@ -126,6 +126,9 @@ fn expr_always_returns(expr: &Expr) -> bool {
             expr_always_returns(callee) || args.iter().any(expr_always_returns)
         }
         Expr::Tensor(items, _) => items.iter().any(expr_always_returns),
+        Expr::RecordLiteral { fields, .. } => {
+            fields.iter().any(|(_, value)| expr_always_returns(value))
+        }
         Expr::Int(_, _)
         | Expr::Float(_, _)
         | Expr::Bool(_, _)
@@ -183,6 +186,9 @@ fn expr_has_str_literal(expr: &Expr) -> bool {
             expr_has_str_literal(callee) || args.iter().any(expr_has_str_literal)
         }
         Expr::Tensor(items, _) => items.iter().any(expr_has_str_literal),
+        Expr::RecordLiteral { fields, .. } => {
+            fields.iter().any(|(_, value)| expr_has_str_literal(value))
+        }
         Expr::Int(_, _)
         | Expr::Float(_, _)
         | Expr::Bool(_, _)
@@ -857,6 +863,61 @@ impl<'a> TypeChecker<'a> {
                     );
                 }
                 Ty::Tensor(vec![items.len()])
+            }
+            Expr::RecordLiteral { name, fields, .. } => {
+                let Some(record) = self.records.get(&name.name).cloned() else {
+                    self.diagnostics.push(
+                        Diagnostic::error("E0309", format!("unknown record `{}`", name.name))
+                            .label(name.span, "declare this record before constructing it"),
+                    );
+                    return Ty::Error;
+                };
+                let mut provided = HashSet::new();
+                for (field_name, value) in fields {
+                    let ty = self.check_expr(value, env);
+                    if !provided.insert(field_name.name.clone()) {
+                        self.diagnostics.push(
+                            Diagnostic::error(
+                                "E0307",
+                                format!("duplicate record field `{}`", field_name.name),
+                            )
+                            .label(field_name.span, "provide this field only once"),
+                        );
+                    }
+                    match record
+                        .fields
+                        .iter()
+                        .find(|(declared, _)| declared == &field_name.name)
+                    {
+                        Some((_, expected)) => {
+                            self.unify(&ty, &expected, value.span(), "record field value");
+                        }
+                        None => {
+                            self.diagnostics.push(
+                                Diagnostic::error(
+                                    "E0309",
+                                    format!(
+                                        "record `{}` has no field `{}`",
+                                        name.name, field_name.name
+                                    ),
+                                )
+                                .label(field_name.span, "unknown field"),
+                            );
+                        }
+                    }
+                }
+                for (declared, _) in &record.fields {
+                    if !provided.contains(declared) {
+                        self.diagnostics.push(
+                            Diagnostic::error(
+                                "E0309",
+                                format!("record `{}` is missing field `{}`", name.name, declared),
+                            )
+                            .label(name.span, "provide every declared field"),
+                        );
+                    }
+                }
+                Ty::Record(name.name.clone())
             }
             Expr::FieldAccess { value, name, .. } => {
                 let checked = self.check_expr(value, env);
@@ -1676,6 +1737,44 @@ fn main() -> int effects ffi { echo("x") }
         let errors =
             check_source("test \"dup\" { @@assert true; } test \"dup\" { @@assert true; }");
         assert!(errors.render_all("", "t.fi").contains("E0601"));
+    }
+
+    #[test]
+    fn accepts_record_literals() {
+        let errors = check_source(
+            "record Person { name: str, age: int, } fn run() -> str { let p: Person = Person { name: \"femi\", age: 3 }; p.name }",
+        );
+        assert!(!errors.has_errors(), "{}", errors.render_all("", "t.fi"));
+    }
+
+    #[test]
+    fn rejects_record_literal_for_unknown_record() {
+        let errors = check_source("fn run() -> str { Ghost { name: \"x\" } }");
+        assert!(errors.render_all("", "t.fi").contains("E0309"));
+    }
+
+    #[test]
+    fn rejects_record_literal_duplicate_field() {
+        let errors = check_source(
+            "record Person { name: str, } fn run() -> str { let p: Person = Person { name: \"a\", name: \"b\" }; p.name }",
+        );
+        assert!(errors.render_all("", "t.fi").contains("E0307"));
+    }
+
+    #[test]
+    fn rejects_record_literal_unknown_field() {
+        let errors = check_source(
+            "record Person { name: str, } fn run() -> str { let p: Person = Person { age: 1 }; p.name }",
+        );
+        assert!(errors.render_all("", "t.fi").contains("E0309"));
+    }
+
+    #[test]
+    fn rejects_record_literal_missing_field() {
+        let errors = check_source(
+            "record Person { name: str, age: int, } fn run() -> str { let p: Person = Person { name: \"a\" }; p.name }",
+        );
+        assert!(errors.render_all("", "t.fi").contains("E0309"));
     }
 
     #[test]

@@ -103,6 +103,10 @@ pub enum Op {
     },
     Index,
     Slice,
+    MakeRecord {
+        name: String,
+        fields: Vec<String>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -323,6 +327,14 @@ fn encode_op(writer: &mut Writer, op: &Op) {
         }
         Op::Index => writer.u8(35),
         Op::Slice => writer.u8(36),
+        Op::MakeRecord { name, fields } => {
+            writer.u8(37);
+            writer.string(name);
+            writer.u16(fields.len() as u16);
+            for field in fields {
+                writer.string(field);
+            }
+        }
     }
 }
 
@@ -408,6 +420,15 @@ fn decode_op(reader: &mut Reader) -> Result<Op, String> {
         }
         35 => Ok(Op::Index),
         36 => Ok(Op::Slice),
+        37 => {
+            let name = reader.string()?;
+            let len = reader.u16()? as usize;
+            let mut fields = Vec::with_capacity(len);
+            for _ in 0..len {
+                fields.push(reader.string()?);
+            }
+            Ok(Op::MakeRecord { name, fields })
+        }
         other => Err(format!("unknown opcode {}", other)),
     }
 }

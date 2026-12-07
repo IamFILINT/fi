@@ -400,6 +400,15 @@ impl<'a> Compiler<'a> {
                 self.expr(index);
                 self.emit(Op::Index);
             }
+            Expr::RecordLiteral { name, fields, .. } => {
+                for (_, value) in fields {
+                    self.expr(value);
+                }
+                self.emit(Op::MakeRecord {
+                    name: name.name.clone(),
+                    fields: fields.iter().map(|(field, _)| field.name.clone()).collect(),
+                });
+            }
             Expr::Slice {
                 value, start, end, ..
             } => {
@@ -506,6 +515,14 @@ fn substitute_expr(expr: &Expr, params: &[String], args: &[Expr]) -> Expr {
             value: Box::new(substitute_expr(value, params, args)),
             start: Box::new(substitute_expr(start, params, args)),
             end: Box::new(substitute_expr(end, params, args)),
+            span: *span,
+        },
+        Expr::RecordLiteral { name, fields, span } => Expr::RecordLiteral {
+            name: name.clone(),
+            fields: fields
+                .iter()
+                .map(|(field, value)| (field.clone(), substitute_expr(value, params, args)))
+                .collect(),
             span: *span,
         },
         Expr::Int(_, _)
@@ -750,5 +767,44 @@ mod tests {
         };
         assert!(matches!(&*callee, Expr::Var(id) if id.name == "helper"));
         assert!(matches!(&args[0], Expr::Str(value, _) if value == "argument"));
+    }
+
+    #[test]
+    fn compiles_record_literals() {
+        let source = "record Point { x: int, y: int, } fn main() -> Point { Point { x: 1, y: 2 } }";
+        let (tokens, errors) = fi_lexer::tokenize(source);
+        assert!(!errors.has_errors());
+        let (program, errors) = fi_parser::parse(tokens);
+        assert!(!errors.has_errors());
+        let ir = compile(&program);
+        let ops = &ir.functions["main"].code;
+        assert!(ops
+            .iter()
+            .any(|op| matches!(op, Op::MakeRecord { name, .. } if name == "Point")));
+    }
+
+    #[test]
+    fn record_substitution_recurses_into_fields() {
+        let span = Span::new(0, 1);
+        let expr = Expr::RecordLiteral {
+            name: Ident::new("Point".to_string(), span),
+            fields: vec![
+                (
+                    Ident::new("x".to_string(), span),
+                    Expr::Var(Ident::new("a".to_string(), span)),
+                ),
+                (
+                    Ident::new("y".to_string(), span),
+                    Expr::Var(Ident::new("b".to_string(), span)),
+                ),
+            ],
+            span,
+        };
+        let substituted = substitute_expr(&expr, &["a".to_string()], &[Expr::Int(42, span)]);
+        let Expr::RecordLiteral { fields, .. } = substituted else {
+            panic!("expected record literal");
+        };
+        assert!(matches!(&fields[0].1, Expr::Int(42, _)));
+        assert!(matches!(&fields[1].1, Expr::Var(id) if id.name == "b"));
     }
 }

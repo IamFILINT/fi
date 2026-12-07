@@ -220,6 +220,31 @@ void fi_assert(long long condition, const char *message) {
 void fi_print_f64(double value) {
     fi_print_double(value);
 }
+
+typedef struct {
+    long long count;
+    char **names;
+    long long *values;
+} fi_record;
+
+void *fi_record_new(long long count, char **names, long long *values) {
+    fi_record *out = malloc(sizeof *out);
+    out->count = count;
+    out->names = names;
+    out->values = values;
+    return out;
+}
+
+long long fi_record_get(void *record, const char *name) {
+    fi_record *value = (fi_record *)record;
+    for (long long i = 0; i < value->count; i++) {
+        if (strcmp(value->names[i], name) == 0) {
+            return value->values[i];
+        }
+    }
+    fprintf(stderr, "R0012: record has no field `%s`\n", name);
+    exit(1);
+}
 "#;
 
 #[derive(Clone, Copy)]
@@ -416,6 +441,18 @@ pub fn compile_object(program: &Program, output: &Path) -> Result<(), AotError> 
     let check_type = void_type.fn_type(&[i64_type.into(), i8_ptr_type.into()], false);
     let check_fn = module.add_function("fi_check", check_type, None);
 
+    let record_new_type = i8_ptr_type.fn_type(
+        &[
+            i64_type.into(),
+            i8_ptr_type.ptr_type(AddressSpace::default()).into(),
+            i64_type.ptr_type(AddressSpace::default()).into(),
+        ],
+        false,
+    );
+    let record_new_fn = module.add_function("fi_record_new", record_new_type, None);
+    let record_get_type = i64_type.fn_type(&[i8_ptr_type.into(), i8_ptr_type.into()], false);
+    let record_get_fn = module.add_function("fi_record_get", record_get_type, None);
+
     for (name, function) in &program.functions {
         let llvm_fn = symbols[name];
         let argc = *arities.get(name).unwrap_or(&0);
@@ -427,6 +464,7 @@ pub fn compile_object(program: &Program, output: &Path) -> Result<(), AotError> 
             builder: &builder,
             i64_type,
             f64_type,
+            i8_ptr_type,
             print_fn,
             print_bool_fn,
             assert_fn,
@@ -440,6 +478,8 @@ pub fn compile_object(program: &Program, output: &Path) -> Result<(), AotError> 
             bytes_slice_fn,
             trace_fn,
             check_fn,
+            record_new_fn,
+            record_get_fn,
             string_type,
             string_ptr_type,
             symbols: &symbols,
@@ -463,6 +503,7 @@ struct Translator<'ctx, 'map> {
     builder: &'map Builder<'ctx>,
     i64_type: IntType<'ctx>,
     f64_type: FloatType<'ctx>,
+    i8_ptr_type: PointerType<'ctx>,
     print_fn: FunctionValue<'ctx>,
     print_bool_fn: FunctionValue<'ctx>,
     assert_fn: FunctionValue<'ctx>,
@@ -476,6 +517,8 @@ struct Translator<'ctx, 'map> {
     bytes_slice_fn: FunctionValue<'ctx>,
     trace_fn: FunctionValue<'ctx>,
     check_fn: FunctionValue<'ctx>,
+    record_new_fn: FunctionValue<'ctx>,
+    record_get_fn: FunctionValue<'ctx>,
     string_type: StructType<'ctx>,
     string_ptr_type: PointerType<'ctx>,
     symbols: &'map BTreeMap<String, FunctionValue<'ctx>>,
@@ -490,7 +533,7 @@ fn llvm_type<'ctx>(
 ) -> BasicTypeEnum<'ctx> {
     match ty {
         Ty::Float => f64_type.into(),
-        Ty::Str | Ty::Bytes => string_ptr_type.into(),
+        Ty::Str | Ty::Bytes | Ty::Record => string_ptr_type.into(),
         Ty::Unknown | Ty::Int | Ty::Bool | Ty::Unit => i64_type.into(),
     }
 }
@@ -1103,6 +1146,110 @@ impl<'ctx, 'map> Translator<'ctx, 'map> {
                         "",
                     );
                 }
+                Op::MakeRecord { name, fields } => {
+                    let count = fields.len();
+                    let mut values = Vec::with_capacity(count);
+                    for _ in 0..count {
+                        let (_, value) =
+                            pop(self.builder, &stack_ptrs, &mut depth, &mut stack_tys, ip)?;
+                        values.push(value);
+                    }
+                    values.reverse();
+
+                    let mut name_values: Vec<PointerValue<'ctx>> = Vec::with_capacity(count);
+                    for field in fields {
+                        let global = self.builder.build_global_string_ptr(field, "field");
+                        name_values.push(global.as_pointer_value());
+                    }
+
+                    let i8_ptr_ptr_type = self.i8_ptr_type.ptr_type(AddressSpace::default());
+                    let names_array_type = self.i8_ptr_type.array_type(count as u32);
+                    let names_alloca = self
+                        .builder
+                        .build_alloca(names_array_type, &format!("names{}", ip));
+                    let names_const = self.i8_ptr_type.const_array(&name_values);
+                    self.builder.build_store(names_alloca, names_const);
+                    let names_ptr =
+                        self.builder
+                            .build_pointer_cast(names_alloca, i8_ptr_ptr_type, "names_ptr");
+
+                    let values_array_type = self.i64_type.array_type(count as u32);
+                    let values_alloca = self
+                        .builder
+                        .build_alloca(values_array_type, &format!("values{}", ip));
+                    for (index, value) in values.iter().enumerate() {
+                        let slot_ptr = unsafe {
+                            self.builder.build_in_bounds_gep(
+                                values_alloca,
+                                &[
+                                    self.i64_type.const_int(0, false),
+                                    self.i64_type.const_int(index as u64, false),
+                                ],
+                                &format!("value{}", index),
+                            )
+                        };
+                        self.builder.build_store(slot_ptr, *value);
+                    }
+                    let values_ptr = self.builder.build_pointer_cast(
+                        values_alloca,
+                        self.i64_type.ptr_type(AddressSpace::default()),
+                        "values_ptr",
+                    );
+
+                    let count_value = self.i64_type.const_int(count as u64, false);
+                    let call = self.builder.build_call(
+                        self.record_new_fn,
+                        &[count_value.into(), names_ptr.into(), values_ptr.into()],
+                        "",
+                    );
+
+                    let record = call
+                        .try_as_basic_value()
+                        .left()
+                        .ok_or_else(|| AotError::NoReturn)?;
+                    let record_bits = self.builder.build_ptr_to_int(
+                        record.into_pointer_value(),
+                        self.i64_type,
+                        "recbits",
+                    );
+                    push(
+                        self.builder,
+                        &stack_ptrs,
+                        &mut depth,
+                        &mut stack_tys,
+                        ip,
+                        Ty::Record,
+                        record_bits,
+                    )?;
+                }
+                Op::GetField(name) => {
+                    let (_, record_bits) =
+                        pop(self.builder, &stack_ptrs, &mut depth, &mut stack_tys, ip)?;
+                    let record = self.builder.build_int_to_ptr(
+                        record_bits.into_int_value(),
+                        self.i8_ptr_type,
+                        "recptr",
+                    );
+                    let name_ptr = self.builder.build_global_string_ptr(name, "getfieldname");
+                    let call = self.builder.build_call(
+                        self.record_get_fn,
+                        &[record.into(), name_ptr.as_pointer_value().into()],
+                        "get",
+                    );
+                    let value = call
+                        .try_as_basic_value()
+                        .left()
+                        .ok_or_else(|| AotError::NoReturn)?;
+                    push(
+                        self.builder,
+                        &stack_ptrs,
+                        &mut depth,
+                        &mut stack_tys,
+                        ip,
+                        Ty::Unknown,
+                        value.into_int_value(),
+                    )?;
+                }
                 Op::Call { name, argc } => {
                     if name.as_str() == "print" {
                         if *argc != 1 {
@@ -1347,6 +1494,7 @@ enum Ty {
     Str,
     Bytes,
     Unit,
+    Record,
 }
 
 #[derive(Clone, Copy)]
@@ -1657,6 +1805,7 @@ fn merge_ty(a: Ty, b: Ty) -> Result<Ty, AotError> {
         (Ty::Str, Ty::Str) => Ok(Ty::Str),
         (Ty::Bytes, Ty::Bytes) => Ok(Ty::Bytes),
         (Ty::Unit, Ty::Unit) => Ok(Ty::Unit),
+        (Ty::Record, Ty::Record) => Ok(Ty::Record),
         _ => Err(AotError::UnsupportedOp(format!(
             "mixed {:?} and {:?} types",
             a, b
@@ -1934,6 +2083,16 @@ fn simulate_function(
                         stack.push(info.ret);
                     }
                 }
+                Op::MakeRecord { fields, .. } => {
+                    for _ in fields {
+                        stack.pop().ok_or(AotError::StackUnderflow(ip))?;
+                    }
+                    stack.push(Ty::Record);
+                }
+                Op::GetField(_) => {
+                    stack.pop().ok_or(AotError::StackUnderflow(ip))?;
+                    stack.push(Ty::Unknown);
+                }
                 Op::Ret => {
                     let ty = stack.pop().ok_or(AotError::StackUnderflow(ip))?;
                     let merged = merge_ty(ret, ty)?;
@@ -2110,6 +2269,8 @@ fn stack_pops(op: &Op) -> usize {
         Op::Index => 2,
         Op::Slice => 3,
         Op::Check { .. } => 1,
+        Op::MakeRecord { fields, .. } => fields.len(),
+        Op::GetField(_) => 1,
         Op::Jump(_) => 0,
         Op::JumpIfFalse(_) => 1,
         Op::Call { argc, .. } => *argc as usize,
@@ -2136,6 +2297,7 @@ fn stack_pushes(op: &Op) -> usize {
         | Op::And
         | Op::Or => 1,
         Op::Neg | Op::Not | Op::Index | Op::Slice | Op::Check { .. } => 1,
+        Op::MakeRecord { .. } | Op::GetField(_) => 1,
         Op::Jump(_) | Op::JumpIfFalse(_) | Op::Ret => 0,
         Op::Call { .. } => 1,
         _ => 0,
@@ -2570,5 +2732,41 @@ fn main() -> float {
 }
 "#;
         assert_eq!(run_native("float_mod", source), "1.5\n");
+    }
+
+    #[test]
+    fn aot_executable_record_literals_int_fields() {
+        let source = r#"
+record Point { x: int, y: int, }
+fn main() -> int {
+    let p: Point = Point { x: 1, y: 2 };
+    p.x + p.y
+}
+"#;
+        assert_eq!(run_native("record_int", source), "3\n");
+    }
+
+    #[test]
+    fn aot_executable_record_literal_field_order() {
+        let source = r#"
+record Point { x: int, y: int, }
+fn main() -> int {
+    let p: Point = Point { y: 40, x: 2 };
+    p.x + p.y
+}
+"#;
+        assert_eq!(run_native("record_order", source), "42\n");
+    }
+
+    #[test]
+    fn aot_executable_record_field_comparison() {
+        let source = r#"
+record Box { w: int, h: int, }
+fn main() -> int {
+    let b: Box = Box { w: 10, h: 20 };
+    if b.w < b.h { 1 } else { 0 }
+}
+"#;
+        assert_eq!(run_native("record_cmp", source), "1\n");
     }
 }
