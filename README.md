@@ -104,7 +104,7 @@ An LLVM AOT backend (`fi-llvm`) provides ahead-of-time native builds:
 
 - `fi build --backend llvm -o hello examples/hello.fi` emits an LLVM object and links it into a native executable with the system C compiler.
 - The first slice supports integer/bool arithmetic, comparisons, control flow, direct calls, and `print(int)`.
-- Integer, bool, float, and string values are supported (including string concatenation, equality, and printing); records and other runtime features remain on the VM/JIT paths until later LLVM slices.
+- Integer, bool, float, string, and bytes values are supported (including concatenation, equality, bytes ordering, and printing); records and other runtime features remain on the VM/JIT paths until later LLVM slices.
 - Building requires LLVM 14 development files (`LLVM_SYS_140_PREFIX`) and a C compiler for linking.
 
 ## Layout
@@ -120,7 +120,7 @@ An LLVM AOT backend (`fi-llvm`) provides ahead-of-time native builds:
 | `fi-codegen` | AST to bytecode |
 | `fi-vm` | register-free stack VM and host builtins |
 | `fi-jit` | Cranelift JIT fast path for integer/bool/float programs |
-| `fi-llvm` | LLVM AOT native backend for integer/bool/float/string programs |
+| `fi-llvm` | LLVM AOT native backend for integer/bool/float/string/bytes programs |
 | `fi-cli` | `fi check / test / enforce / optimize / run / build / explain` |
 
 See [docs/VISION.md](docs/VISION.md) for the language/product north-star vision,

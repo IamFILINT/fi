@@ -89,6 +89,32 @@ long long fi_str_eq(fi_string *a, fi_string *b) {
     return memcmp(a->data, b->data, (size_t)a->len) == 0;
 }
 
+void fi_print_bytes(fi_string *value) {
+    printf("bytes[%lld]{", value->len);
+    for (long long i = 0; i < value->len; i++) {
+        if (i > 0) {
+            putchar(' ');
+        }
+        printf("%02x", (unsigned char)value->data[i]);
+    }
+    printf("}\n");
+}
+
+long long fi_bytes_cmp(fi_string *a, fi_string *b) {
+    long long limit = a->len < b->len ? a->len : b->len;
+    int cmp = limit > 0 ? memcmp(a->data, b->data, (size_t)limit) : 0;
+    if (cmp != 0) {
+        return cmp < 0 ? -1 : 1;
+    }
+    if (a->len < b->len) {
+        return -1;
+    }
+    if (a->len > b->len) {
+        return 1;
+    }
+    return 0;
+}
+
 static void fi_print_double(double value) {
     if (value == trunc(value)) {
         printf("%.1f\n", value);
@@ -184,6 +210,10 @@ pub fn compile_object(program: &Program, output: &Path) -> Result<(), AotError> 
     let str_concat_fn = module.add_function("fi_str_concat", str_concat_type, None);
     let str_eq_type = i64_type.fn_type(&[string_ptr_type.into(), string_ptr_type.into()], false);
     let str_eq_fn = module.add_function("fi_str_eq", str_eq_type, None);
+    let print_bytes_type = void_type.fn_type(&[string_ptr_type.into()], false);
+    let print_bytes_fn = module.add_function("fi_print_bytes", print_bytes_type, None);
+    let bytes_cmp_type = i64_type.fn_type(&[string_ptr_type.into(), string_ptr_type.into()], false);
+    let bytes_cmp_fn = module.add_function("fi_bytes_cmp", bytes_cmp_type, None);
 
     let arities = infer_arities(program)?;
     let type_info = infer_types(program)?;
@@ -245,8 +275,10 @@ pub fn compile_object(program: &Program, output: &Path) -> Result<(), AotError> 
             print_fn,
             print_f64_fn,
             print_str_fn,
+            print_bytes_fn,
             str_concat_fn,
             str_eq_fn,
+            bytes_cmp_fn,
             string_type,
             string_ptr_type,
             symbols: &symbols,
@@ -273,8 +305,10 @@ struct Translator<'ctx, 'map> {
     print_fn: FunctionValue<'ctx>,
     print_f64_fn: FunctionValue<'ctx>,
     print_str_fn: FunctionValue<'ctx>,
+    print_bytes_fn: FunctionValue<'ctx>,
     str_concat_fn: FunctionValue<'ctx>,
     str_eq_fn: FunctionValue<'ctx>,
+    bytes_cmp_fn: FunctionValue<'ctx>,
     string_type: StructType<'ctx>,
     string_ptr_type: PointerType<'ctx>,
     symbols: &'map BTreeMap<String, FunctionValue<'ctx>>,
@@ -289,7 +323,7 @@ fn llvm_type<'ctx>(
 ) -> BasicTypeEnum<'ctx> {
     match ty {
         Ty::Float => f64_type.into(),
-        Ty::Str => string_ptr_type.into(),
+        Ty::Str | Ty::Bytes => string_ptr_type.into(),
         Ty::Unknown | Ty::Int => i64_type.into(),
     }
 }
@@ -425,7 +459,7 @@ impl<'ctx, 'map> Translator<'ctx, 'map> {
                     )?;
                 }
                 Op::Push(IrValue::Str(value)) => {
-                    let bits = self.string_literal(value);
+                    let bits = self.bytes_literal(value.as_bytes());
                     push(
                         self.builder,
                         &stack_ptrs,
@@ -433,6 +467,18 @@ impl<'ctx, 'map> Translator<'ctx, 'map> {
                         &mut stack_tys,
                         ip,
                         Ty::Str,
+                        bits,
+                    )?;
+                }
+                Op::Push(IrValue::Bytes(value)) => {
+                    let bits = self.bytes_literal(value);
+                    push(
+                        self.builder,
+                        &stack_ptrs,
+                        &mut depth,
+                        &mut stack_tys,
+                        ip,
+                        Ty::Bytes,
                         bits,
                     )?;
                 }
@@ -643,50 +689,114 @@ impl<'ctx, 'map> Translator<'ctx, 'map> {
                         )?;
                     }
                 }
-                Op::Lt => cmp_binop(
-                    self.builder,
-                    self.i64_type,
-                    self.f64_type,
-                    &info.float_ops,
-                    &stack_ptrs,
-                    &mut depth,
-                    &mut stack_tys,
-                    ip,
-                    CmpKind::Lt,
-                )?,
-                Op::Le => cmp_binop(
-                    self.builder,
-                    self.i64_type,
-                    self.f64_type,
-                    &info.float_ops,
-                    &stack_ptrs,
-                    &mut depth,
-                    &mut stack_tys,
-                    ip,
-                    CmpKind::Le,
-                )?,
-                Op::Gt => cmp_binop(
-                    self.builder,
-                    self.i64_type,
-                    self.f64_type,
-                    &info.float_ops,
-                    &stack_ptrs,
-                    &mut depth,
-                    &mut stack_tys,
-                    ip,
-                    CmpKind::Gt,
-                )?,
-                Op::Ge => cmp_binop(
-                    self.builder,
-                    self.i64_type,
-                    self.f64_type,
-                    &info.float_ops,
-                    &stack_ptrs,
-                    &mut depth,
-                    &mut stack_tys,
-                    ip,
-                    CmpKind::Ge,
-                )?,
+                Op::Lt => {
+                    if info.bytes_ord_ops.contains(&ip) {
+                        bytes_ord(
+                            self.builder,
+                            self.i64_type,
+                            self.string_ptr_type,
+                            self.bytes_cmp_fn,
+                            &stack_ptrs,
+                            &mut depth,
+                            &mut stack_tys,
+                            ip,
+                            CmpKind::Lt,
+                        )?;
+                    } else {
+                        cmp_binop(
+                            self.builder,
+                            self.i64_type,
+                            self.f64_type,
+                            &info.float_ops,
+                            &stack_ptrs,
+                            &mut depth,
+                            &mut stack_tys,
+                            ip,
+                            CmpKind::Lt,
+                        )?;
+                    }
+                }
+                Op::Le => {
+                    if info.bytes_ord_ops.contains(&ip) {
+                        bytes_ord(
+                            self.builder,
+                            self.i64_type,
+                            self.string_ptr_type,
+                            self.bytes_cmp_fn,
+                            &stack_ptrs,
+                            &mut depth,
+                            &mut stack_tys,
+                            ip,
+                            CmpKind::Le,
+                        )?;
+                    } else {
+                        cmp_binop(
+                            self.builder,
+                            self.i64_type,
+                            self.f64_type,
+                            &info.float_ops,
+                            &stack_ptrs,
+                            &mut depth,
+                            &mut stack_tys,
+                            ip,
+                            CmpKind::Le,
+                        )?;
+                    }
+                }
+                Op::Gt => {
+                    if info.bytes_ord_ops.contains(&ip) {
+                        bytes_ord(
+                            self.builder,
+                            self.i64_type,
+                            self.string_ptr_type,
+                            self.bytes_cmp_fn,
+                            &stack_ptrs,
+                            &mut depth,
+                            &mut stack_tys,
+                            ip,
+                            CmpKind::Gt,
+                        )?;
+                    } else {
+                        cmp_binop(
+                            self.builder,
+                            self.i64_type,
+                            self.f64_type,
+                            &info.float_ops,
+                            &stack_ptrs,
+                            &mut depth,
+                            &mut stack_tys,
+                            ip,
+                            CmpKind::Gt,
+                        )?;
+                    }
+                }
+                Op::Ge => {
+                    if info.bytes_ord_ops.contains(&ip) {
+                        bytes_ord(
+                            self.builder,
+                            self.i64_type,
+                            self.string_ptr_type,
+                            self.bytes_cmp_fn,
+                            &stack_ptrs,
+                            &mut depth,
+                            &mut stack_tys,
+                            ip,
+                            CmpKind::Ge,
+                        )?;
+                    } else {
+                        cmp_binop(
+                            self.builder,
+                            self.i64_type,
+                            self.f64_type,
+                            &info.float_ops,
+                            &stack_ptrs,
+                            &mut depth,
+                            &mut stack_tys,
+                            ip,
+                            CmpKind::Ge,
+                        )?;
+                    }
+                }
                 Op::And => binop(
                     self.builder,
                     &stack_ptrs,
@@ -752,6 +862,15 @@ impl<'ctx, 'map> Translator<'ctx, 'map> {
                                 self.builder
                                     .build_call(self.print_str_fn, &[string.into()], "");
                             }
+                            Ty::Bytes => {
+                                let bytes = self.builder.build_int_to_ptr(
+                                    argument,
+                                    self.string_ptr_type,
+                                    "asbytes",
+                                );
+                                self.builder
+                                    .build_call(self.print_bytes_fn, &[bytes.into()], "");
+                            }
                             _ => {
                                 self.builder
                                     .build_call(self.print_fn, &[argument.into()], "");
@@ -797,7 +916,7 @@ impl<'ctx, 'map> Translator<'ctx, 'map> {
                                         .into_float_value();
                                     llvm_args.push(float.into());
                                 }
-                                Ty::Str => {
+                                Ty::Str | Ty::Bytes => {
                                     let string = self.builder.build_int_to_ptr(
                                         *bits,
                                         self.string_ptr_type,
@@ -831,7 +950,7 @@ impl<'ctx, 'map> Translator<'ctx, 'map> {
                                     bits,
                                 )?;
                             }
-                            Ty::Str => {
+                            Ty::Str | Ty::Bytes => {
                                 let string = match call.try_as_basic_value().left() {
                                     Some(value) => value.into_pointer_value(),
                                     None => self.string_ptr_type.const_null(),
@@ -845,7 +964,7 @@ impl<'ctx, 'map> Translator<'ctx, 'map> {
                                     &mut depth,
                                     &mut stack_tys,
                                     ip,
-                                    Ty::Str,
+                                    callee_info.ret,
                                     bits,
                                 )?;
                             }
@@ -870,7 +989,8 @@ impl<'ctx, 'map> Translator<'ctx, 'map> {
                 Op::Ret => {
                     let (ty, value) =
                         pop(self.builder, &stack_ptrs, &mut depth, &mut stack_tys, ip)?;
-                    if ty == Ty::Str || info.ret == Ty::Str {
+                    if matches!(ty, Ty::Str | Ty::Bytes) || matches!(info.ret, Ty::Str | Ty::Bytes)
+                    {
                         let string =
                             self.builder
                                 .build_int_to_ptr(value, self.string_ptr_type, "asstr");
@@ -898,9 +1018,8 @@ impl<'ctx, 'map> Translator<'ctx, 'map> {
         Ok(())
     }
 
-    fn string_literal(&self, value: &str) -> IntValue<'ctx> {
+    fn bytes_literal(&self, bytes: &[u8]) -> IntValue<'ctx> {
         let id = STRING_COUNTER.fetch_add(1, Ordering::Relaxed);
-        let bytes = value.as_bytes();
         let count = bytes.len().max(1) as u32;
         let i8_type = self.context.i8_type();
         let values: Vec<IntValue<'ctx>> = if bytes.is_empty() {
@@ -908,7 +1027,7 @@ impl<'ctx, 'map> Translator<'ctx, 'map> {
         } else {
             bytes
                 .iter()
-                .map(|byte| i8_type.const_int(*byte as u64, false))
+                .map(|byte| i8_type.const_int(u64::from(*byte), false))
                 .collect()
         };
         let data_global = self.module.add_global(
@@ -940,6 +1059,7 @@ enum Ty {
     Int,
     Float,
     Str,
+    Bytes,
 }
 
 #[derive(Clone, Copy)]
@@ -1014,6 +1134,41 @@ fn str_cmp<'ctx>(
         value
     };
     push(builder, stack_ptrs, depth, stack_tys, ip, Ty::Int, value)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn bytes_ord<'ctx>(
+    builder: &Builder<'ctx>,
+    i64_type: IntType<'ctx>,
+    string_ptr_type: PointerType<'ctx>,
+    cmp_fn: FunctionValue<'ctx>,
+    stack_ptrs: &[PointerValue<'ctx>],
+    depth: &mut usize,
+    stack_tys: &mut Vec<Ty>,
+    ip: usize,
+    kind: CmpKind,
+) -> Result<(), AotError> {
+    let (_, rhs) = pop(builder, stack_ptrs, depth, stack_tys, ip)?;
+    let (_, lhs) = pop(builder, stack_ptrs, depth, stack_tys, ip)?;
+    let a = builder.build_int_to_ptr(lhs, string_ptr_type, "lbytes");
+    let b = builder.build_int_to_ptr(rhs, string_ptr_type, "rbytes");
+    let call = builder.build_call(cmp_fn, &[a.into(), b.into()], "bytescmp");
+    let value = match call.try_as_basic_value().left() {
+        Some(value) => value.into_int_value(),
+        None => i64_type.const_int(0, false),
+    };
+    let zero = i64_type.const_int(0, false);
+    let predicate = match kind {
+        CmpKind::Lt => IntPredicate::SLT,
+        CmpKind::Le => IntPredicate::SLE,
+        CmpKind::Gt => IntPredicate::SGT,
+        CmpKind::Ge => IntPredicate::SGE,
+        CmpKind::Eq => IntPredicate::EQ,
+        CmpKind::Ne => IntPredicate::NE,
+    };
+    let cmp = builder.build_int_compare(predicate, value, zero, "bytesord");
+    let flag = builder.build_int_z_extend(cmp, i64_type, "bytesordz");
+    push(builder, stack_ptrs, depth, stack_tys, ip, Ty::Int, flag)
 }
 
 fn push<'ctx>(
@@ -1192,6 +1347,7 @@ struct FuncTypes {
     float_ops: BTreeSet<usize>,
     str_ops: BTreeSet<usize>,
     str_cmp_ops: BTreeSet<usize>,
+    bytes_ord_ops: BTreeSet<usize>,
 }
 
 struct SimResult {
@@ -1211,6 +1367,7 @@ fn merge_ty(a: Ty, b: Ty) -> Result<Ty, AotError> {
         (Ty::Int, Ty::Int) => Ok(Ty::Int),
         (Ty::Float, Ty::Float) => Ok(Ty::Float),
         (Ty::Str, Ty::Str) => Ok(Ty::Str),
+        (Ty::Bytes, Ty::Bytes) => Ok(Ty::Bytes),
         _ => Err(AotError::UnsupportedOp(format!(
             "mixed {:?} and {:?} types",
             a, b
@@ -1259,6 +1416,7 @@ fn simulate_function(
     let mut float_ops = base.float_ops.clone();
     let mut str_ops = base.str_ops.clone();
     let mut str_cmp_ops = base.str_cmp_ops.clone();
+    let mut bytes_ord_ops = base.bytes_ord_ops.clone();
     let mut callee_params: BTreeMap<String, Vec<Ty>> = BTreeMap::new();
     let mut entry: BTreeMap<usize, Vec<Ty>> = BTreeMap::new();
 
@@ -1303,6 +1461,7 @@ fn simulate_function(
                 Op::Push(IrValue::Int(_)) | Op::Push(IrValue::Bool(_)) => stack.push(Ty::Int),
                 Op::Push(IrValue::Float(_)) => stack.push(Ty::Float),
                 Op::Push(IrValue::Str(_)) => stack.push(Ty::Str),
+                Op::Push(IrValue::Bytes(_)) => stack.push(Ty::Bytes),
                 Op::Load(slot) => {
                     let index = *slot as usize;
                     if index >= slots.len() {
@@ -1338,7 +1497,7 @@ fn simulate_function(
                     if merged == Ty::Float && float_ops.insert(ip) {
                         changed = true;
                     }
-                    if merged == Ty::Str && str_ops.insert(ip) {
+                    if matches!(merged, Ty::Str | Ty::Bytes) && str_ops.insert(ip) {
                         changed = true;
                     }
                     stack.push(merged);
@@ -1347,9 +1506,9 @@ fn simulate_function(
                     let rhs = stack.pop().ok_or(AotError::StackUnderflow(ip))?;
                     let lhs = stack.pop().ok_or(AotError::StackUnderflow(ip))?;
                     let merged = merge_ty(lhs, rhs)?;
-                    if merged == Ty::Str {
+                    if matches!(merged, Ty::Str | Ty::Bytes) {
                         return Err(AotError::UnsupportedOp(
-                            "string arithmetic is not supported".to_string(),
+                            "string or bytes arithmetic is not supported".to_string(),
                         ));
                     }
                     if merged == Ty::Float && float_ops.insert(ip) {
@@ -1392,7 +1551,7 @@ fn simulate_function(
                     if merged == Ty::Float && float_ops.insert(ip) {
                         changed = true;
                     }
-                    if merged == Ty::Str && str_cmp_ops.insert(ip) {
+                    if matches!(merged, Ty::Str | Ty::Bytes) && str_cmp_ops.insert(ip) {
                         changed = true;
                     }
                     stack.push(Ty::Int);
@@ -1405,6 +1564,9 @@ fn simulate_function(
                         return Err(AotError::UnsupportedOp(
                             "string ordering is not supported".to_string(),
                         ));
+                    }
+                    if merged == Ty::Bytes && bytes_ord_ops.insert(ip) {
+                        changed = true;
                     }
                     if merged == Ty::Float && float_ops.insert(ip) {
                         changed = true;
@@ -1490,6 +1652,7 @@ fn simulate_function(
             float_ops,
             str_ops,
             str_cmp_ops,
+            bytes_ord_ops,
         },
         callee_params,
         starts: entry,
@@ -1507,6 +1670,7 @@ fn infer_types(program: &Program) -> Result<TypeInfo, AotError> {
                 float_ops: BTreeSet::new(),
                 str_ops: BTreeSet::new(),
                 str_cmp_ops: BTreeSet::new(),
+                bytes_ord_ops: BTreeSet::new(),
             },
         );
     }
@@ -1826,6 +1990,52 @@ fn main() -> int effects io {
 }
 "#;
         assert_eq!(run_native("string_call", source), "hi fi\n0\n");
+    }
+
+    #[test]
+    fn aot_executable_prints_bytes() {
+        let source = r#"
+fn main() -> int effects io {
+    print(b"ab");
+    0
+}
+"#;
+        assert_eq!(run_native("bytes_print", source), "bytes[2]{61 62}\n0\n");
+    }
+
+    #[test]
+    fn aot_executable_concatenates_and_compares_bytes() {
+        let source = r#"
+fn main() -> int {
+    if b"a" + b"b" == b"ab" { 1 } else { 0 }
+}
+"#;
+        assert_eq!(run_native("bytes_eq", source), "1\n");
+    }
+
+    #[test]
+    fn aot_executable_orders_bytes() {
+        let source = r#"
+fn main() -> int {
+    if b"ab" < b"ac" { 1 } else { 0 }
+}
+"#;
+        assert_eq!(run_native("bytes_ord", source), "1\n");
+    }
+
+    #[test]
+    fn aot_executable_passes_bytes_through_functions() {
+        let source = r#"
+fn identity(value: bytes) -> bytes {
+    value
+}
+
+fn main() -> int effects io {
+    print(identity(b"hi"));
+    0
+}
+"#;
+        assert_eq!(run_native("bytes_call", source), "bytes[2]{68 69}\n0\n");
     }
 
     #[test]
