@@ -2,3 +2,4 @@
 *.fib
 .fi/
 .DS_Store
+Cargo.lock
