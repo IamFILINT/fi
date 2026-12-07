@@ -171,6 +171,14 @@ void fi_print(long long value) {
     printf("%lld\n", value);
 }
 
+void fi_print_bool(long long value) {
+    if (value) {
+        printf("true\n");
+    } else {
+        printf("false\n");
+    }
+}
+
 void fi_print_f64(double value) {
     fi_print_double(value);
 }
@@ -272,6 +280,8 @@ pub fn compile_object(program: &Program, output: &Path) -> Result<(), AotError> 
 
     let print_type = void_type.fn_type(&[i64_type.into()], false);
     let print_fn = module.add_function("fi_print", print_type, None);
+    let print_bool_type = void_type.fn_type(&[i64_type.into()], false);
+    let print_bool_fn = module.add_function("fi_print_bool", print_bool_type, None);
     let print_f64_type = void_type.fn_type(&[f64_type.into()], false);
     let print_f64_fn = module.add_function("fi_print_f64", print_f64_type, None);
     let print_str_type = void_type.fn_type(&[string_ptr_type.into()], false);
@@ -356,6 +366,7 @@ pub fn compile_object(program: &Program, output: &Path) -> Result<(), AotError> 
             i64_type,
             f64_type,
             print_fn,
+            print_bool_fn,
             print_f64_fn,
             print_str_fn,
             print_bytes_fn,
@@ -386,6 +397,7 @@ struct Translator<'ctx, 'map> {
     i64_type: IntType<'ctx>,
     f64_type: FloatType<'ctx>,
     print_fn: FunctionValue<'ctx>,
+    print_bool_fn: FunctionValue<'ctx>,
     print_f64_fn: FunctionValue<'ctx>,
     print_str_fn: FunctionValue<'ctx>,
     print_bytes_fn: FunctionValue<'ctx>,
@@ -407,7 +419,7 @@ fn llvm_type<'ctx>(
     match ty {
         Ty::Float => f64_type.into(),
         Ty::Str | Ty::Bytes => string_ptr_type.into(),
-        Ty::Unknown | Ty::Int | Ty::Unit => i64_type.into(),
+        Ty::Unknown | Ty::Int | Ty::Bool | Ty::Unit => i64_type.into(),
     }
 }
 
@@ -939,6 +951,10 @@ impl<'ctx, 'map> Translator<'ctx, 'map> {
                         let (ty, argument) =
                             pop(self.builder, &stack_ptrs, &mut depth, &mut stack_tys, ip)?;
                         match ty {
+                            Ty::Bool => {
+                                self.builder
+                                    .build_call(self.print_bool_fn, &[argument.into()], "");
+                            }
                             Ty::Float => {
                                 let float = self
                                     .builder
@@ -1164,6 +1180,7 @@ enum Ty {
     Unknown,
     Int,
     Float,
+    Bool,
     Str,
     Bytes,
     Unit,
@@ -1473,6 +1490,7 @@ fn merge_ty(a: Ty, b: Ty) -> Result<Ty, AotError> {
         (Ty::Unknown, other) | (other, Ty::Unknown) => Ok(other),
         (Ty::Int, Ty::Int) => Ok(Ty::Int),
         (Ty::Float, Ty::Float) => Ok(Ty::Float),
+        (Ty::Bool, Ty::Bool) => Ok(Ty::Bool),
         (Ty::Str, Ty::Str) => Ok(Ty::Str),
         (Ty::Bytes, Ty::Bytes) => Ok(Ty::Bytes),
         (Ty::Unit, Ty::Unit) => Ok(Ty::Unit),
@@ -1566,7 +1584,8 @@ fn simulate_function(
             }
 
             match op {
-                Op::Push(IrValue::Int(_)) | Op::Push(IrValue::Bool(_)) => stack.push(Ty::Int),
+                Op::Push(IrValue::Int(_)) => stack.push(Ty::Int),
+                Op::Push(IrValue::Bool(_)) => stack.push(Ty::Bool),
                 Op::Push(IrValue::Unit) => stack.push(Ty::Unit),
                 Op::Push(IrValue::Float(_)) => stack.push(Ty::Float),
                 Op::Push(IrValue::Str(_)) => stack.push(Ty::Str),
@@ -1643,15 +1662,15 @@ fn simulate_function(
                 }
                 Op::Not => {
                     let ty = stack.pop().ok_or(AotError::StackUnderflow(ip))?;
-                    merge_ty(ty, Ty::Int)?;
-                    stack.push(Ty::Int);
+                    merge_ty(ty, Ty::Bool)?;
+                    stack.push(Ty::Bool);
                 }
                 Op::And | Op::Or => {
                     let rhs = stack.pop().ok_or(AotError::StackUnderflow(ip))?;
                     let lhs = stack.pop().ok_or(AotError::StackUnderflow(ip))?;
-                    merge_ty(lhs, Ty::Int)?;
-                    merge_ty(rhs, Ty::Int)?;
-                    stack.push(Ty::Int);
+                    merge_ty(lhs, Ty::Bool)?;
+                    merge_ty(rhs, Ty::Bool)?;
+                    stack.push(Ty::Bool);
                 }
                 Op::Eq | Op::Ne => {
                     let rhs = stack.pop().ok_or(AotError::StackUnderflow(ip))?;
@@ -1663,7 +1682,7 @@ fn simulate_function(
                     if matches!(merged, Ty::Str | Ty::Bytes) && str_cmp_ops.insert(ip) {
                         changed = true;
                     }
-                    stack.push(Ty::Int);
+                    stack.push(Ty::Bool);
                 }
                 Op::Lt | Op::Le | Op::Gt | Op::Ge => {
                     let rhs = stack.pop().ok_or(AotError::StackUnderflow(ip))?;
@@ -1680,7 +1699,7 @@ fn simulate_function(
                     if merged == Ty::Float && float_ops.insert(ip) {
                         changed = true;
                     }
-                    stack.push(Ty::Int);
+                    stack.push(Ty::Bool);
                 }
                 Op::Jump(target) => {
                     merge_into(&mut entry, *target, &stack, &mut changed)?;
@@ -1688,7 +1707,7 @@ fn simulate_function(
                 }
                 Op::JumpIfFalse(target) => {
                     let cond = stack.pop().ok_or(AotError::StackUnderflow(ip))?;
-                    merge_ty(cond, Ty::Int)?;
+                    merge_ty(cond, Ty::Bool)?;
                     merge_into(&mut entry, *target, &stack, &mut changed)?;
                 }
                 Op::Call { name, argc } => {
@@ -2079,6 +2098,18 @@ fn main() -> float {
 }
 "#;
         assert_eq!(run_native("float_if", source), "1.5\n");
+    }
+
+    #[test]
+    fn aot_executable_prints_bool() {
+        let source = r#"
+fn main() -> int effects io {
+    print(true);
+    print(false);
+    0
+}
+"#;
+        assert_eq!(run_native("bool_print", source), "true\nfalse\n0\n");
     }
 
     #[test]
