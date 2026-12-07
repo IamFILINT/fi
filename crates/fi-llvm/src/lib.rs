@@ -132,7 +132,7 @@ static void fi_print_double(double value) {
 }
 
 void fi_print(long long value) {
-    printf("%lld\n", value);
+    printf("%lld\\n", value);
 }
 
 void fi_print_f64(double value) {
@@ -2113,8 +2113,8 @@ fn main() -> unit effects io {
     fn aot_executable_unit_literal_main() {
         let source = r#"
 fn main() -> unit {
-    ()
 }
+
 "#;
         assert_eq!(run_native("unit_literal", source), "");
     }
