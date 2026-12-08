@@ -1632,8 +1632,16 @@ impl<'ctx, 'map> Translator<'ctx, 'map> {
                                 Some(value) => value.into_int_value(),
                                 None => self.i32_type.const_int(0, false),
                             };
+                            let zero = self.i32_type.const_int(0, false);
+                            let cmp = self.builder.build_int_compare(
+                                IntPredicate::NE,
+                                value,
+                                zero,
+                                "retboolcmp",
+                            );
                             let extended =
-                                self.builder.build_int_cast(value, self.i64_type, "retbool");
+                                self.builder
+                                    .build_int_z_extend(cmp, self.i64_type, "retbool");
                             push(
                                 self.builder,
                                 &stack_ptrs,

@@ -1051,7 +1051,8 @@ impl<'a> Translator<'a> {
             }
             fi_ir::ExternType::Bool => {
                 let val = results.first().copied().ok_or(JitError::NoReturn)?;
-                let extended = self.builder.ins().uextend(types::I64, val);
+                let cmp = self.builder.ins().icmp_imm_u(IntCC::NotEqual, val, 0);
+                let extended = self.builder.ins().uextend(types::I64, cmp);
                 self.push_stack(extended)?;
             }
             fi_ir::ExternType::Unit => {
