@@ -8,6 +8,82 @@ use cranelift_jit::{JITBuilder, JITModule};
 use cranelift_module::{Linkage, Module};
 use fi_ir::{Function, Op, Program, Value as IrValue};
 
+#[derive(Clone, Debug, Default)]
+pub struct JitOptions {
+    pub allow_ffi: bool,
+    pub ffi_allowed_libs: Vec<String>,
+}
+
+fn ffi_lib_allowed(lib: &str, allowed: &[String]) -> bool {
+    if allowed.is_empty() {
+        return true;
+    }
+    let lib_path = std::path::Path::new(lib);
+    let lib_name = lib_path.file_name().and_then(|s| s.to_str()).unwrap_or(lib);
+    let lib_canon = std::fs::canonicalize(lib_path).ok();
+    allowed.iter().any(|a| {
+        let a_path = std::path::Path::new(a);
+        let a_name = a_path.file_name().and_then(|s| s.to_str()).unwrap_or(a);
+        if a == lib || a_name == lib_name {
+            return true;
+        }
+        let a_canon = std::fs::canonicalize(a_path).ok();
+        match (&lib_canon, &a_canon) {
+            (Some(lc), Some(ac)) => lc == ac,
+            _ => a_path.is_absolute() && a_path == lib_path,
+        }
+    })
+}
+
+#[cfg(unix)]
+mod ffi {
+    use std::ffi::CString;
+    use std::os::raw::{c_char, c_int, c_void};
+
+    extern "C" {
+        fn dlopen(filename: *const c_char, flag: c_int) -> *mut c_void;
+        fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
+        fn dlerror() -> *const c_char;
+    }
+
+    const RTLD_NOW: c_int = 2;
+
+    pub struct Library {
+        handle: *mut c_void,
+    }
+
+    impl Library {
+        pub fn open(path: &str) -> Result<Self, String> {
+            let c = CString::new(path).map_err(|_| "invalid library path".to_string())?;
+            let handle = unsafe { dlopen(c.as_ptr(), RTLD_NOW) };
+            if handle.is_null() {
+                return Err(last_error("dlopen failed"));
+            }
+            Ok(Self { handle })
+        }
+
+        pub fn symbol(&self, name: &str) -> Result<*const u8, String> {
+            let c = CString::new(name).map_err(|_| "invalid symbol name".to_string())?;
+            let sym = unsafe { dlsym(self.handle, c.as_ptr()) };
+            if sym.is_null() {
+                return Err(last_error("dlsym failed"));
+            }
+            Ok(sym as *const u8)
+        }
+    }
+
+    fn last_error(fallback: &str) -> String {
+        let p = unsafe { dlerror() };
+        if p.is_null() {
+            fallback.to_string()
+        } else {
+            unsafe { std::ffi::CStr::from_ptr(p) }
+                .to_string_lossy()
+                .into_owned()
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Ty {
     Unknown,
@@ -96,6 +172,7 @@ fn is_op_supported(op: &Op) -> bool {
             | Op::Jump(_)
             | Op::JumpIfFalse(_)
             | Op::Call { .. }
+            | Op::CallExtern { .. }
             | Op::Ret
     )
 }
@@ -121,6 +198,7 @@ fn stack_pops(op: &Op) -> usize {
         Op::Jump(_) => 0,
         Op::JumpIfFalse(_) => 1,
         Op::Call { argc, .. } => *argc as usize,
+        Op::CallExtern { args, .. } => args.len(),
         Op::Ret => 1,
         _ => 0,
     }
@@ -145,7 +223,7 @@ fn stack_pushes(op: &Op) -> usize {
         | Op::Or => 1,
         Op::Neg | Op::Not => 1,
         Op::Jump(_) | Op::JumpIfFalse(_) | Op::Ret => 0,
-        Op::Call { .. } => 1,
+        Op::Call { .. } | Op::CallExtern { .. } => 1,
         _ => 0,
     }
 }
@@ -430,6 +508,28 @@ fn simulate_function(
                         stack.push(info.ret);
                     }
                 }
+                Op::CallExtern {
+                    args: arg_tys, ret, ..
+                } => {
+                    let mut args = Vec::with_capacity(arg_tys.len());
+                    for _ in arg_tys {
+                        args.push(stack.pop().ok_or(JitError::StackUnderflow(ip))?);
+                    }
+                    for (t, arg_ty) in args.iter().zip(arg_tys) {
+                        let expected = match arg_ty {
+                            fi_ir::ExternType::Float => Ty::Float,
+                            _ => Ty::Int,
+                        };
+                        let merged = merge_ty(*t, expected)?;
+                        if merged != *t {
+                            changed = true;
+                        }
+                    }
+                    stack.push(match ret {
+                        fi_ir::ExternType::Float => Ty::Float,
+                        _ => Ty::Int,
+                    });
+                }
                 Op::Ret => {
                     let t = stack.pop().ok_or(JitError::StackUnderflow(ip))?;
                     let merged = merge_ty(ret, t)?;
@@ -540,6 +640,7 @@ struct Translator<'a> {
     slots: u16,
     argc: u16,
     func_refs: BTreeMap<String, FuncRef>,
+    extern_refs: BTreeMap<String, (FuncRef, Vec<fi_ir::ExternType>, fi_ir::ExternType)>,
     float_ops: BTreeSet<usize>,
     var_map: BTreeMap<u16, Variable>,
     stack_vars: Vec<Variable>,
@@ -555,6 +656,7 @@ impl<'a> Translator<'a> {
         slots: u16,
         argc: u16,
         func_refs: BTreeMap<String, FuncRef>,
+        extern_refs: BTreeMap<String, (FuncRef, Vec<fi_ir::ExternType>, fi_ir::ExternType)>,
         float_ops: BTreeSet<usize>,
     ) -> Self {
         Self {
@@ -562,6 +664,7 @@ impl<'a> Translator<'a> {
             slots,
             argc,
             func_refs,
+            extern_refs,
             float_ops,
             var_map: BTreeMap::new(),
             stack_vars: Vec::new(),
@@ -742,6 +845,12 @@ impl<'a> Translator<'a> {
                 Op::And => self.int_binop(|b, a, c| b.ins().band(a, c))?,
                 Op::Or => self.int_binop(|b, a, c| b.ins().bor(a, c))?,
                 Op::Call { name, argc } => self.compile_call(name, *argc)?,
+                Op::CallExtern {
+                    symbol,
+                    args: arg_tys,
+                    ret,
+                    ..
+                } => self.compile_call_extern(symbol, arg_tys, ret)?,
                 Op::Jump(target) => {
                     let block = self.get_block(*target);
                     self.builder.ins().jump(block, &[]);
@@ -895,6 +1004,68 @@ impl<'a> Translator<'a> {
         self.push_stack(results[0])
     }
 
+    fn compile_call_extern(
+        &mut self,
+        symbol: &str,
+        arg_tys: &[fi_ir::ExternType],
+        _ret: &fi_ir::ExternType,
+    ) -> Result<(), JitError> {
+        let (func_ref, ret_decl) = self
+            .extern_refs
+            .get(symbol)
+            .map(|(fref, _, ret)| (*fref, ret.clone()))
+            .ok_or_else(|| JitError::UnsupportedOp(format!("unknown extern {}", symbol)))?;
+        let mut args = Vec::with_capacity(arg_tys.len());
+        for _ in arg_tys {
+            args.push(self.pop_stack()?);
+        }
+        args.reverse();
+        let mut typed_args: Vec<Value> = Vec::with_capacity(args.len());
+        for (i, bits) in args.into_iter().enumerate() {
+            let expected = arg_tys.get(i).unwrap_or(&fi_ir::ExternType::Int);
+            match expected {
+                fi_ir::ExternType::Float => {
+                    typed_args.push(self.as_f64(bits));
+                }
+                fi_ir::ExternType::Bool => {
+                    let bits32 = self.builder.ins().ireduce(types::I32, bits);
+                    typed_args.push(bits32);
+                }
+                fi_ir::ExternType::Unit => {
+                    return Err(JitError::UnsupportedOp(
+                        "extern unit arguments are unsupported".to_string(),
+                    ));
+                }
+                _ => {
+                    typed_args.push(bits);
+                }
+            }
+        }
+        let call = self.builder.ins().call(func_ref, &typed_args);
+        let results = self.builder.inst_results(call);
+        match ret_decl {
+            fi_ir::ExternType::Float => {
+                let f = results.first().copied().ok_or(JitError::NoReturn)?;
+                let bits = self.as_i64(f);
+                self.push_stack(bits)?;
+            }
+            fi_ir::ExternType::Bool => {
+                let val = results.first().copied().ok_or(JitError::NoReturn)?;
+                let extended = self.builder.ins().uextend(types::I64, val);
+                self.push_stack(extended)?;
+            }
+            fi_ir::ExternType::Unit => {
+                let zero = self.builder.ins().iconst(types::I64, 0);
+                self.push_stack(zero)?;
+            }
+            _ => {
+                let val = results.first().copied().ok_or(JitError::NoReturn)?;
+                self.push_stack(val)?;
+            }
+        }
+        Ok(())
+    }
+
     fn finish(mut self, frontend_config: TargetFrontendConfig) {
         self.builder.seal_all_blocks();
         self.builder.finalize(frontend_config);
@@ -905,6 +1076,17 @@ pub struct Jit {
     module: JITModule,
     main_id: cranelift_module::FuncId,
     main_float: bool,
+    #[cfg(unix)]
+    _ffi_libs: Vec<ffi::Library>,
+}
+
+impl fmt::Debug for Jit {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Jit")
+            .field("main_id", &self.main_id)
+            .field("main_float", &self.main_float)
+            .finish()
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -952,7 +1134,81 @@ fn infer_arities(program: &Program) -> Result<BTreeMap<String, u16>, JitError> {
 
 impl Jit {
     pub fn compile(program: &Program) -> Result<Self, JitError> {
-        let jit_builder = JITBuilder::new(cranelift_module::default_libcall_names())?;
+        Self::compile_with_options(program, &JitOptions::default())
+    }
+
+    pub fn compile_with_options(program: &Program, options: &JitOptions) -> Result<Self, JitError> {
+        // Collect the extern calls so the FFI gate can be enforced and the
+        // symbols can be resolved before any code is defined.
+        let mut extern_calls: Vec<(String, String, Vec<fi_ir::ExternType>, fi_ir::ExternType)> =
+            Vec::new();
+        for func in program.functions.values() {
+            for op in &func.code {
+                if let Op::CallExtern {
+                    lib,
+                    symbol,
+                    args,
+                    ret,
+                } = op
+                {
+                    if !options.allow_ffi {
+                        return Err(JitError::UnsupportedOp(format!(
+                            "R0103: extern C requires --allow-ffi (lib `{}`)",
+                            lib
+                        )));
+                    }
+                    if !ffi_lib_allowed(lib, &options.ffi_allowed_libs) {
+                        return Err(JitError::UnsupportedOp(format!(
+                            "R0103: extern library `{}` is not allowed",
+                            lib
+                        )));
+                    }
+                    if !extern_calls
+                        .iter()
+                        .any(|(l, s, _, _)| l == lib && s == symbol)
+                    {
+                        extern_calls.push((lib.clone(), symbol.clone(), args.clone(), ret.clone()));
+                    }
+                }
+            }
+        }
+
+        let mut extern_symbols: Vec<(String, *const u8)> = Vec::new();
+        #[cfg(unix)]
+        let mut ffi_libs: Vec<ffi::Library> = Vec::new();
+        if !extern_calls.is_empty() {
+            #[cfg(unix)]
+            {
+                let mut libs: Vec<(String, ffi::Library)> = Vec::new();
+                for (lib, _, _, _) in &extern_calls {
+                    if libs.iter().any(|(l, _)| l == lib) {
+                        continue;
+                    }
+                    let handle = ffi::Library::open(lib).map_err(JitError::UnsupportedOp)?;
+                    libs.push((lib.clone(), handle));
+                }
+                for (lib, symbol, _, _) in &extern_calls {
+                    let handle = libs
+                        .iter()
+                        .find(|(l, _)| l == lib)
+                        .expect("dlopen handle for lib");
+                    let ptr = handle.1.symbol(symbol).map_err(JitError::UnsupportedOp)?;
+                    extern_symbols.push((symbol.clone(), ptr));
+                }
+                ffi_libs = libs.into_iter().map(|(_, lib)| lib).collect();
+            }
+            #[cfg(not(unix))]
+            {
+                return Err(JitError::UnsupportedOp(
+                    "extern C ABI not supported on this platform".to_string(),
+                ));
+            }
+        }
+
+        let mut jit_builder = JITBuilder::new(cranelift_module::default_libcall_names())?;
+        for (symbol, ptr) in &extern_symbols {
+            jit_builder.symbol(symbol.clone(), *ptr);
+        }
         let mut module = JITModule::new(jit_builder);
 
         let main_func = program
@@ -986,6 +1242,50 @@ impl Jit {
             func_ids.insert(name.clone(), id);
         }
 
+        let mut extern_ids: BTreeMap<
+            String,
+            (
+                cranelift_module::FuncId,
+                Vec<fi_ir::ExternType>,
+                fi_ir::ExternType,
+            ),
+        > = BTreeMap::new();
+        for (_, symbol, args, ret) in &extern_calls {
+            let mut sig = module.make_signature();
+            for ty in args {
+                match ty {
+                    fi_ir::ExternType::Float => {
+                        sig.params.push(AbiParam::new(types::F64));
+                    }
+                    fi_ir::ExternType::Bool => {
+                        sig.params.push(AbiParam::new(types::I32));
+                    }
+                    fi_ir::ExternType::Unit => {
+                        return Err(JitError::UnsupportedOp(
+                            "extern unit arguments are unsupported".to_string(),
+                        ));
+                    }
+                    _ => {
+                        sig.params.push(AbiParam::new(types::I64));
+                    }
+                }
+            }
+            match ret {
+                fi_ir::ExternType::Float => {
+                    sig.returns.push(AbiParam::new(types::F64));
+                }
+                fi_ir::ExternType::Bool => {
+                    sig.returns.push(AbiParam::new(types::I32));
+                }
+                fi_ir::ExternType::Unit => {}
+                _ => {
+                    sig.returns.push(AbiParam::new(types::I64));
+                }
+            }
+            let id = module.declare_function(symbol, Linkage::Import, &sig)?;
+            extern_ids.insert(symbol.clone(), (id, args.clone(), ret.clone()));
+        }
+
         let frontend_config = module.target_config();
         for (name, func) in &program.functions {
             let argc = *arities.get(name).unwrap_or(&0);
@@ -1011,6 +1311,19 @@ impl Jit {
                 }
             }
 
+            let mut extern_refs: BTreeMap<
+                String,
+                (FuncRef, Vec<fi_ir::ExternType>, fi_ir::ExternType),
+            > = BTreeMap::new();
+            for op in &func.code {
+                if let Op::CallExtern { symbol, .. } = op {
+                    if let Some((id, args, ret)) = extern_ids.get(symbol) {
+                        let fref = module.declare_func_in_func(*id, &mut ctx.func);
+                        extern_refs.insert(symbol.clone(), (fref, args.clone(), ret.clone()));
+                    }
+                }
+            }
+
             let float_ops = match type_info.funcs.get(name) {
                 Some(info) => info.float_ops.clone(),
                 None => BTreeSet::new(),
@@ -1023,6 +1336,7 @@ impl Jit {
                 func.slots,
                 argc,
                 func_refs,
+                extern_refs,
                 float_ops,
             );
             translator.translate(&func.code)?;
@@ -1039,6 +1353,8 @@ impl Jit {
             module,
             main_id,
             main_float: type_info.main_float,
+            #[cfg(unix)]
+            _ffi_libs: ffi_libs,
         })
     }
 
@@ -1322,5 +1638,176 @@ mod tests {
         let program = compile_source(source);
         let mut jit = Jit::compile(&program).unwrap();
         assert_eq!(jit.run_main_value().to_string(), "3.0");
+    }
+
+    fn extern_program(
+        lib: &str,
+        symbol: &str,
+        args: Vec<fi_ir::ExternType>,
+        ret: fi_ir::ExternType,
+        mut prelude: Vec<Op>,
+    ) -> Program {
+        prelude.push(Op::CallExtern {
+            lib: lib.to_string(),
+            symbol: symbol.to_string(),
+            args,
+            ret,
+        });
+        prelude.push(Op::Ret);
+        let mut functions = std::collections::HashMap::new();
+        functions.insert(
+            "main".to_string(),
+            Function {
+                name: "main".to_string(),
+                slots: 0,
+                code: prelude,
+            },
+        );
+        Program { functions }
+    }
+
+    #[test]
+    fn jit_extern_requires_allow_ffi() {
+        let program = extern_program(
+            "libm.so.6",
+            "fabs",
+            vec![fi_ir::ExternType::Float],
+            fi_ir::ExternType::Float,
+            vec![Op::Push(Value::Float(-3.5))],
+        );
+        assert!(is_jittable(&program));
+        let err = Jit::compile(&program).unwrap_err();
+        assert!(err.to_string().contains("R0103"), "{}", err);
+    }
+
+    #[test]
+    fn jit_extern_lib_allowlist_blocks() {
+        let program = extern_program(
+            "libm.so.6",
+            "fabs",
+            vec![fi_ir::ExternType::Float],
+            fi_ir::ExternType::Float,
+            vec![Op::Push(Value::Float(-3.5))],
+        );
+        let options = JitOptions {
+            allow_ffi: true,
+            ffi_allowed_libs: vec!["other.so".to_string()],
+        };
+        let err = Jit::compile_with_options(&program, &options).unwrap_err();
+        assert!(err.to_string().contains("R0103"), "{}", err);
+    }
+
+    #[cfg(unix)]
+    fn find_system_lib(candidates: &[&str]) -> Option<String> {
+        candidates
+            .iter()
+            .find(|name| ffi::Library::open(name).is_ok())
+            .map(|name| (*name).to_string())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn jit_extern_unit_argument_rejected() {
+        let Some(lib) = find_system_lib(&["libm.so.6", "libm.so", "libSystem.B.dylib"]) else {
+            return;
+        };
+        let program = extern_program(
+            &lib,
+            "fabs",
+            vec![fi_ir::ExternType::Unit],
+            fi_ir::ExternType::Float,
+            vec![Op::Push(Value::Int(0))],
+        );
+        let options = JitOptions {
+            allow_ffi: true,
+            ffi_allowed_libs: vec![lib],
+        };
+        let err = Jit::compile_with_options(&program, &options).unwrap_err();
+        assert!(err.to_string().contains("unit arguments"), "{}", err);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn jit_extern_int_call() {
+        let Some(lib) = find_system_lib(&["libc.so.6", "libc.so", "libSystem.B.dylib"]) else {
+            return;
+        };
+        let program = extern_program(
+            &lib,
+            "labs",
+            vec![fi_ir::ExternType::Int],
+            fi_ir::ExternType::Int,
+            vec![Op::Push(Value::Int(-42))],
+        );
+        let options = JitOptions {
+            allow_ffi: true,
+            ffi_allowed_libs: vec![lib.clone()],
+        };
+        let mut jit = Jit::compile_with_options(&program, &options).unwrap();
+        assert_eq!(jit.run_main(), 42);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn jit_extern_float_call() {
+        let Some(lib) = find_system_lib(&["libm.so.6", "libm.so", "libSystem.B.dylib"]) else {
+            return;
+        };
+        let program = extern_program(
+            &lib,
+            "fabs",
+            vec![fi_ir::ExternType::Float],
+            fi_ir::ExternType::Float,
+            vec![Op::Push(Value::Float(-3.5))],
+        );
+        let options = JitOptions {
+            allow_ffi: true,
+            ffi_allowed_libs: vec![lib.clone()],
+        };
+        let mut jit = Jit::compile_with_options(&program, &options).unwrap();
+        assert!(jit.main_returns_float());
+        assert_eq!(jit.run_main_value(), MainValue::Float(3.5));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn jit_extern_two_float_args() {
+        let Some(lib) = find_system_lib(&["libm.so.6", "libm.so", "libSystem.B.dylib"]) else {
+            return;
+        };
+        let program = extern_program(
+            &lib,
+            "pow",
+            vec![fi_ir::ExternType::Float, fi_ir::ExternType::Float],
+            fi_ir::ExternType::Float,
+            vec![Op::Push(Value::Float(2.0)), Op::Push(Value::Float(3.0))],
+        );
+        let options = JitOptions {
+            allow_ffi: true,
+            ffi_allowed_libs: vec![lib.clone()],
+        };
+        let mut jit = Jit::compile_with_options(&program, &options).unwrap();
+        assert_eq!(jit.run_main_value(), MainValue::Float(8.0));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn jit_extern_bool_call() {
+        let Some(lib) = find_system_lib(&["libc.so.6", "libc.so", "libSystem.B.dylib"]) else {
+            return;
+        };
+        let program = extern_program(
+            &lib,
+            "isdigit",
+            vec![fi_ir::ExternType::Int],
+            fi_ir::ExternType::Bool,
+            vec![Op::Push(Value::Int(48))],
+        );
+        let options = JitOptions {
+            allow_ffi: true,
+            ffi_allowed_libs: vec![lib.clone()],
+        };
+        let mut jit = Jit::compile_with_options(&program, &options).unwrap();
+        assert_eq!(jit.run_main(), 1);
     }
 }

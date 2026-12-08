@@ -9,6 +9,7 @@ Semantic Versioning.
 ### Added
 
 - Phase B Rust C ABI MVP hardening: `--allow-ffi-lib <path>` allowlist gate (`R0103`), generalized scalar extern dispatch (arity 0-4, int/float/bool combos), expanded extern CI e2e fixtures and deny-default/allowlist checks.
+- Native FFI (`CallExtern`) support in both Cranelift JIT (`fi-jit`) and LLVM AOT (`fi-llvm`): extern functions with `int`/`float`/`bool`/`unit` results and `int`/`float`/`bool` parameters (no `unit` args), consistent ABI matching VM, full `--allow-ffi`/`--allow-ffi-lib` gating at run time (JIT/VM) and build time (AOT). CI validates VM, JIT, and AOT execution against a Rust cdylib fixture with deny-by-default and allowlist checks.
 - FFI allowlist path matching hardened (exact/basename/canonicalized absolute path).
 - Python bridge prototype: `extern "Python"` scalar module calls (incl. `str`) via persistent subprocess bridge, `py` effect, `--allow-py`/`--allow-py-module` gating (`R0101`-`R0103`), and `examples/py_bridge.fi` CI e2e.
 - Interop calls emit `ffi_call`/`py_call` trace events with target, arguments, and result.

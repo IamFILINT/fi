@@ -93,9 +93,10 @@ cargo run -p fi-cli -- --version
 Fi runs bytecode via a stack VM (`fi-vm`) by default. A Cranelift JIT (`fi-jit`) provides a fast path:
 
 - `fi run --jit` / `fi exec --jit` attempt JIT compilation.
-- If the program uses unsupported operations (agents, prompts, tensors, strings, float remainder) or compilation fails, execution automatically falls back to the VM.
+- If the program uses unsupported operations (agents, prompts, tensors, strings, records, float remainder) or compilation fails, execution automatically falls back to the VM.
 - JIT supports integer, bool, and float arithmetic/comparisons; float `%` falls back to the VM.
 - Direct function calls are JIT-compiled; recursion works.
+- Extern C calls are JIT-compiled on Unix for `int`/`float`/`bool`/`unit` results and `int`/`float`/`bool` parameters when `--allow-ffi` (and optionally `--allow-ffi-lib`) is supplied.
 - Benchmark the JIT vs VM with `cargo run --release -p fi-jit --example bench -- [n]` (default `n=30`; CI uses `22` for speed).
 
 The benchmark runs recursive integer and float `fib(n)` programs in both engines, checks that their results agree, and prints timings plus a speedup ratio for each.

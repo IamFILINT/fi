@@ -64,6 +64,22 @@ jobs:
           set -e
           if [ $rc -eq 0 ]; then echo "expected allowlist failure"; exit 1; fi
           echo "$blocked" | grep "R0103"
+          jit_out=$(cargo run --quiet --release -p fi-cli -- run --jit --allow-ffi --allow-ffi-lib ./libffi_math.so examples/extern_c.fi)
+          echo "$jit_out"
+          case "$jit_out" in
+            *42*3.5*true*7*6*10*4.5*) ;;
+            *) echo "unexpected extern jit output: $jit_out"; exit 1 ;;
+          esac
+          set +e
+          denied_jit=$(cargo run --quiet --release -p fi-cli -- run --jit examples/extern_c.fi 2>&1); rc=$?
+          set -e
+          if [ $rc -eq 0 ]; then echo "expected jit deny-by-default failure"; exit 1; fi
+          echo "$denied_jit" | grep "R0103"
+          set +e
+          blocked_jit=$(cargo run --quiet --release -p fi-cli -- run --jit --allow-ffi --allow-ffi-lib ./other.so examples/extern_c.fi 2>&1); rc=$?
+          set -e
+          if [ $rc -eq 0 ]; then echo "expected jit allowlist failure"; exit 1; fi
+          echo "$blocked_jit" | grep "R0103"
       - name: Python bridge
         run: |
           set -euo pipefail
@@ -110,6 +126,25 @@ jobs:
             exit 1
           fi
           echo "LLVM AOT executable ran successfully"
+      - name: LLVM AOT extern C ABI
+        run: |
+          set -euo pipefail
+          rustc --crate-type cdylib tests/fixtures/extern_c/ffi_math.rs -o ./libffi_math.so
+          cargo run --quiet --release -p fi-cli -- build --backend llvm -o "$RUNNER_TEMP/fi_aot_extern" --allow-ffi --allow-ffi-lib ./libffi_math.so examples/extern_c.fi
+          test -x "$RUNNER_TEMP/fi_aot_extern"
+          output="$("$RUNNER_TEMP/fi_aot_extern")"
+          echo "$output"
+          expected=$'42\n3.5\ntrue\n7\n6\n10\n4.5\n42'
+          if [ "$output" != "$expected" ]; then
+            echo "unexpected AOT extern output: $output"
+            exit 1
+          fi
+          set +e
+          denied=$(cargo run --quiet --release -p fi-cli -- build --backend llvm -o "$RUNNER_TEMP/fi_aot_extern_denied" examples/extern_c.fi 2>&1); rc=$?
+          set -e
+          if [ $rc -eq 0 ]; then echo "expected AOT deny-by-default failure"; exit 1; fi
+          echo "$denied" | grep "R0103"
+          echo "LLVM AOT extern C ABI verified"
       - name: Check all examples
         run: |
           set -euo pipefail

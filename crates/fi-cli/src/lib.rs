@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use fi_diagnostics::{explain, DiagnosticBag};
 use fi_ir::{decode, disassemble, encode, test_function_name};
-use fi_jit::{is_jittable, Jit};
+use fi_jit::{is_jittable, Jit, JitOptions};
 use fi_parser::parse;
 use fi_syntax::{Block, Expr, Program as SyntaxProgram, Span, Stmt};
 use fi_typeck::check as typecheck;
@@ -512,7 +512,11 @@ pub fn run_cli() -> u8 {
                 return 1;
             };
             if jit_flag && !trace && !trace_jsonl && !stream && is_jittable(&program) {
-                match Jit::compile(&program) {
+                let jit_options = JitOptions {
+                    allow_ffi: args.iter().any(|arg| arg == "--allow-ffi"),
+                    ffi_allowed_libs: flag_values(&args, "--allow-ffi-lib"),
+                };
+                match Jit::compile_with_options(&program, &jit_options) {
                     Ok(mut engine) => {
                         let result = engine.run_main_value();
                         println!("{}", result);
@@ -549,16 +553,27 @@ pub fn run_cli() -> u8 {
         "build" => {
             if let Err(code) = validate_flags(
                 &args,
-                &["-o", "--standalone", "--backend"],
-                &["-o", "--backend"],
+                &[
+                    "-o",
+                    "--standalone",
+                    "--backend",
+                    "--allow-ffi",
+                    "--allow-ffi-lib",
+                    "--allow-py",
+                    "--allow-py-module",
+                ],
+                &["-o", "--backend", "--allow-ffi-lib", "--allow-py-module"],
             ) {
                 return code;
             }
             let standalone = args.iter().any(|arg| arg == "--standalone");
-            let Some(path) = positional_args(&args, "build", &["-o", "--backend"])
-                .first()
-                .cloned()
-            else {
+            let Some(path) = positional_args(
+                &args,
+                "build",
+                &["-o", "--backend", "--allow-ffi-lib", "--allow-py-module"],
+            )
+            .first()
+            .cloned() else {
                 return usage("build needs a source file");
             };
             let backend = args
@@ -599,7 +614,15 @@ pub fn run_cli() -> u8 {
                 return 1;
             };
             if backend == "llvm" {
-                return match fi_llvm::compile_executable(&program, Path::new(&output)) {
+                let extern_options = fi_llvm::ExternOptions {
+                    allow_ffi: args.iter().any(|arg| arg == "--allow-ffi"),
+                    allowed_libs: flag_values(&args, "--allow-ffi-lib"),
+                };
+                return match fi_llvm::compile_executable_with_options(
+                    &program,
+                    Path::new(&output),
+                    &extern_options,
+                ) {
                     Ok(()) => {
                         println!("fi: wrote native executable to `{}`", output);
                         0
@@ -716,7 +739,11 @@ pub fn run_cli() -> u8 {
                 Err(e) => return fail(format!("cannot decode `{}`: {}", path, e)),
             };
             if jit_flag && !trace && !trace_jsonl && !stream && is_jittable(&program) {
-                match Jit::compile(&program) {
+                let jit_options = JitOptions {
+                    allow_ffi: args.iter().any(|arg| arg == "--allow-ffi"),
+                    ffi_allowed_libs: flag_values(&args, "--allow-ffi-lib"),
+                };
+                match Jit::compile_with_options(&program, &jit_options) {
                     Ok(mut engine) => {
                         let result = engine.run_main_value();
                         println!("{}", result);

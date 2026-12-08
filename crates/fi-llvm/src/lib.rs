@@ -20,6 +20,71 @@ use inkwell::types::{
 use inkwell::values::{BasicMetadataValueEnum, FunctionValue, IntValue, PointerValue};
 use inkwell::{AddressSpace, FloatPredicate, IntPredicate};
 
+#[derive(Clone, Debug, Default)]
+pub struct ExternOptions {
+    pub allow_ffi: bool,
+    pub allowed_libs: Vec<String>,
+}
+
+fn ffi_lib_allowed(lib: &str, allowed: &[String]) -> bool {
+    if allowed.is_empty() {
+        return true;
+    }
+    let lib_path = std::path::Path::new(lib);
+    let lib_name = lib_path.file_name().and_then(|s| s.to_str()).unwrap_or(lib);
+    let lib_canon = std::fs::canonicalize(lib_path).ok();
+    allowed.iter().any(|a| {
+        let a_path = std::path::Path::new(a);
+        let a_name = a_path.file_name().and_then(|s| s.to_str()).unwrap_or(a);
+        if a == lib || a_name == lib_name {
+            return true;
+        }
+        let a_canon = std::fs::canonicalize(a_path).ok();
+        match (&lib_canon, &a_canon) {
+            (Some(lc), Some(ac)) => lc == ac,
+            _ => a_path.is_absolute() && a_path == lib_path,
+        }
+    })
+}
+
+fn collect_extern_libs(program: &Program) -> Vec<String> {
+    let mut libs: Vec<String> = Vec::new();
+    for func in program.functions.values() {
+        for op in &func.code {
+            if let Op::CallExtern { lib, .. } = op {
+                if !libs.contains(lib) {
+                    libs.push(lib.clone());
+                }
+            }
+        }
+    }
+    libs
+}
+
+fn check_extern_permissions(
+    program: &Program,
+    options: &ExternOptions,
+) -> Result<Vec<String>, AotError> {
+    let libs = collect_extern_libs(program);
+    if libs.is_empty() {
+        return Ok(libs);
+    }
+    if !options.allow_ffi {
+        return Err(AotError::UnsupportedOp(
+            "R0103: extern C requires --allow-ffi".to_string(),
+        ));
+    }
+    for lib in &libs {
+        if !ffi_lib_allowed(lib, &options.allowed_libs) {
+            return Err(AotError::UnsupportedOp(format!(
+                "R0103: extern library `{}` is not allowed",
+                lib
+            )));
+        }
+    }
+    Ok(libs)
+}
+
 #[derive(Debug)]
 pub enum AotError {
     UnsupportedOp(String),
@@ -298,6 +363,15 @@ int main(void) {
 }
 
 pub fn compile_executable(program: &Program, output: &Path) -> Result<(), AotError> {
+    compile_executable_with_options(program, output, &ExternOptions::default())
+}
+
+pub fn compile_executable_with_options(
+    program: &Program,
+    output: &Path,
+    extern_options: &ExternOptions,
+) -> Result<(), AotError> {
+    let extern_libs = check_extern_permissions(program, extern_options)?;
     let dir = temp_dir();
     fs::create_dir_all(&dir).map_err(|e| AotError::Io(e.to_string()))?;
     let object = dir.join("program.o");
@@ -320,11 +394,34 @@ pub fn compile_executable(program: &Program, output: &Path) -> Result<(), AotErr
     fs::write(&stub, runtime_source(main_kind)).map_err(|e| AotError::Io(e.to_string()))?;
 
     let cc = env::var("CC").unwrap_or_else(|_| "cc".to_string());
-    let status = Command::new(&cc)
-        .arg("-O2")
-        .arg(&stub)
-        .arg(&object)
-        .arg("-lm")
+    let mut cmd = Command::new(&cc);
+    cmd.arg("-O2").arg(&stub).arg(&object).arg("-lm");
+    let mut rpaths = Vec::new();
+    for lib in &extern_libs {
+        let path = std::path::Path::new(lib);
+        if path.is_file() {
+            let abs = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+            cmd.arg(&abs);
+            if let Some(parent) = abs.parent() {
+                let rpath = parent.to_string_lossy().to_string();
+                if !rpaths.contains(&rpath) {
+                    rpaths.push(rpath);
+                }
+            }
+        } else {
+            let name = path
+                .file_name()
+                .and_then(|s| s.to_str())
+                .map(|s| s.strip_prefix("lib").unwrap_or(s).to_string())
+                .map(|s| s.split('.').next().unwrap_or("").to_string())
+                .unwrap_or_else(|| lib.clone());
+            cmd.arg(format!("-l{}", name));
+        }
+    }
+    for rpath in &rpaths {
+        cmd.arg(format!("-Wl,-rpath,{}", rpath));
+    }
+    let status = cmd
         .arg("-o")
         .arg(output)
         .status()
@@ -376,6 +473,41 @@ pub fn compile_object(program: &Program, output: &Path) -> Result<(), AotError> 
     let type_info = infer_types(program)?;
     let mut names: Vec<&String> = program.functions.keys().collect();
     names.sort();
+
+    let mut extern_fns: BTreeMap<String, FunctionValue> = BTreeMap::new();
+    for func in program.functions.values() {
+        for op in &func.code {
+            if let Op::CallExtern {
+                symbol, args, ret, ..
+            } = op
+            {
+                if !extern_fns.contains_key(symbol.as_str()) {
+                    let mut param_types: Vec<BasicMetadataTypeEnum> =
+                        Vec::with_capacity(args.len());
+                    for t in args {
+                        param_types.push(match t {
+                            fi_ir::ExternType::Float => f64_type.into(),
+                            fi_ir::ExternType::Bool => context.i32_type().into(),
+                            fi_ir::ExternType::Int => i64_type.into(),
+                            fi_ir::ExternType::Unit => {
+                                return Err(AotError::UnsupportedOp(
+                                    "extern unit arguments are unsupported".to_string(),
+                                ))
+                            }
+                        });
+                    }
+                    let fn_type = match ret {
+                        fi_ir::ExternType::Float => f64_type.fn_type(&param_types, false),
+                        fi_ir::ExternType::Bool => context.i32_type().fn_type(&param_types, false),
+                        fi_ir::ExternType::Unit => void_type.fn_type(&param_types, false),
+                        _ => i64_type.fn_type(&param_types, false),
+                    };
+                    let f = module.add_function(symbol, fn_type, None);
+                    extern_fns.insert(symbol.clone(), f);
+                }
+            }
+        }
+    }
 
     let mut symbols: BTreeMap<String, FunctionValue> = BTreeMap::new();
     for (index, name) in names.iter().enumerate() {
@@ -463,6 +595,7 @@ pub fn compile_object(program: &Program, output: &Path) -> Result<(), AotError> 
             module: &module,
             builder: &builder,
             i64_type,
+            i32_type: context.i32_type(),
             f64_type,
             i8_ptr_type,
             print_fn,
@@ -484,6 +617,7 @@ pub fn compile_object(program: &Program, output: &Path) -> Result<(), AotError> 
             string_ptr_type,
             symbols: &symbols,
             func_types: &type_info.funcs,
+            extern_fns: &extern_fns,
         };
         translator.translate(llvm_fn, function, argc, info, starts)?;
     }
@@ -502,6 +636,7 @@ struct Translator<'ctx, 'map> {
     module: &'map Module<'ctx>,
     builder: &'map Builder<'ctx>,
     i64_type: IntType<'ctx>,
+    i32_type: IntType<'ctx>,
     f64_type: FloatType<'ctx>,
     i8_ptr_type: PointerType<'ctx>,
     print_fn: FunctionValue<'ctx>,
@@ -523,6 +658,7 @@ struct Translator<'ctx, 'map> {
     string_ptr_type: PointerType<'ctx>,
     symbols: &'map BTreeMap<String, FunctionValue<'ctx>>,
     func_types: &'map BTreeMap<String, FuncTypes>,
+    extern_fns: &'map BTreeMap<String, FunctionValue<'ctx>>,
 }
 
 fn llvm_type<'ctx>(
@@ -1410,6 +1546,121 @@ impl<'ctx, 'map> Translator<'ctx, 'map> {
                         }
                     }
                 }
+                Op::CallExtern {
+                    symbol,
+                    args: arg_tys,
+                    ret,
+                    ..
+                } => {
+                    let extern_fn = self.extern_fns.get(symbol.as_str()).ok_or_else(|| {
+                        AotError::UnsupportedOp(format!(
+                            "extern function `{}` not declared",
+                            symbol
+                        ))
+                    })?;
+                    let mut args: Vec<(Ty, IntValue<'ctx>)> = Vec::with_capacity(arg_tys.len());
+                    for _ in arg_tys {
+                        args.push(pop(
+                            self.builder,
+                            &stack_ptrs,
+                            &mut depth,
+                            &mut stack_tys,
+                            ip,
+                        )?);
+                    }
+                    args.reverse();
+                    let mut llvm_args: Vec<BasicMetadataValueEnum> = Vec::with_capacity(args.len());
+                    for (i, (_, bits)) in args.iter().enumerate() {
+                        let expected = arg_tys.get(i).cloned().unwrap_or(fi_ir::ExternType::Int);
+                        match expected {
+                            fi_ir::ExternType::Float => {
+                                let float = self
+                                    .builder
+                                    .build_bitcast(*bits, self.f64_type, "argf64")
+                                    .into_float_value();
+                                llvm_args.push(float.into());
+                            }
+                            fi_ir::ExternType::Bool => {
+                                let bool_val =
+                                    self.builder.build_int_cast(*bits, self.i32_type, "argbool");
+                                llvm_args.push(bool_val.into());
+                            }
+                            fi_ir::ExternType::Unit => {
+                                return Err(AotError::UnsupportedOp(
+                                    "extern unit arguments are unsupported".to_string(),
+                                ));
+                            }
+                            _ => {
+                                llvm_args.push((*bits).into());
+                            }
+                        }
+                    }
+                    let call = self.builder.build_call(*extern_fn, &llvm_args, "call");
+                    match ret {
+                        fi_ir::ExternType::Float => {
+                            let float = match call.try_as_basic_value().left() {
+                                Some(value) => value.into_float_value(),
+                                None => self.f64_type.const_float(0.0),
+                            };
+                            let bits = self
+                                .builder
+                                .build_bitcast(float, self.i64_type, "retbits")
+                                .into_int_value();
+                            push(
+                                self.builder,
+                                &stack_ptrs,
+                                &mut depth,
+                                &mut stack_tys,
+                                ip,
+                                Ty::Float,
+                                bits,
+                            )?;
+                        }
+                        fi_ir::ExternType::Unit => {
+                            push(
+                                self.builder,
+                                &stack_ptrs,
+                                &mut depth,
+                                &mut stack_tys,
+                                ip,
+                                Ty::Unit,
+                                self.i64_type.const_int(0, false),
+                            )?;
+                        }
+                        fi_ir::ExternType::Bool => {
+                            let value = match call.try_as_basic_value().left() {
+                                Some(value) => value.into_int_value(),
+                                None => self.i32_type.const_int(0, false),
+                            };
+                            let extended =
+                                self.builder.build_int_cast(value, self.i64_type, "retbool");
+                            push(
+                                self.builder,
+                                &stack_ptrs,
+                                &mut depth,
+                                &mut stack_tys,
+                                ip,
+                                Ty::Bool,
+                                extended,
+                            )?;
+                        }
+                        _ => {
+                            let value = match call.try_as_basic_value().left() {
+                                Some(value) => value.into_int_value(),
+                                None => self.i64_type.const_int(0, false),
+                            };
+                            push(
+                                self.builder,
+                                &stack_ptrs,
+                                &mut depth,
+                                &mut stack_tys,
+                                ip,
+                                Ty::Int,
+                                value,
+                            )?;
+                        }
+                    }
+                }
                 Op::Ret => {
                     let (ty, value) =
                         pop(self.builder, &stack_ptrs, &mut depth, &mut stack_tys, ip)?;
@@ -2075,6 +2326,30 @@ fn simulate_function(
                         stack.push(info.ret);
                     }
                 }
+                Op::CallExtern {
+                    args: arg_tys, ret, ..
+                } => {
+                    let mut popped = Vec::with_capacity(arg_tys.len());
+                    for _ in arg_tys {
+                        popped.push(stack.pop().ok_or(AotError::StackUnderflow(ip))?);
+                    }
+                    popped.reverse();
+                    for (ty, arg_ty) in popped.iter().zip(arg_tys.iter()) {
+                        let expected = match arg_ty {
+                            fi_ir::ExternType::Int => Ty::Int,
+                            fi_ir::ExternType::Float => Ty::Float,
+                            fi_ir::ExternType::Bool => Ty::Bool,
+                            fi_ir::ExternType::Unit => Ty::Unit,
+                        };
+                        merge_ty(*ty, expected)?;
+                    }
+                    stack.push(match ret {
+                        fi_ir::ExternType::Int => Ty::Int,
+                        fi_ir::ExternType::Float => Ty::Float,
+                        fi_ir::ExternType::Bool => Ty::Bool,
+                        fi_ir::ExternType::Unit => Ty::Unit,
+                    });
+                }
                 Op::MakeRecord { fields, .. } => {
                     for _ in fields {
                         stack.pop().ok_or(AotError::StackUnderflow(ip))?;
@@ -2266,6 +2541,8 @@ fn stack_pops(op: &Op) -> usize {
         Op::Jump(_) => 0,
         Op::JumpIfFalse(_) => 1,
         Op::Call { argc, .. } => *argc as usize,
+        Op::CallExtern { args, .. } => args.len(),
+        Op::CallPy { args, .. } => args.len(),
         Op::Ret => 1,
         _ => 0,
     }
@@ -2292,6 +2569,7 @@ fn stack_pushes(op: &Op) -> usize {
         Op::MakeRecord { .. } | Op::GetField(_) => 1,
         Op::Jump(_) | Op::JumpIfFalse(_) | Op::Ret => 0,
         Op::Call { .. } => 1,
+        Op::CallExtern { .. } | Op::CallPy { .. } => 1,
         _ => 0,
     }
 }
