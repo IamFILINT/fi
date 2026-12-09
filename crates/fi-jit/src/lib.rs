@@ -89,6 +89,48 @@ enum Ty {
     Unknown,
     Int,
     Float,
+    Record(u32),
+}
+
+#[derive(Clone, Debug, Default)]
+struct RecordSchemas {
+    names: Vec<String>,
+    fields: Vec<Vec<String>>,
+}
+
+impl RecordSchemas {
+    fn index_of(&self, name: &str) -> Option<u32> {
+        self.names.iter().position(|n| n == name).map(|i| i as u32)
+    }
+
+    fn field_index(&self, record: u32, field: &str) -> Option<usize> {
+        self.fields
+            .get(record as usize)?
+            .iter()
+            .position(|f| f == field)
+    }
+}
+
+fn collect_record_schemas(program: &Program) -> Result<RecordSchemas, JitError> {
+    let mut schemas = RecordSchemas::default();
+    for func in program.functions.values() {
+        for op in &func.code {
+            if let Op::MakeRecord { name, fields } = op {
+                if let Some(idx) = schemas.index_of(name) {
+                    if schemas.fields[idx as usize] != *fields {
+                        return Err(JitError::UnsupportedOp(format!(
+                            "inconsistent fields for record {}",
+                            name
+                        )));
+                    }
+                } else {
+                    schemas.names.push(name.clone());
+                    schemas.fields.push(fields.clone());
+                }
+            }
+        }
+    }
+    Ok(schemas)
 }
 
 #[derive(Debug)]
@@ -173,6 +215,8 @@ fn is_op_supported(op: &Op) -> bool {
             | Op::JumpIfFalse(_)
             | Op::Call { .. }
             | Op::CallExtern { .. }
+            | Op::MakeRecord { .. }
+            | Op::GetField(_)
             | Op::Ret
     )
 }
@@ -195,6 +239,8 @@ fn stack_pops(op: &Op) -> usize {
         | Op::And
         | Op::Or => 2,
         Op::Neg | Op::Not => 1,
+        Op::MakeRecord { fields, .. } => fields.len(),
+        Op::GetField(_) => 1,
         Op::Jump(_) => 0,
         Op::JumpIfFalse(_) => 1,
         Op::Call { argc, .. } => *argc as usize,
@@ -222,6 +268,7 @@ fn stack_pushes(op: &Op) -> usize {
         | Op::And
         | Op::Or => 1,
         Op::Neg | Op::Not => 1,
+        Op::MakeRecord { .. } | Op::GetField(_) => 1,
         Op::Jump(_) | Op::JumpIfFalse(_) | Op::Ret => 0,
         Op::Call { .. } | Op::CallExtern { .. } => 1,
         _ => 0,
@@ -288,6 +335,13 @@ fn merge_ty(a: Ty, b: Ty) -> Result<Ty, JitError> {
         (Ty::Unknown, other) | (other, Ty::Unknown) => Ok(other),
         (Ty::Int, Ty::Int) => Ok(Ty::Int),
         (Ty::Float, Ty::Float) => Ok(Ty::Float),
+        (Ty::Record(x), Ty::Record(y)) if x == y => Ok(Ty::Record(x)),
+        (Ty::Record(_), Ty::Record(_)) => Err(JitError::UnsupportedOp(
+            "mismatched record types".to_string(),
+        )),
+        (Ty::Record(_), _) | (_, Ty::Record(_)) => Err(JitError::UnsupportedOp(
+            "mixed record and scalar types".to_string(),
+        )),
         (Ty::Int, Ty::Float) | (Ty::Float, Ty::Int) => Err(JitError::UnsupportedOp(
             "mixed int and float types".to_string(),
         )),
@@ -304,11 +358,14 @@ struct FuncTypes {
 struct SimResult {
     own: FuncTypes,
     callee_params: BTreeMap<String, Vec<Ty>>,
+    record_fields: BTreeMap<u32, Vec<Ty>>,
+    record_access: BTreeMap<usize, (u32, usize)>,
 }
 
 struct TypeInfo {
     funcs: BTreeMap<String, FuncTypes>,
     main_float: bool,
+    record_access: BTreeMap<String, BTreeMap<usize, (u32, usize)>>,
 }
 
 fn merge_into(
@@ -341,6 +398,8 @@ fn simulate_function(
     func_name: &str,
     func: &Function,
     snapshot: &BTreeMap<String, FuncTypes>,
+    schemas: &RecordSchemas,
+    record_fields: &[Vec<Ty>],
 ) -> Result<SimResult, JitError> {
     let base = snapshot
         .get(func_name)
@@ -351,6 +410,8 @@ fn simulate_function(
     let mut ret = base.ret;
     let mut float_ops = base.float_ops.clone();
     let mut callee_params: BTreeMap<String, Vec<Ty>> = BTreeMap::new();
+    let mut record_field_updates: BTreeMap<u32, Vec<Ty>> = BTreeMap::new();
+    let mut record_access: BTreeMap<usize, (u32, usize)> = BTreeMap::new();
     let mut entry: BTreeMap<usize, Vec<Ty>> = BTreeMap::new();
 
     let mut converged = false;
@@ -462,6 +523,11 @@ fn simulate_function(
                     let rhs = stack.pop().ok_or(JitError::StackUnderflow(ip))?;
                     let lhs = stack.pop().ok_or(JitError::StackUnderflow(ip))?;
                     let merged = merge_ty(lhs, rhs)?;
+                    if let Ty::Record(_) = merged {
+                        return Err(JitError::UnsupportedOp(
+                            "record comparison not supported".to_string(),
+                        ));
+                    }
                     if merged == Ty::Float && float_ops.insert(ip) {
                         changed = true;
                     }
@@ -508,6 +574,55 @@ fn simulate_function(
                         }
                         callee_params.insert(name.clone(), cslots);
                         stack.push(info.ret);
+                    }
+                }
+                Op::MakeRecord { name, fields } => {
+                    let idx = schemas.index_of(name).ok_or_else(|| {
+                        JitError::UnsupportedOp(format!("unknown record type {}", name))
+                    })?;
+                    let mut field_tys = Vec::with_capacity(fields.len());
+                    for _ in fields {
+                        let t = stack.pop().ok_or(JitError::StackUnderflow(ip))?;
+                        field_tys.push(t);
+                    }
+                    field_tys.reverse();
+                    record_field_updates
+                        .entry(idx)
+                        .and_modify(|existing| {
+                            for (i, t) in field_tys.iter().enumerate() {
+                                if i < existing.len() {
+                                    existing[i] = merge_ty(existing[i], *t).unwrap_or(existing[i]);
+                                }
+                            }
+                        })
+                        .or_insert(field_tys);
+                    stack.push(Ty::Record(idx));
+                }
+                Op::GetField(field_name) => {
+                    let t = stack.pop().ok_or(JitError::StackUnderflow(ip))?;
+                    match t {
+                        Ty::Record(idx) => {
+                            let fi = schemas.field_index(idx, field_name).ok_or_else(|| {
+                                JitError::UnsupportedOp(format!(
+                                    "unknown field {} on record {}",
+                                    field_name, idx
+                                ))
+                            })?;
+                            record_access.insert(ip, (idx, fi));
+                            let fty = record_fields
+                                .get(idx as usize)
+                                .and_then(|v| v.get(fi))
+                                .copied()
+                                .unwrap_or(Ty::Unknown);
+                            stack.push(fty);
+                        }
+                        Ty::Unknown => stack.push(Ty::Unknown),
+                        other => {
+                            return Err(JitError::UnsupportedOp(format!(
+                                "GetField on non-record type {:?}",
+                                other
+                            )));
+                        }
                     }
                 }
                 Op::CallExtern {
@@ -566,10 +681,20 @@ fn simulate_function(
             float_ops,
         },
         callee_params,
+        record_fields: record_field_updates,
+        record_access,
     })
 }
 
 fn infer_types(program: &Program) -> Result<TypeInfo, JitError> {
+    let schemas = collect_record_schemas(program)?;
+    let mut record_fields: Vec<Vec<Ty>> = schemas
+        .fields
+        .iter()
+        .map(|f| vec![Ty::Unknown; f.len()])
+        .collect();
+    let mut all_record_access: BTreeMap<String, BTreeMap<usize, (u32, usize)>> = BTreeMap::new();
+
     let mut infos: BTreeMap<String, FuncTypes> = BTreeMap::new();
     for (name, func) in &program.functions {
         infos.insert(
@@ -587,7 +712,7 @@ fn infer_types(program: &Program) -> Result<TypeInfo, JitError> {
         let snapshot = infos.clone();
         let mut results: Vec<(String, SimResult)> = Vec::new();
         for (name, func) in &program.functions {
-            let result = simulate_function(name, func, &snapshot)?;
+            let result = simulate_function(name, func, &snapshot, &schemas, &record_fields)?;
             results.push((name.clone(), result));
         }
         let mut next = snapshot.clone();
@@ -607,6 +732,27 @@ fn infer_types(program: &Program) -> Result<TypeInfo, JitError> {
         }
         let changed = next != snapshot;
         infos = next;
+        for (_name, result) in &results {
+            for (idx, updates) in &result.record_fields {
+                let i = *idx as usize;
+                if i < record_fields.len() {
+                    for (j, t) in updates.iter().enumerate() {
+                        if j < record_fields[i].len() {
+                            let merged = merge_ty(record_fields[i][j], *t)?;
+                            if merged != record_fields[i][j] {
+                                record_fields[i][j] = merged;
+                            }
+                        }
+                    }
+                }
+            }
+            if !result.record_access.is_empty() {
+                all_record_access
+                    .entry(_name.clone())
+                    .or_default()
+                    .extend(result.record_access.iter().map(|(k, v)| (*k, *v)));
+            }
+        }
         if !changed {
             converged = true;
             break;
@@ -621,6 +767,15 @@ fn infer_types(program: &Program) -> Result<TypeInfo, JitError> {
 
     let main_float = matches!(infos.get("main"), Some(info) if info.ret == Ty::Float);
 
+    if matches!(
+        infos.get("main"),
+        Some(info) if matches!(info.ret, Ty::Record(_))
+    ) {
+        return Err(JitError::UnsupportedOp(
+            "main returning record not supported".to_string(),
+        ));
+    }
+
     let mut funcs: BTreeMap<String, FuncTypes> = BTreeMap::new();
     for (name, mut info) in infos {
         for slot in info.slots.iter_mut() {
@@ -634,7 +789,11 @@ fn infer_types(program: &Program) -> Result<TypeInfo, JitError> {
         funcs.insert(name, info);
     }
 
-    Ok(TypeInfo { funcs, main_float })
+    Ok(TypeInfo {
+        funcs,
+        main_float,
+        record_access: all_record_access,
+    })
 }
 
 struct Translator<'a> {
@@ -644,7 +803,9 @@ struct Translator<'a> {
     func_refs: BTreeMap<String, FuncRef>,
     extern_refs: BTreeMap<String, (FuncRef, Vec<fi_ir::ExternType>, fi_ir::ExternType)>,
     fmod_ref: Option<FuncRef>,
+    malloc_ref: Option<FuncRef>,
     float_ops: BTreeSet<usize>,
+    record_access: BTreeMap<usize, (u32, usize)>,
     var_map: BTreeMap<u16, Variable>,
     stack_vars: Vec<Variable>,
     stack_depth: usize,
@@ -654,6 +815,7 @@ struct Translator<'a> {
 }
 
 impl<'a> Translator<'a> {
+    #[allow(clippy::too_many_arguments)]
     fn new(
         builder: FunctionBuilder<'a>,
         slots: u16,
@@ -661,7 +823,9 @@ impl<'a> Translator<'a> {
         func_refs: BTreeMap<String, FuncRef>,
         extern_refs: BTreeMap<String, (FuncRef, Vec<fi_ir::ExternType>, fi_ir::ExternType)>,
         fmod_ref: Option<FuncRef>,
+        malloc_ref: Option<FuncRef>,
         float_ops: BTreeSet<usize>,
+        record_access: BTreeMap<usize, (u32, usize)>,
     ) -> Self {
         Self {
             builder,
@@ -670,7 +834,9 @@ impl<'a> Translator<'a> {
             func_refs,
             extern_refs,
             fmod_ref,
+            malloc_ref,
             float_ops,
+            record_access,
             var_map: BTreeMap::new(),
             stack_vars: Vec::new(),
             stack_depth: 0,
@@ -843,6 +1009,43 @@ impl<'a> Translator<'a> {
                 Op::And => self.int_binop(|b, a, c| b.ins().band(a, c))?,
                 Op::Or => self.int_binop(|b, a, c| b.ins().bor(a, c))?,
                 Op::Call { name, argc } => self.compile_call(name, *argc)?,
+                Op::MakeRecord { name: _, fields } => {
+                    let malloc_ref = self.malloc_ref.ok_or_else(|| {
+                        JitError::UnsupportedOp("malloc not available".to_string())
+                    })?;
+                    let count = fields.len();
+                    let mut values = Vec::with_capacity(count);
+                    for _ in 0..count {
+                        let v = self.pop_stack()?;
+                        values.push(v);
+                    }
+                    values.reverse();
+                    let size = (count as i64) * 8;
+                    let size_val = self.builder.ins().iconst(types::I64, size);
+                    let call = self.builder.ins().call(malloc_ref, &[size_val]);
+                    let ptr = self.builder.inst_results(call)[0];
+                    for (i, val) in values.iter().enumerate() {
+                        let offset = (i as i64) * 8;
+                        self.builder
+                            .ins()
+                            .store(MemFlagsData::new(), *val, ptr, offset as i32);
+                    }
+                    self.push_stack(ptr)?;
+                }
+                Op::GetField(_) => {
+                    let rec = self.pop_stack()?;
+                    let (_, field_idx) = self.record_access.get(&ip).copied().ok_or_else(|| {
+                        JitError::UnsupportedOp(format!("missing record access info at ip {}", ip))
+                    })?;
+                    let offset = (field_idx as i64) * 8;
+                    let val = self.builder.ins().load(
+                        types::I64,
+                        MemFlagsData::new(),
+                        rec,
+                        offset as i32,
+                    );
+                    self.push_stack(val)?;
+                }
                 Op::CallExtern {
                     symbol,
                     args: arg_tys,
@@ -1233,6 +1436,37 @@ impl Jit {
             None
         };
 
+        let needs_malloc = program.functions.values().any(|func| {
+            func.code
+                .iter()
+                .any(|op| matches!(op, Op::MakeRecord { .. }))
+        });
+
+        #[cfg(unix)]
+        let malloc_ptr: Option<*const u8> = if needs_malloc {
+            let mut resolved = None;
+            for lib_name in ["libc.so.6", "libc.so", "libSystem.B.dylib"] {
+                if let Ok(lib) = ffi::Library::open(lib_name) {
+                    if let Ok(ptr) = lib.symbol("malloc") {
+                        resolved = Some(ptr);
+                        ffi_libs.push(lib);
+                        break;
+                    }
+                }
+            }
+            resolved
+        } else {
+            None
+        };
+        #[cfg(not(unix))]
+        let malloc_ptr: Option<*const u8> = if needs_malloc {
+            return Err(JitError::UnsupportedOp(
+                "record allocation requires a Unix-like platform".to_string(),
+            ));
+        } else {
+            None
+        };
+
         let mut jit_builder = JITBuilder::new(cranelift_module::default_libcall_names())?;
         for (symbol, ptr) in &extern_symbols {
             jit_builder.symbol(symbol.clone(), *ptr);
@@ -1240,6 +1474,10 @@ impl Jit {
         #[cfg(unix)]
         if let Some(ptr) = fmod_ptr {
             jit_builder.symbol("fmod".to_string(), ptr);
+        }
+        #[cfg(unix)]
+        if let Some(ptr) = malloc_ptr {
+            jit_builder.symbol("malloc".to_string(), ptr);
         }
         let mut module = JITModule::new(jit_builder);
 
@@ -1331,6 +1569,18 @@ impl Jit {
         #[cfg(not(unix))]
         let fmod_id: Option<cranelift_module::FuncId> = None;
 
+        #[cfg(unix)]
+        let malloc_id = if malloc_ptr.is_some() {
+            let mut malloc_sig = module.make_signature();
+            malloc_sig.params.push(AbiParam::new(types::I64));
+            malloc_sig.returns.push(AbiParam::new(types::I64));
+            Some(module.declare_function("malloc", Linkage::Import, &malloc_sig)?)
+        } else {
+            None
+        };
+        #[cfg(not(unix))]
+        let malloc_id: Option<cranelift_module::FuncId> = None;
+
         let frontend_config = module.target_config();
         for (name, func) in &program.functions {
             let argc = *arities.get(name).unwrap_or(&0);
@@ -1387,6 +1637,17 @@ impl Jit {
 
             let mut func_ctx = FunctionBuilderContext::new();
 
+            let malloc_ref = match malloc_id {
+                Some(id) => Some(module.declare_func_in_func(id, &mut ctx.func)),
+                None => None,
+            };
+
+            let record_access = type_info
+                .record_access
+                .get(name)
+                .cloned()
+                .unwrap_or_default();
+
             let mut translator = Translator::new(
                 FunctionBuilder::new(&mut ctx.func, &mut func_ctx),
                 func.slots,
@@ -1394,7 +1655,9 @@ impl Jit {
                 func_refs,
                 extern_refs,
                 fmod_ref,
+                malloc_ref,
                 float_ops,
+                record_access,
             );
             translator.translate(&func.code)?;
             translator.finish(frontend_config);
@@ -1702,6 +1965,52 @@ mod tests {
         let program = compile_source(source);
         let mut jit = Jit::compile(&program).unwrap();
         assert_eq!(jit.run_main_value().to_string(), "3.0");
+    }
+
+    #[test]
+    fn jit_record_int_field() {
+        let source = "record Point { x: int, y: int } fn main() -> int { let p: Point = Point { x: 10, y: 20 }; p.x + p.y }";
+        let program = compile_source(source);
+        assert!(is_jittable(&program));
+        let mut jit = Jit::compile(&program).unwrap();
+        assert_eq!(jit.run_main(), 30);
+        assert_eq!(jit.run_main(), run_vm(source));
+    }
+
+    #[test]
+    fn jit_record_float_field() {
+        let source = "record Vec2 { x: float, y: float } fn main() -> float { let v: Vec2 = Vec2 { x: 3.0, y: 4.0 }; v.x + v.y }";
+        let program = compile_source(source);
+        assert!(is_jittable(&program));
+        let mut jit = Jit::compile(&program).unwrap();
+        assert!(jit.main_returns_float());
+        assert_eq!(jit.run_main_value(), MainValue::Float(7.0));
+    }
+
+    #[test]
+    fn jit_record_cross_fn() {
+        let source = "record Point { x: int, y: int } fn add_xy(p: Point) -> int { p.x + p.y } fn main() -> int { let p: Point = Point { x: 5, y: 7 }; add_xy(p) }";
+        let program = compile_source(source);
+        assert!(is_jittable(&program));
+        let mut jit = Jit::compile(&program).unwrap();
+        assert_eq!(jit.run_main(), 12);
+        assert_eq!(jit.run_main(), run_vm(source));
+    }
+
+    #[test]
+    fn jit_record_equality_falls_back() {
+        let source = "record Point { x: int, y: int } fn main() -> int { let a: Point = Point { x: 1, y: 2 }; let b: Point = Point { x: 1, y: 2 }; if a == b { 1 } else { 0 } }";
+        let program = compile_source(source);
+        let err = Jit::compile(&program).unwrap_err();
+        assert!(err.to_string().contains("record comparison"), "{}", err);
+    }
+
+    #[test]
+    fn jit_record_main_return_falls_back() {
+        let source = "record Point { x: int } fn main() -> Point { Point { x: 42 } }";
+        let program = compile_source(source);
+        let err = Jit::compile(&program).unwrap_err();
+        assert!(err.to_string().contains("main returning record"), "{}", err);
     }
 
     fn extern_program(
