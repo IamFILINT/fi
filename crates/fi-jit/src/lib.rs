@@ -454,6 +454,7 @@ struct FuncTypes {
     ret: Ty,
     float_ops: BTreeSet<usize>,
     str_ops: BTreeSet<usize>,
+    record_eq_ops: BTreeMap<usize, u32>,
 }
 
 struct SimResult {
@@ -467,6 +468,7 @@ struct TypeInfo {
     funcs: BTreeMap<String, FuncTypes>,
     main_float: bool,
     record_access: BTreeMap<String, BTreeMap<usize, (u32, usize)>>,
+    record_fields: Vec<Vec<Ty>>,
 }
 
 fn merge_into(
@@ -511,6 +513,7 @@ fn simulate_function(
     let mut ret = base.ret;
     let mut float_ops = base.float_ops.clone();
     let mut str_ops = base.str_ops.clone();
+    let mut record_eq_ops: BTreeMap<usize, u32> = base.record_eq_ops.clone();
     let mut callee_params: BTreeMap<String, Vec<Ty>> = BTreeMap::new();
     let mut record_field_updates: BTreeMap<u32, Vec<Ty>> = BTreeMap::new();
     let mut record_access: BTreeMap<usize, (u32, usize)> = BTreeMap::new();
@@ -637,10 +640,16 @@ fn simulate_function(
                     let rhs = stack.pop().ok_or(JitError::StackUnderflow(ip))?;
                     let lhs = stack.pop().ok_or(JitError::StackUnderflow(ip))?;
                     let merged = merge_ty(lhs, rhs)?;
-                    if let Ty::Record(_) = merged {
-                        return Err(JitError::UnsupportedOp(
-                            "record comparison not supported".to_string(),
-                        ));
+                    if let Ty::Record(idx) = merged {
+                        if matches!(op, Op::Eq | Op::Ne) {
+                            record_eq_ops.insert(ip, idx);
+                            stack.push(Ty::Int);
+                            continue;
+                        } else {
+                            return Err(JitError::UnsupportedOp(
+                                "record ordering not supported".to_string(),
+                            ));
+                        }
                     }
                     if merged == Ty::Float && float_ops.insert(ip) {
                         changed = true;
@@ -797,6 +806,7 @@ fn simulate_function(
             ret,
             float_ops,
             str_ops,
+            record_eq_ops,
         },
         callee_params,
         record_fields: record_field_updates,
@@ -822,6 +832,7 @@ fn infer_types(program: &Program) -> Result<TypeInfo, JitError> {
                 ret: Ty::Unknown,
                 float_ops: BTreeSet::new(),
                 str_ops: BTreeSet::new(),
+                record_eq_ops: BTreeMap::new(),
             },
         );
     }
@@ -912,6 +923,7 @@ fn infer_types(program: &Program) -> Result<TypeInfo, JitError> {
         funcs,
         main_float,
         record_access: all_record_access,
+        record_fields,
     })
 }
 
@@ -934,6 +946,8 @@ struct Translator<'a> {
     float_ops: BTreeSet<usize>,
     str_ops: BTreeSet<usize>,
     record_access: BTreeMap<usize, (u32, usize)>,
+    record_eq_ops: BTreeMap<usize, u32>,
+    record_fields: Vec<Vec<Ty>>,
     var_map: BTreeMap<u16, Variable>,
     stack_vars: Vec<Variable>,
     stack_depth: usize,
@@ -956,6 +970,8 @@ impl<'a> Translator<'a> {
         float_ops: BTreeSet<usize>,
         str_ops: BTreeSet<usize>,
         record_access: BTreeMap<usize, (u32, usize)>,
+        record_eq_ops: BTreeMap<usize, u32>,
+        record_fields: Vec<Vec<Ty>>,
     ) -> Self {
         Self {
             builder,
@@ -969,6 +985,8 @@ impl<'a> Translator<'a> {
             float_ops,
             str_ops,
             record_access,
+            record_eq_ops,
+            record_fields,
             var_map: BTreeMap::new(),
             stack_vars: Vec::new(),
             stack_depth: 0,
@@ -1138,14 +1156,18 @@ impl<'a> Translator<'a> {
                     self.push_stack(val)?;
                 }
                 Op::Eq => {
-                    if self.str_ops.contains(&ip) {
+                    if self.record_eq_ops.contains_key(&ip) {
+                        self.record_eq(false)?;
+                    } else if self.str_ops.contains(&ip) {
                         self.str_eq(false)?;
                     } else {
                         self.cmp_binop(CmpKind::Eq)?;
                     }
                 }
                 Op::Ne => {
-                    if self.str_ops.contains(&ip) {
+                    if self.record_eq_ops.contains_key(&ip) {
+                        self.record_eq(true)?;
+                    } else if self.str_ops.contains(&ip) {
                         self.str_eq(true)?;
                     } else {
                         self.cmp_binop(CmpKind::Ne)?;
@@ -1392,6 +1414,70 @@ impl<'a> Translator<'a> {
             val = self.builder.ins().uextend(types::I64, zero);
         }
         self.push_stack(val)
+    }
+
+    fn record_eq(&mut self, negate: bool) -> Result<(), JitError> {
+        let record_idx = self
+            .record_eq_ops
+            .get(&self.current_ip)
+            .copied()
+            .ok_or_else(|| JitError::UnsupportedOp("missing record comparison info".to_string()))?;
+        let fields = self
+            .record_fields
+            .get(record_idx as usize)
+            .cloned()
+            .ok_or_else(|| JitError::UnsupportedOp("unknown record type".to_string()))?;
+
+        let rhs = self.pop_stack()?;
+        let lhs = self.pop_stack()?;
+
+        let mut result = self.builder.ins().iconst(types::I64, 1);
+
+        for (i, field_ty) in fields.iter().enumerate() {
+            let offset = (i as i64) * 8;
+            let lhs_val =
+                self.builder
+                    .ins()
+                    .load(types::I64, MemFlagsData::new(), lhs, offset as i32);
+            let rhs_val =
+                self.builder
+                    .ins()
+                    .load(types::I64, MemFlagsData::new(), rhs, offset as i32);
+
+            let field_eq_i64 = match field_ty {
+                Ty::Float => {
+                    let l = self.as_f64(lhs_val);
+                    let r = self.as_f64(rhs_val);
+                    let cmp = self.builder.ins().fcmp(FloatCC::Equal, l, r);
+                    self.builder.ins().uextend(types::I64, cmp)
+                }
+                Ty::Str => {
+                    let eq_ref = self.str_refs.eq.ok_or_else(|| {
+                        JitError::UnsupportedOp("string equality not supported".to_string())
+                    })?;
+                    let call = self.builder.ins().call(eq_ref, &[lhs_val, rhs_val]);
+                    self.builder.inst_results(call)[0]
+                }
+                Ty::Int => {
+                    let cmp = self.builder.ins().icmp(IntCC::Equal, lhs_val, rhs_val);
+                    self.builder.ins().uextend(types::I64, cmp)
+                }
+                _ => {
+                    return Err(JitError::UnsupportedOp(format!(
+                        "record field type {:?} not comparable in JIT",
+                        field_ty
+                    )));
+                }
+            };
+            result = self.builder.ins().band(result, field_eq_i64);
+        }
+
+        if negate {
+            let zero = self.builder.ins().icmp_imm_s(IntCC::Equal, result, 0);
+            result = self.builder.ins().uextend(types::I64, zero);
+        }
+
+        self.push_stack(result)
     }
 
     fn compile_call(&mut self, name: &str, argc: u16) -> Result<(), JitError> {
@@ -1861,6 +1947,10 @@ impl Jit {
                 Some(info) => info.str_ops.clone(),
                 None => BTreeSet::new(),
             };
+            let record_eq_ops = match type_info.funcs.get(name) {
+                Some(info) => info.record_eq_ops.clone(),
+                None => BTreeMap::new(),
+            };
 
             let fmod_ref = match fmod_id {
                 Some(id)
@@ -1916,6 +2006,8 @@ impl Jit {
                 float_ops,
                 str_ops,
                 record_access,
+                record_eq_ops,
+                type_info.record_fields.clone(),
             );
             translator.translate(&func.code)?;
             translator.finish(frontend_config);
@@ -2256,11 +2348,13 @@ mod tests {
     }
 
     #[test]
-    fn jit_record_equality_falls_back() {
+    fn jit_record_equality_supported() {
         let source = "record Point { x: int, y: int } fn main() -> int { let a: Point = Point { x: 1, y: 2 }; let b: Point = Point { x: 1, y: 2 }; if a == b { 1 } else { 0 } }";
         let program = compile_source(source);
-        let err = Jit::compile(&program).unwrap_err();
-        assert!(err.to_string().contains("record comparison"), "{}", err);
+        assert!(is_jittable(&program));
+        let mut jit = Jit::compile(&program).unwrap();
+        assert_eq!(jit.run_main(), 1);
+        assert_eq!(jit.run_main(), run_vm(source));
     }
 
     #[test]
@@ -2269,6 +2363,76 @@ mod tests {
         let program = compile_source(source);
         let err = Jit::compile(&program).unwrap_err();
         assert!(err.to_string().contains("main returning record"), "{}", err);
+    }
+
+    #[test]
+    fn jit_record_equality_mismatch() {
+        let source = "record Point { x: int, y: int } fn main() -> int { let a: Point = Point { x: 1, y: 2 }; let b: Point = Point { x: 3, y: 4 }; if a == b { 1 } else { 0 } }";
+        let program = compile_source(source);
+        assert!(is_jittable(&program));
+        let mut jit = Jit::compile(&program).unwrap();
+        assert_eq!(jit.run_main(), 0);
+        assert_eq!(jit.run_main(), run_vm(source));
+    }
+
+    #[test]
+    fn jit_record_inequality() {
+        let source = "record Point { x: int, y: int } fn main() -> int { let a: Point = Point { x: 1, y: 2 }; let b: Point = Point { x: 1, y: 2 }; if a != b { 1 } else { 0 } }";
+        let program = compile_source(source);
+        assert!(is_jittable(&program));
+        let mut jit = Jit::compile(&program).unwrap();
+        assert_eq!(jit.run_main(), 0);
+        assert_eq!(jit.run_main(), run_vm(source));
+    }
+
+    #[test]
+    fn jit_record_equality_single_field_diff() {
+        let source = "record Point { x: int, y: int } fn main() -> int { let a: Point = Point { x: 1, y: 2 }; let b: Point = Point { x: 1, y: 99 }; if a == b { 1 } else { 0 } }";
+        let program = compile_source(source);
+        assert!(is_jittable(&program));
+        let mut jit = Jit::compile(&program).unwrap();
+        assert_eq!(jit.run_main(), 0);
+        assert_eq!(jit.run_main(), run_vm(source));
+    }
+
+    #[test]
+    fn jit_record_equality_mixed_fields() {
+        let source = "record Mixed { n: int, f: float } fn main() -> int { let a: Mixed = Mixed { n: 5, f: 2.5 }; let b: Mixed = Mixed { n: 5, f: 2.5 }; if a == b { 1 } else { 0 } }";
+        let program = compile_source(source);
+        assert!(is_jittable(&program));
+        let mut jit = Jit::compile(&program).unwrap();
+        assert_eq!(jit.run_main(), 1);
+        assert_eq!(jit.run_main(), run_vm(source));
+    }
+
+    #[test]
+    fn jit_record_equality_string_field() {
+        let source = r#"record Named { name: str, id: int } fn main() -> int { let a: Named = Named { name: "alice", id: 1 }; let b: Named = Named { name: "alice", id: 1 }; if a == b { 1 } else { 0 } }"#;
+        let program = compile_source(source);
+        assert!(is_jittable(&program));
+        let mut jit = Jit::compile(&program).unwrap();
+        assert_eq!(jit.run_main(), 1);
+        assert_eq!(jit.run_main(), run_vm(source));
+    }
+
+    #[test]
+    fn jit_record_equality_string_field_mismatch() {
+        let source = r#"record Named { name: str, id: int } fn main() -> int { let a: Named = Named { name: "alice", id: 1 }; let b: Named = Named { name: "bob", id: 1 }; if a == b { 1 } else { 0 } }"#;
+        let program = compile_source(source);
+        assert!(is_jittable(&program));
+        let mut jit = Jit::compile(&program).unwrap();
+        assert_eq!(jit.run_main(), 0);
+        assert_eq!(jit.run_main(), run_vm(source));
+    }
+
+    #[test]
+    fn jit_record_equality_cross_fn() {
+        let source = "record Point { x: int, y: int } fn eq(a: Point, b: Point) -> bool { a == b } fn main() -> int { let a: Point = Point { x: 7, y: 8 }; let b: Point = Point { x: 7, y: 8 }; if eq(a, b) { 1 } else { 0 } }";
+        let program = compile_source(source);
+        assert!(is_jittable(&program));
+        let mut jit = Jit::compile(&program).unwrap();
+        assert_eq!(jit.run_main(), 1);
+        assert_eq!(jit.run_main(), run_vm(source));
     }
 
     #[test]

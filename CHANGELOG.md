@@ -6,6 +6,12 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-09
+
+### Added
+
+- Cranelift JIT (`fi-jit`) now compiles record structural equality (`==`/`!=`) natively on Unix: compares records field-by-field (Int/Float/Str) with no allocation, falling back to the VM only for nested records or unsupported field types. 6 new tests covering equality, inequality, mismatch, single-field-diff, mixed int/float, string fields, and cross-function record comparison.
+
 ## [0.5.1] - 2026-12-09
 
 ### Added

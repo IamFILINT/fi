@@ -2,11 +2,11 @@
 
 ## Current state: VM + JIT
 
-Fi executes via a bytecode VM (`fi-vm`) by default, with a Cranelift JIT (`fi-jit`) fast path for integer/bool/float/record/string programs (including arithmetic, control flow, Div/Mod, float arithmetic, direct function calls, record literals and field access, string literals/concatenation/equality on Unix) and standalone native executables. Source is lexed, parsed, type-checked, and lowered to FIBC (Fi Bytecode) IR.
+Fi executes via a bytecode VM (`fi-vm`) by default, with a Cranelift JIT (`fi-jit`) fast path for integer/bool/float/record/string programs (including arithmetic, control flow, Div/Mod, float arithmetic, direct function calls, record literals and field access, string literals/concatenation/equality on Unix, and record structural equality) and standalone native executables. Source is lexed, parsed, type-checked, and lowered to FIBC (Fi Bytecode) IR.
 
 ```
 .fi source → lexer → parser → typeck → codegen → FIBC ─┬─→ VM (default, full semantics)
-                                                          └─→ Cranelift JIT (--jit, integer/bool/float/string)
+                                                          └─→ Cranelift JIT (--jit, integer/bool/float/string/record)
 ```
 
 ## Milestones
@@ -21,12 +21,13 @@ Fi executes via a bytecode VM (`fi-vm`) by default, with a Cranelift JIT (`fi-ji
 
 ### M2: Cranelift JIT (done)
 
-- Replace the VM dispatch loop with Cranelift-generated machine code for integer/bool/float/string programs (arithmetic, comparisons, control flow, Div/Mod, float arithmetic, direct function calls, string literals/concatenation/equality).
-- VM fallback for unsupported ops (agents, prompts, tensors, record comparison, main returning record, string ops on non-Unix).
+- Replace the VM dispatch loop with Cranelift-generated machine code for integer/bool/float/string programs (arithmetic, comparisons, control flow, Div/Mod, float arithmetic, direct function calls, string literals/concatenation/equality, record structural equality).
+- VM fallback for unsupported ops (agents, prompts, tensors, nested record comparison, main returning record, string ops on non-Unix).
 - Float remainder (`%`) compiles natively via libm `fmod` on Unix, matching VM semantics (zero-divisor trap, sign of dividend); falls back to VM on non-Unix or if libm is unavailable.
 - String concatenation (`+`) and equality (`==`/`!=`) compile natively via `malloc`-allocated `{len, data}` structs on Unix; fall back to VM on non-Unix.
+- Record structural equality (`==`/`!=`) compiles natively by comparing fields one-by-one on Unix (int/float/string); nested record comparison falls back to VM.
 - Automatic fallback: `fi run --jit` tries JIT; on unsupported or compilation error, falls back to VM.
-- CI step validates JIT matches VM on arithmetic, if/else, bool and/or, neg/mul, Div/Mod, float arithmetic, calls, string literals/concat/equality, and bytecode exec round-trip.
+- CI step validates JIT matches VM on arithmetic, if/else, bool and/or, neg/mul, Div/Mod, float arithmetic, calls, string literals/concat/equality, record equality, and bytecode exec round-trip.
 - Benchmark example (`cargo run --release -p fi-jit --example bench`) compares VM and JIT on recursive integer and float `fib`; CI smoke-runs it.
 
 **Exit criteria:** `fi run --jit` flag works with automatic VM fallback; JIT tests pass in CI.

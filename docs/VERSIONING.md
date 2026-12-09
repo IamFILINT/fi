@@ -4,7 +4,7 @@
 > diagnostics, formats, CLI behavior, and planned releases. When behavior
 > changes, update this document in the same change.
 >
-> Current release line: **0.5.1** (workspace/package version in `Cargo.toml`).
+> Current release line: **0.5.2** (workspace/package version in `Cargo.toml`).
 > Version model: **SemVer `MAJOR.MINOR.PATCH`**, starting from `0.0.0`.
 > Last updated: 2026-12-09.
 
@@ -73,6 +73,7 @@ we still use SemVer intentionally:
 | 0.4.x | TBD | patch line | Bugfix/docs/CI-only changes; no contract breaks. |
 | 0.5.0 | 2026-12-09 | released | JIT record support (MakeRecord/GetField), native float remainder (libm fmod), FFI allowlist hardening, Python bridge prototype, bytes type, M1 standalone executables, enforcement human-first surface. |
 | 0.5.1 | 2026-12-09 | released | JIT string support: string literals, `+` concatenation, `==`/`!=` on Unix. |
+| 0.5.2 | 2026-12-09 | released | JIT record equality: structural `==`/`!=` comparison on Unix (Int/Float/Str fields). |
 | 0.6.0 | TBD | planned | Evidence/verifier strengthening, audit ledger. |
 | 0.7.0 | TBD | planned | Agent containment/protocol, stronger crypto/ops. |
 | 1.0.0 | TBD | target | Stable native/systems-oriented Fi contract after redesign milestones. |
@@ -117,6 +118,7 @@ Status: `Implemented`, `Deferred`, `Planned`, `Removed`, `Changed`.
 | Rust interop without upstream modification | 0.7.0+ | In progress | Phase B MVP on main: `extern "C"` declarations, scalar `dlopen/dlsym` calls, `ffi` effect, `--allow-ffi` capability gate, CI cdylib e2e. No upstream source modification. | `E0801`,`E0802`,`R0101`,`R0102`,`R0103`. |
 | Python interop without upstream modification | 0.8.0+ | Prototype on main | `extern "Python"` scalar module calls (incl. `str`) via persistent subprocess bridge; `py` effect, `--allow-py`, `--allow-py-module` (parent modules cover submodules); no upstream source changes. | `E0801`,`E0802`,`R0101`,`R0102`,`R0103`. |
 | JIT string support | 0.5.1 | Implemented | `fi-jit` compiles string literals, `+` concat, `==`/`!=` on Unix; VM fallback elsewhere. | none new. |
+| JIT record equality | 0.5.2 | Implemented | `fi-jit` compiles record `==`/`!=` field-by-field on Unix (Int/Float/Str); VM fallback for nested records. | none new. |
 
 ### 3.2 CLI Features
 
