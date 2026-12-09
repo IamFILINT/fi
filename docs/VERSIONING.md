@@ -17,14 +17,16 @@ we still use SemVer intentionally:
 
 | Change | Version bump | Examples |
 |---|---:|---|
-| Every shipped feature | PATCH (`0.x.y`) | new backend capability, new command, new optional field |
+| Every shipped feature | PATCH (`0.x.y`, caps at 9) | new backend capability, new command, new optional field; rollover bumps MINOR |
 | Breaking language/format/CLI/diagnostic behavior | MINOR (`0.x.0`) | syntax change, bytecode format bump, diagnostic meaning change, removed flag |
 | Bug fix / docs / internal refactor with no contract change | PATCH (`0.x.y`) | parser bugfix, clippy fix, doc correction |
 | Stability contract lock / v1 language | MAJOR (`1.0.0`) | stable language/spec/format guarantees |
 
 > **Feature policy:** every merged feature increments the PATCH version
-> (`0.5.0` -> `0.5.1` -> `0.5.2`). Only breaking contract changes bump MINOR;
-> the v1 guarantee bumps MAJOR.
+> (`0.5.0` -> `0.5.1` -> ... -> `0.5.9`). PATCH caps at 9: when PATCH reaches
+> 9, the next feature bumps MINOR and resets PATCH to 0 (`0.5.9` -> `0.6.0`,
+> `0.9.9` -> `1.0.0`). Only breaking contract changes bump MINOR ahead of that
+> rollover; the v1 guarantee bumps MAJOR.
 
 ### 1.2 What counts as a public contract
 
