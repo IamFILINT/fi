@@ -67,7 +67,8 @@ we still use SemVer intentionally:
 | 0.3.0 | 2026-11-29 | released | Optimize blocks, `fi optimize`, optimizer diagnostics. |
 | 0.4.0 | 2026-11-30 | released | Typed tools/ask_tool, parser/runtime fixes, enforcement gate/challenges/receipts/attestations/MACs. |
 | 0.4.x | TBD | patch line | Bugfix/docs/CI-only changes; no contract breaks. |
-| 0.5.0 | TBD | planned | Enforcement human-first surface + policy hardening (per VISION alignment). |
+| 0.5.0 | 2026-12-09 | released | JIT record support (MakeRecord/GetField), native float remainder (libm fmod), FFI allowlist hardening, Python bridge prototype, bytes type, M1 standalone executables, enforcement human-first surface. |
+| 0.6.0 | TBD | planned | Evidence/verifier strengthening, audit ledger. |
 | 0.6.0 | TBD | planned | Evidence/verifier strengthening, audit ledger. |
 | 0.7.0 | TBD | planned | Agent containment/protocol, stronger crypto/ops. |
 | 1.0.0 | TBD | target | Stable native/systems-oriented Fi contract after redesign milestones. |
