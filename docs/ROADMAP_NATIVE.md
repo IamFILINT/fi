@@ -2,7 +2,7 @@
 
 ## Current state: VM + JIT
 
-Fi executes via a bytecode VM (`fi-vm`) by default, with a Cranelift JIT (`fi-jit`) fast path for integer/bool/float programs (including arithmetic, control flow, Div/Mod, float arithmetic, and direct function calls) and standalone native executables. Source is lexed, parsed, type-checked, and lowered to FIBC (Fi Bytecode) IR.
+Fi executes via a bytecode VM (`fi-vm`) by default, with a Cranelift JIT (`fi-jit`) fast path for integer/bool/float/record programs (including arithmetic, control flow, Div/Mod, float arithmetic, direct function calls, record literals and field access) and standalone native executables. Source is lexed, parsed, type-checked, and lowered to FIBC (Fi Bytecode) IR.
 
 ```
 .fi source → lexer → parser → typeck → codegen → FIBC ─┬─→ VM (default, full semantics)
@@ -22,7 +22,7 @@ Fi executes via a bytecode VM (`fi-vm`) by default, with a Cranelift JIT (`fi-ji
 ### M2: Cranelift JIT (done)
 
 - Replace the VM dispatch loop with Cranelift-generated machine code for integer/bool/float programs (arithmetic, comparisons, control flow, Div/Mod, float arithmetic, direct function calls).
-- VM fallback for unsupported ops (agents, prompts, tensors, strings, etc.).
+- VM fallback for unsupported ops (agents, prompts, tensors, strings, record comparison, main returning record).
 - Float remainder (`%`) compiles natively via libm `fmod` on Unix, matching VM semantics (zero-divisor trap, sign of dividend); falls back to VM on non-Unix or if libm is unavailable.
 - Automatic fallback: `fi run --jit` tries JIT; on unsupported or compilation error, falls back to VM.
 - CI step validates JIT matches VM on arithmetic, if/else, bool and/or, neg/mul, Div/Mod, float arithmetic, calls, and bytecode exec round-trip.
@@ -34,7 +34,7 @@ Fi executes via a bytecode VM (`fi-vm`) by default, with a Cranelift JIT (`fi-ji
 
 - `fi build --backend llvm` produces native object files / executables via LLVM.
 - First slice (`fi-llvm`, Inkwell on LLVM 14): integer/bool/float/string/bytes/unit arithmetic and concatenation, comparisons and bytes ordering, bytes indexing/slicing, control flow, direct calls, `print`, the `str_to_bytes`/`bytes_to_str`/`bytes_len` builtins, `assert`, and `check` trace output compile to a native executable through LLVM object emission plus the system linker. CI builds and runs `examples/hello.fi` natively.
-- Records: record literals (`Name { field: expr, ... }`) and field access (`record.field`) are now supported in LLVM AOT; the VM also supports them, while the Cranelift JIT intentionally falls back for programs with record ops.
+- Records: record literals (`Name { field: expr, ... }`) and field access (`record.field`) are supported across VM, Cranelift JIT, and LLVM AOT; the JIT falls back to VM for record comparison and `main` returning a record.
 - Supports all primitive types, records, and functions.
 - Extern C calls are supported across the VM, Cranelift JIT, and LLVM AOT backends: `int`/`float`/`bool`/`unit` results and `int`/`float`/`bool` parameters use the same ABI, and `fi run`/`fi exec`/`fi build --backend llvm` honor `--allow-ffi` and `--allow-ffi-lib` gating.
 - CI validates VM, JIT, and AOT extern C execution against a Rust cdylib fixture, including deny-by-default and library allowlist failures.

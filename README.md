@@ -93,8 +93,9 @@ cargo run -p fi-cli -- --version
 Fi runs bytecode via a stack VM (`fi-vm`) by default. A Cranelift JIT (`fi-jit`) provides a fast path:
 
 - `fi run --jit` / `fi exec --jit` attempt JIT compilation.
-- If the program uses unsupported operations (agents, prompts, tensors, strings, records) or compilation fails, execution automatically falls back to the VM.
+- If the program uses unsupported operations (agents, prompts, tensors, strings, record comparison) or compilation fails, execution automatically falls back to the VM.
 - JIT supports integer, bool, and float arithmetic/comparisons, including float `%` via libm `fmod` on Unix. Float remainder falls back to the VM on non-Unix platforms or if libm is unavailable.
+- Record literals (`Name { field: expr }`) and field access (`record.field`) are JIT-compiled; record comparison and `main` returning a record fall back to the VM (which compares records structurally).
 - Direct function calls are JIT-compiled; recursion works.
 - Extern C calls are JIT-compiled on Unix for `int`/`float`/`bool`/`unit` results and `int`/`float`/`bool` parameters when `--allow-ffi` (and optionally `--allow-ffi-lib`) is supplied.
 - Benchmark the JIT vs VM with `cargo run --release -p fi-jit --example bench -- [n]` (default `n=30`; CI uses `22` for speed).
@@ -105,7 +106,7 @@ An LLVM AOT backend (`fi-llvm`) provides ahead-of-time native builds:
 
 - `fi build --backend llvm -o hello examples/hello.fi` emits an LLVM object and links it into a native executable with the system C compiler.
 - The first slice supports integer/bool arithmetic, comparisons, control flow, direct calls, and `print(int)`.
-- Integer, bool, float, string, bytes, and unit values are supported (including string/bytes concatenation, equality, bytes ordering, bytes indexing/slicing, printing, unit returns, `str_to_bytes`/`bytes_to_str`/`bytes_len`, `assert`, and `check` trace output); records and other runtime features remain on the VM/JIT paths until later LLVM slices.
+- Integer, bool, float, string, bytes, unit, and record values are supported (including string/bytes concatenation, equality, bytes ordering, bytes indexing/slicing, printing, unit returns, `str_to_bytes`/`bytes_to_str`/`bytes_len`, `assert`, `check` trace output, and record literals with field access); other runtime features remain on the VM/JIT paths until later LLVM slices.
 - Building requires LLVM 14 development files (`LLVM_SYS_140_PREFIX`) and a C compiler for linking.
 
 ## Layout

@@ -12,6 +12,7 @@ Semantic Versioning.
 - Native FFI (`CallExtern`) support in both Cranelift JIT (`fi-jit`) and LLVM AOT (`fi-llvm`): extern functions with `int`/`float`/`bool`/`unit` results and `int`/`float`/`bool` parameters (no `unit` args), consistent ABI matching VM, full `--allow-ffi`/`--allow-ffi-lib` gating at run time (JIT/VM) and build time (AOT). CI validates VM, JIT, and AOT execution against a Rust cdylib fixture with deny-by-default and allowlist checks.
 - FFI allowlist path matching hardened (exact/basename/canonicalized absolute path).
 - Cranelift JIT (`fi-jit`) now compiles float remainder (`%`) natively via libm `fmod` (Unix), matching VM semantics (trap on zero divisor, sign of dividend); VM fallback remains for non-Unix platforms or if libm is unavailable.
+- Cranelift JIT (`fi-jit`) now compiles record literals (`MakeRecord`) and field access (`GetField`) natively on Unix: records are represented as malloc'd i64 arrays (float fields stored as bit patterns). Record comparison (`==`/`!=`) and `main` returning a record intentionally fall back to the VM (structural equality).
 - Python bridge prototype: `extern "Python"` scalar module calls (incl. `str`) via persistent subprocess bridge, `py` effect, `--allow-py`/`--allow-py-module` gating (`R0101`-`R0103`), and `examples/py_bridge.fi` CI e2e.
 - Interop calls emit `ffi_call`/`py_call` trace events with target, arguments, and result.
 - Python module allowlist entries now cover dotted submodules (`--allow-py-module os` allows `os.path`).
