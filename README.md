@@ -38,7 +38,7 @@ common mistakes of language models impossible to express silently.
 
 ```
 source -> lexer -> parser -> AST -> type/effect/shape check -> typed IR -> bytecode ─┬─→ VM (default)
-                                                                                └─→ Cranelift JIT (--jit, integer/bool/float/string/record)
+                                                                                └─→ Cranelift JIT (--jit, integer/bool/float/string/record/bytes)
 ```
 
 ## Quick start
@@ -98,6 +98,7 @@ Fi runs bytecode via a stack VM (`fi-vm`) by default. A Cranelift JIT (`fi-jit`)
 - String literals, string concatenation (`+`), and string equality (`==`/`!=`) are JIT-compiled on Unix; string operations fall back to the VM on non-Unix platforms.
 - Record structural equality (`==`/`!=`) is JIT-compiled on Unix (field-by-field over int/float/string fields); nested record comparison and `main` returning a record fall back to the VM.
 - Record literals (`Name { field: expr }`) and field access (`record.field`) are JIT-compiled; record comparison and `main` returning a record fall back to the VM (which compares records structurally).
+- Bytes literals, concatenation (`+`), equality (`==`/`!=`), lexicographic ordering (`<`, `<=`, `>`, `>=`), `bytes_len`, `str_to_bytes`, and `bytes_to_str` are JIT-compiled on Unix; bytes operations fall back to the VM on non-Unix platforms.
 - Direct function calls are JIT-compiled; recursion works.
 - Extern C calls are JIT-compiled on Unix for `int`/`float`/`bool`/`unit` results and `int`/`float`/`bool` parameters when `--allow-ffi` (and optionally `--allow-ffi-lib`) is supplied.
 - Benchmark the JIT vs VM with `cargo run --release -p fi-jit --example bench -- [n]` (default `n=30`; CI uses `22` for speed).
@@ -123,7 +124,7 @@ An LLVM AOT backend (`fi-llvm`) provides ahead-of-time native builds:
 | `fi-ir` | bytecode and binary codec |
 | `fi-codegen` | AST to bytecode |
 | `fi-vm` | register-free stack VM and host builtins |
-| `fi-jit` | Cranelift JIT fast path for integer/bool/float/string/record programs |
+| `fi-jit` | Cranelift JIT fast path for integer/bool/float/string/record/bytes programs |
 | `fi-llvm` | LLVM AOT native backend for integer/bool/float/string/bytes/unit programs |
 | `fi-cli` | `fi check / test / enforce / optimize / run / build / explain` |
 

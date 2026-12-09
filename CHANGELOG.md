@@ -6,6 +6,12 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-09
+
+### Added
+
+- Cranelift JIT (`fi-jit`) now compiles `bytes` operations natively on Unix: literals (`b"..."`), concatenation (`+`), equality (`==`/`!=`), lexicographic ordering (`<`, `<=`, `>`, `>=`), `bytes_len`, `str_to_bytes`, and `bytes_to_str`. Bytes share the same `{len, data}` struct layout as strings; concat/equality reuse the existing string helpers. 10 new tests covering concat, eq/ne, ordering, length, cross-function, and conversion round-trip.
+
 ## [0.5.2] - 2026-12-09
 
 ### Added

@@ -104,9 +104,20 @@ fn runtime_alloc(size: usize) -> *mut u8 {
 static STR_CONSTS: std::sync::OnceLock<std::sync::Mutex<Vec<&'static [u8]>>> =
     std::sync::OnceLock::new();
 
+static BYTE_CONSTS: std::sync::OnceLock<std::sync::Mutex<Vec<&'static [u8]>>> =
+    std::sync::OnceLock::new();
+
 fn str_const_index(bytes: &[u8]) -> i64 {
     let registry = STR_CONSTS.get_or_init(|| std::sync::Mutex::new(Vec::new()));
     let mut guard = registry.lock().expect("string constant registry");
+    let leaked: &'static [u8] = Box::leak(bytes.to_vec().into_boxed_slice());
+    guard.push(leaked);
+    (guard.len() - 1) as i64
+}
+
+fn byte_const_index(bytes: &[u8]) -> i64 {
+    let registry = BYTE_CONSTS.get_or_init(|| std::sync::Mutex::new(Vec::new()));
+    let mut guard = registry.lock().expect("bytes constant registry");
     let leaked: &'static [u8] = Box::leak(bytes.to_vec().into_boxed_slice());
     guard.push(leaked);
     (guard.len() - 1) as i64
@@ -178,12 +189,44 @@ extern "C" fn jit_str_const(index: i64) -> *mut FiStr {
     out
 }
 
+extern "C" fn jit_bytes_const(index: i64) -> *mut FiStr {
+    let registry = BYTE_CONSTS.get_or_init(|| std::sync::Mutex::new(Vec::new()));
+    let guard = registry.lock().expect("bytes constant registry");
+    let bytes = guard[index as usize];
+    let out = unsafe { alloc_str(bytes.as_ptr(), bytes.len() as i64) };
+    drop(guard);
+    out
+}
+
+extern "C" fn jit_bytes_cmp(a: *const FiStr, b: *const FiStr) -> i64 {
+    unsafe {
+        let a = &*a;
+        let b = &*b;
+        let limit = if a.len < b.len { a.len } else { b.len };
+        for i in 0..limit as usize {
+            let ca = *a.data.add(i);
+            let cb = *b.data.add(i);
+            if ca != cb {
+                return if ca < cb { -1 } else { 1 };
+            }
+        }
+        if a.len < b.len {
+            -1
+        } else if a.len > b.len {
+            1
+        } else {
+            0
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Ty {
     Unknown,
     Int,
     Float,
     Str,
+    Bytes,
     Record(u32),
 }
 
@@ -289,6 +332,7 @@ fn is_op_supported(op: &Op) -> bool {
             | Op::Push(IrValue::Float(_))
             | Op::Push(IrValue::Bool(_))
             | Op::Push(IrValue::Str(_))
+            | Op::Push(IrValue::Bytes(_))
             | Op::Load(_)
             | Op::Store(_)
             | Op::Pop
@@ -432,6 +476,7 @@ fn merge_ty(a: Ty, b: Ty) -> Result<Ty, JitError> {
         (Ty::Int, Ty::Int) => Ok(Ty::Int),
         (Ty::Float, Ty::Float) => Ok(Ty::Float),
         (Ty::Str, Ty::Str) => Ok(Ty::Str),
+        (Ty::Bytes, Ty::Bytes) => Ok(Ty::Bytes),
         (Ty::Record(x), Ty::Record(y)) if x == y => Ok(Ty::Record(x)),
         (Ty::Record(_), Ty::Record(_)) => Err(JitError::UnsupportedOp(
             "mismatched record types".to_string(),
@@ -445,6 +490,9 @@ fn merge_ty(a: Ty, b: Ty) -> Result<Ty, JitError> {
         (Ty::Str, _) | (_, Ty::Str) => Err(JitError::UnsupportedOp(
             "mixed string and non-string types".to_string(),
         )),
+        (Ty::Bytes, _) | (_, Ty::Bytes) => Err(JitError::UnsupportedOp(
+            "mixed bytes and non-bytes types".to_string(),
+        )),
     }
 }
 
@@ -454,6 +502,7 @@ struct FuncTypes {
     ret: Ty,
     float_ops: BTreeSet<usize>,
     str_ops: BTreeSet<usize>,
+    bytes_ops: BTreeSet<usize>,
     record_eq_ops: BTreeMap<usize, u32>,
 }
 
@@ -513,6 +562,7 @@ fn simulate_function(
     let mut ret = base.ret;
     let mut float_ops = base.float_ops.clone();
     let mut str_ops = base.str_ops.clone();
+    let mut bytes_ops = base.bytes_ops.clone();
     let mut record_eq_ops: BTreeMap<usize, u32> = base.record_eq_ops.clone();
     let mut callee_params: BTreeMap<String, Vec<Ty>> = BTreeMap::new();
     let mut record_field_updates: BTreeMap<u32, Vec<Ty>> = BTreeMap::new();
@@ -560,6 +610,7 @@ fn simulate_function(
                 Op::Push(IrValue::Int(_)) | Op::Push(IrValue::Bool(_)) => stack.push(Ty::Int),
                 Op::Push(IrValue::Float(_)) => stack.push(Ty::Float),
                 Op::Push(IrValue::Str(_)) => stack.push(Ty::Str),
+                Op::Push(IrValue::Bytes(_)) => stack.push(Ty::Bytes),
                 Op::Load(slot) => {
                     let s = *slot as usize;
                     if s >= slots.len() {
@@ -594,6 +645,7 @@ fn simulate_function(
                     let merged = merge_ty(lhs, rhs)?;
                     if (merged == Ty::Float && float_ops.insert(ip))
                         || (merged == Ty::Str && str_ops.insert(ip))
+                        || (merged == Ty::Bytes && str_ops.insert(ip))
                     {
                         changed = true;
                     }
@@ -657,6 +709,15 @@ fn simulate_function(
                     if merged == Ty::Str && str_ops.insert(ip) {
                         changed = true;
                     }
+                    if merged == Ty::Bytes {
+                        if matches!(op, Op::Eq | Op::Ne) {
+                            if str_ops.insert(ip) {
+                                changed = true;
+                            }
+                        } else if bytes_ops.insert(ip) {
+                            changed = true;
+                        }
+                    }
                     stack.push(Ty::Int);
                 }
                 Op::Jump(target) => {
@@ -674,7 +735,16 @@ fn simulate_function(
                         args.push(stack.pop().ok_or(JitError::StackUnderflow(ip))?);
                     }
                     args.reverse();
-                    if name == func_name {
+                    if name == "bytes_len" && *argc == 1 {
+                        merge_ty(args[0], Ty::Bytes)?;
+                        stack.push(Ty::Int);
+                    } else if name == "str_to_bytes" && *argc == 1 {
+                        merge_ty(args[0], Ty::Str)?;
+                        stack.push(Ty::Bytes);
+                    } else if name == "bytes_to_str" && *argc == 1 {
+                        merge_ty(args[0], Ty::Bytes)?;
+                        stack.push(Ty::Str);
+                    } else if name == func_name {
                         for (i, t) in args.iter().enumerate() {
                             if i < slots.len() {
                                 let merged = merge_ty(slots[i], *t)?;
@@ -806,6 +876,7 @@ fn simulate_function(
             ret,
             float_ops,
             str_ops,
+            bytes_ops,
             record_eq_ops,
         },
         callee_params,
@@ -832,6 +903,7 @@ fn infer_types(program: &Program) -> Result<TypeInfo, JitError> {
                 ret: Ty::Unknown,
                 float_ops: BTreeSet::new(),
                 str_ops: BTreeSet::new(),
+                bytes_ops: BTreeSet::new(),
                 record_eq_ops: BTreeMap::new(),
             },
         );
@@ -932,6 +1004,8 @@ struct StrRefs {
     concat: Option<FuncRef>,
     eq: Option<FuncRef>,
     constant: Option<FuncRef>,
+    bytes_const: Option<FuncRef>,
+    bytes_cmp: Option<FuncRef>,
 }
 
 struct Translator<'a> {
@@ -945,6 +1019,7 @@ struct Translator<'a> {
     str_refs: StrRefs,
     float_ops: BTreeSet<usize>,
     str_ops: BTreeSet<usize>,
+    bytes_ops: BTreeSet<usize>,
     record_access: BTreeMap<usize, (u32, usize)>,
     record_eq_ops: BTreeMap<usize, u32>,
     record_fields: Vec<Vec<Ty>>,
@@ -969,6 +1044,7 @@ impl<'a> Translator<'a> {
         str_refs: StrRefs,
         float_ops: BTreeSet<usize>,
         str_ops: BTreeSet<usize>,
+        bytes_ops: BTreeSet<usize>,
         record_access: BTreeMap<usize, (u32, usize)>,
         record_eq_ops: BTreeMap<usize, u32>,
         record_fields: Vec<Vec<Ty>>,
@@ -984,6 +1060,7 @@ impl<'a> Translator<'a> {
             str_refs,
             float_ops,
             str_ops,
+            bytes_ops,
             record_access,
             record_eq_ops,
             record_fields,
@@ -1105,6 +1182,11 @@ impl<'a> Translator<'a> {
                     let val = self.call_str_const(idx)?;
                     self.push_stack(val)?;
                 }
+                Op::Push(IrValue::Bytes(b)) => {
+                    let idx = self.register_bytes_constant(b);
+                    let val = self.call_bytes_const(idx)?;
+                    self.push_stack(val)?;
+                }
                 Op::Push(v) => {
                     return Err(JitError::UnsupportedOp(format!("value {:?}", v)));
                 }
@@ -1158,6 +1240,8 @@ impl<'a> Translator<'a> {
                 Op::Eq => {
                     if self.record_eq_ops.contains_key(&ip) {
                         self.record_eq(false)?;
+                    } else if self.bytes_ops.contains(&ip) {
+                        self.bytes_eq(false)?;
                     } else if self.str_ops.contains(&ip) {
                         self.str_eq(false)?;
                     } else {
@@ -1167,16 +1251,42 @@ impl<'a> Translator<'a> {
                 Op::Ne => {
                     if self.record_eq_ops.contains_key(&ip) {
                         self.record_eq(true)?;
+                    } else if self.bytes_ops.contains(&ip) {
+                        self.bytes_eq(true)?;
                     } else if self.str_ops.contains(&ip) {
                         self.str_eq(true)?;
                     } else {
                         self.cmp_binop(CmpKind::Ne)?;
                     }
                 }
-                Op::Lt => self.cmp_binop(CmpKind::Lt)?,
-                Op::Le => self.cmp_binop(CmpKind::Le)?,
-                Op::Gt => self.cmp_binop(CmpKind::Gt)?,
-                Op::Ge => self.cmp_binop(CmpKind::Ge)?,
+                Op::Lt => {
+                    if self.bytes_ops.contains(&ip) {
+                        self.bytes_cmp(IntCC::SignedLessThan)?;
+                    } else {
+                        self.cmp_binop(CmpKind::Lt)?;
+                    }
+                }
+                Op::Le => {
+                    if self.bytes_ops.contains(&ip) {
+                        self.bytes_cmp(IntCC::SignedLessThanOrEqual)?;
+                    } else {
+                        self.cmp_binop(CmpKind::Le)?;
+                    }
+                }
+                Op::Gt => {
+                    if self.bytes_ops.contains(&ip) {
+                        self.bytes_cmp(IntCC::SignedGreaterThan)?;
+                    } else {
+                        self.cmp_binop(CmpKind::Gt)?;
+                    }
+                }
+                Op::Ge => {
+                    if self.bytes_ops.contains(&ip) {
+                        self.bytes_cmp(IntCC::SignedGreaterThanOrEqual)?;
+                    } else {
+                        self.cmp_binop(CmpKind::Ge)?;
+                    }
+                }
                 Op::Not => {
                     let v = self.pop_stack()?;
                     let cmp = self.builder.ins().icmp_imm_s(IntCC::Equal, v, 0);
@@ -1378,11 +1488,25 @@ impl<'a> Translator<'a> {
         str_const_index(s.as_bytes())
     }
 
+    fn register_bytes_constant(&self, b: &[u8]) -> i64 {
+        byte_const_index(b)
+    }
+
     fn call_str_const(&mut self, idx: i64) -> Result<Value, JitError> {
         let fref = self
             .str_refs
             .constant
             .ok_or_else(|| JitError::UnsupportedOp("string constant not supported".to_string()))?;
+        let idx_val = self.builder.ins().iconst(types::I64, idx);
+        let call = self.builder.ins().call(fref, &[idx_val]);
+        Ok(self.builder.inst_results(call)[0])
+    }
+
+    fn call_bytes_const(&mut self, idx: i64) -> Result<Value, JitError> {
+        let fref = self
+            .str_refs
+            .bytes_const
+            .ok_or_else(|| JitError::UnsupportedOp("bytes constant not supported".to_string()))?;
         let idx_val = self.builder.ins().iconst(types::I64, idx);
         let call = self.builder.ins().call(fref, &[idx_val]);
         Ok(self.builder.inst_results(call)[0])
@@ -1413,6 +1537,37 @@ impl<'a> Translator<'a> {
             let zero = self.builder.ins().icmp_imm_s(IntCC::Equal, val, 0);
             val = self.builder.ins().uextend(types::I64, zero);
         }
+        self.push_stack(val)
+    }
+
+    fn bytes_eq(&mut self, invert: bool) -> Result<(), JitError> {
+        let rhs = self.pop_stack()?;
+        let lhs = self.pop_stack()?;
+        let fref = self
+            .str_refs
+            .eq
+            .ok_or_else(|| JitError::UnsupportedOp("bytes equality not supported".to_string()))?;
+        let call = self.builder.ins().call(fref, &[lhs, rhs]);
+        let mut val = self.builder.inst_results(call)[0];
+        if invert {
+            let zero = self.builder.ins().icmp_imm_s(IntCC::Equal, val, 0);
+            val = self.builder.ins().uextend(types::I64, zero);
+        }
+        self.push_stack(val)
+    }
+
+    fn bytes_cmp(&mut self, kind: IntCC) -> Result<(), JitError> {
+        let rhs = self.pop_stack()?;
+        let lhs = self.pop_stack()?;
+        let fref = self
+            .str_refs
+            .bytes_cmp
+            .ok_or_else(|| JitError::UnsupportedOp("bytes ordering not supported".to_string()))?;
+        let call = self.builder.ins().call(fref, &[lhs, rhs]);
+        let cmp = self.builder.inst_results(call)[0];
+        let zero = self.builder.ins().iconst(types::I64, 0);
+        let result = self.builder.ins().icmp(kind, cmp, zero);
+        let val = self.builder.ins().uextend(types::I64, result);
         self.push_stack(val)
     }
 
@@ -1481,6 +1636,23 @@ impl<'a> Translator<'a> {
     }
 
     fn compile_call(&mut self, name: &str, argc: u16) -> Result<(), JitError> {
+        if name == "bytes_len" && argc == 1 {
+            let b = self.pop_stack()?;
+            let len = self
+                .builder
+                .ins()
+                .load(types::I64, MemFlagsData::new(), b, 0);
+            return self.push_stack(len);
+        }
+        if name == "str_to_bytes" && argc == 1 {
+            let s = self.pop_stack()?;
+            return self.push_stack(s);
+        }
+        if name == "bytes_to_str" && argc == 1 {
+            let b = self.pop_stack()?;
+            return self.push_stack(b);
+        }
+
         let func_ref = *self
             .func_refs
             .get(name)
@@ -1725,9 +1897,14 @@ impl Jit {
                 .any(|op| matches!(op, Op::MakeRecord { .. }))
         });
         let needs_str = program.functions.values().any(|func| {
+            func.code.iter().any(|op| {
+                matches!(op, Op::Push(IrValue::Str(_))) || matches!(op, Op::Push(IrValue::Bytes(_)))
+            })
+        });
+        let needs_bytes = program.functions.values().any(|func| {
             func.code
                 .iter()
-                .any(|op| matches!(op, Op::Push(IrValue::Str(_))))
+                .any(|op| matches!(op, Op::Push(IrValue::Bytes(_))))
         });
 
         #[cfg(unix)]
@@ -1770,6 +1947,8 @@ impl Jit {
         jit_builder.symbol("jit_str_concat".to_string(), jit_str_concat as *const u8);
         jit_builder.symbol("jit_str_eq".to_string(), jit_str_eq as *const u8);
         jit_builder.symbol("jit_str_const".to_string(), jit_str_const as *const u8);
+        jit_builder.symbol("jit_bytes_const".to_string(), jit_bytes_const as *const u8);
+        jit_builder.symbol("jit_bytes_cmp".to_string(), jit_bytes_cmp as *const u8);
         let mut module = JITModule::new(jit_builder);
 
         let main_func = program
@@ -1901,6 +2080,25 @@ impl Jit {
             None
         };
 
+        let bytes_const_id = if needs_bytes {
+            let mut sig = module.make_signature();
+            sig.params.push(AbiParam::new(types::I64));
+            sig.returns.push(AbiParam::new(types::I64));
+            Some(module.declare_function("jit_bytes_const", Linkage::Import, &sig)?)
+        } else {
+            None
+        };
+
+        let bytes_cmp_id = if needs_bytes {
+            let mut sig = module.make_signature();
+            sig.params.push(AbiParam::new(types::I64));
+            sig.params.push(AbiParam::new(types::I64));
+            sig.returns.push(AbiParam::new(types::I64));
+            Some(module.declare_function("jit_bytes_cmp", Linkage::Import, &sig)?)
+        } else {
+            None
+        };
+
         let frontend_config = module.target_config();
         for (name, func) in &program.functions {
             let argc = *arities.get(name).unwrap_or(&0);
@@ -1920,9 +2118,10 @@ impl Jit {
                     name: callee_name, ..
                 } = op
                 {
-                    let callee_id = func_ids[callee_name];
-                    let callee_ref = module.declare_func_in_func(callee_id, &mut ctx.func);
-                    func_refs.insert(callee_name.clone(), callee_ref);
+                    if let Some(callee_id) = func_ids.get(callee_name) {
+                        let callee_ref = module.declare_func_in_func(*callee_id, &mut ctx.func);
+                        func_refs.insert(callee_name.clone(), callee_ref);
+                    }
                 }
             }
 
@@ -1945,6 +2144,10 @@ impl Jit {
             };
             let str_ops = match type_info.funcs.get(name) {
                 Some(info) => info.str_ops.clone(),
+                None => BTreeSet::new(),
+            };
+            let bytes_ops = match type_info.funcs.get(name) {
+                Some(info) => info.bytes_ops.clone(),
                 None => BTreeSet::new(),
             };
             let record_eq_ops = match type_info.funcs.get(name) {
@@ -1982,6 +2185,14 @@ impl Jit {
                 Some(id) => Some(module.declare_func_in_func(id, &mut ctx.func)),
                 None => None,
             };
+            let bytes_const_ref = match bytes_const_id {
+                Some(id) => Some(module.declare_func_in_func(id, &mut ctx.func)),
+                None => None,
+            };
+            let bytes_cmp_ref = match bytes_cmp_id {
+                Some(id) => Some(module.declare_func_in_func(id, &mut ctx.func)),
+                None => None,
+            };
 
             let record_access = type_info
                 .record_access
@@ -1993,6 +2204,8 @@ impl Jit {
                 concat: str_concat_ref,
                 eq: str_eq_ref,
                 constant: str_const_ref,
+                bytes_const: bytes_const_ref,
+                bytes_cmp: bytes_cmp_ref,
             };
             let mut translator = Translator::new(
                 FunctionBuilder::new(&mut ctx.func, &mut func_ctx),
@@ -2005,6 +2218,7 @@ impl Jit {
                 str_refs,
                 float_ops,
                 str_ops,
+                bytes_ops,
                 record_access,
                 record_eq_ops,
                 type_info.record_fields.clone(),
@@ -2664,5 +2878,106 @@ mod tests {
         };
         let mut jit = Jit::compile_with_options(&program, &options).unwrap();
         assert_eq!(jit.run_main(), 1);
+    }
+
+    #[test]
+    fn jit_bytes_concat_eq() {
+        let source = r#"fn main() -> int { if b"fi" + b"\x00\n" == b"fi\x00\n" { 1 } else { 0 } }"#;
+        let program = compile_source(source);
+        assert!(is_jittable(&program));
+        let mut jit = Jit::compile(&program).unwrap();
+        assert_eq!(jit.run_main(), 1);
+        assert_eq!(jit.run_main(), run_vm(source));
+    }
+
+    #[test]
+    fn jit_bytes_ne() {
+        let source = r#"fn main() -> int { if b"fi" != b"fJ" { 1 } else { 0 } }"#;
+        let program = compile_source(source);
+        assert!(is_jittable(&program));
+        let mut jit = Jit::compile(&program).unwrap();
+        assert_eq!(jit.run_main(), 1);
+        assert_eq!(jit.run_main(), run_vm(source));
+    }
+
+    #[test]
+    fn jit_bytes_lt() {
+        let source = r#"fn main() -> int { if b"abc" < b"abd" { 1 } else { 0 } }"#;
+        let program = compile_source(source);
+        assert!(is_jittable(&program));
+        let mut jit = Jit::compile(&program).unwrap();
+        assert_eq!(jit.run_main(), 1);
+        assert_eq!(jit.run_main(), run_vm(source));
+    }
+
+    #[test]
+    fn jit_bytes_lt_equal_prefix() {
+        let source = r#"fn main() -> int { if b"abc" < b"abcd" { 1 } else { 0 } }"#;
+        let program = compile_source(source);
+        assert!(is_jittable(&program));
+        let mut jit = Jit::compile(&program).unwrap();
+        assert_eq!(jit.run_main(), 1);
+        assert_eq!(jit.run_main(), run_vm(source));
+    }
+
+    #[test]
+    fn jit_bytes_gt() {
+        let source = r#"fn main() -> int { if b"z" > b"a" { 1 } else { 0 } }"#;
+        let program = compile_source(source);
+        assert!(is_jittable(&program));
+        let mut jit = Jit::compile(&program).unwrap();
+        assert_eq!(jit.run_main(), 1);
+        assert_eq!(jit.run_main(), run_vm(source));
+    }
+
+    #[test]
+    fn jit_bytes_ge() {
+        let source = r#"fn main() -> int { if b"fi" >= b"fi" { 1 } else { 0 } }"#;
+        let program = compile_source(source);
+        assert!(is_jittable(&program));
+        let mut jit = Jit::compile(&program).unwrap();
+        assert_eq!(jit.run_main(), 1);
+        assert_eq!(jit.run_main(), run_vm(source));
+    }
+
+    #[test]
+    fn jit_bytes_le() {
+        let source = r#"fn main() -> int { if b"fi" <= b"fi" { 1 } else { 0 } }"#;
+        let program = compile_source(source);
+        assert!(is_jittable(&program));
+        let mut jit = Jit::compile(&program).unwrap();
+        assert_eq!(jit.run_main(), 1);
+        assert_eq!(jit.run_main(), run_vm(source));
+    }
+
+    #[test]
+    fn jit_bytes_len() {
+        let source = r#"fn main() -> int { bytes_len(b"fi\x00\n") }"#;
+        let program = compile_source(source);
+        assert!(is_jittable(&program));
+        let mut jit = Jit::compile(&program).unwrap();
+        assert_eq!(jit.run_main(), 4);
+        assert_eq!(jit.run_main(), run_vm(source));
+    }
+
+    #[test]
+    fn jit_str_to_bytes_to_str() {
+        let source =
+            r#"fn main() -> int { if bytes_to_str(str_to_bytes("hi")) == "hi" { 1 } else { 0 } }"#;
+        let program = compile_source(source);
+        assert!(is_jittable(&program));
+        let mut jit = Jit::compile(&program).unwrap();
+        assert_eq!(jit.run_main(), 1);
+        assert_eq!(jit.run_main(), run_vm(source));
+    }
+
+    #[test]
+    fn jit_bytes_cross_fn() {
+        let source = r#"fn build() -> bytes { b"fi" + b"!" } fn main() -> int { if build() == b"fi!" { 1 } else { 0 } }"#;
+        let program = compile_source(source);
+        assert!(is_jittable(&program));
+        let mut jit = Jit::compile(&program).unwrap();
+        assert_eq!(jit.run_main(), 1);
+        assert_eq!(jit.run_main(), run_vm(source));
     }
 }
