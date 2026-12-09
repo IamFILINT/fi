@@ -84,11 +84,106 @@ mod ffi {
     }
 }
 
+// String runtime helpers: JIT string representation mirrors the AOT backend's
+// `fi_string` struct ({len, data}) so the same helper logic applies.
+#[repr(C)]
+struct FiStr {
+    len: i64,
+    data: *mut u8,
+}
+
+extern "C" {
+    #[link_name = "malloc"]
+    fn alloc_runtime(size: usize) -> *mut std::ffi::c_void;
+}
+
+fn runtime_alloc(size: usize) -> *mut u8 {
+    unsafe { alloc_runtime(size) as *mut u8 }
+}
+
+static STR_CONSTS: std::sync::OnceLock<std::sync::Mutex<Vec<&'static [u8]>>> =
+    std::sync::OnceLock::new();
+
+fn str_const_index(bytes: &[u8]) -> i64 {
+    let registry = STR_CONSTS.get_or_init(|| std::sync::Mutex::new(Vec::new()));
+    let mut guard = registry.lock().expect("string constant registry");
+    let leaked: &'static [u8] = Box::leak(bytes.to_vec().into_boxed_slice());
+    guard.push(leaked);
+    (guard.len() - 1) as i64
+}
+
+unsafe fn alloc_str(data: *const u8, len: i64) -> *mut FiStr {
+    let obj = runtime_alloc(std::mem::size_of::<FiStr>()) as *mut FiStr;
+    if obj.is_null() {
+        panic!("string allocation failed");
+    }
+    (*obj).len = len;
+    (*obj).data = if len > 0 {
+        let buf = runtime_alloc(len as usize);
+        if buf.is_null() {
+            panic!("string data allocation failed");
+        }
+        if !data.is_null() {
+            std::ptr::copy_nonoverlapping(data, buf, len as usize);
+        }
+        buf
+    } else {
+        std::ptr::null_mut()
+    };
+    obj
+}
+
+extern "C" fn jit_str_concat(a: *const FiStr, b: *const FiStr) -> *mut FiStr {
+    unsafe {
+        let a = &*a;
+        let b = &*b;
+        let total = a.len + b.len;
+        let out = alloc_str(std::ptr::null(), total);
+        if a.len > 0 {
+            std::ptr::copy_nonoverlapping(a.data, (*out).data, a.len as usize);
+        }
+        if b.len > 0 {
+            std::ptr::copy_nonoverlapping(b.data, (*out).data.add(a.len as usize), b.len as usize);
+        }
+        out
+    }
+}
+
+extern "C" fn jit_str_eq(a: *const FiStr, b: *const FiStr) -> i64 {
+    unsafe {
+        let a = &*a;
+        let b = &*b;
+        if a.len != b.len {
+            return 0;
+        }
+        if a.len == 0 {
+            return 1;
+        }
+        // Compare bytes lexicographically for full equality.
+        for i in 0..a.len as usize {
+            if *a.data.add(i) != *b.data.add(i) {
+                return 0;
+            }
+        }
+        1
+    }
+}
+
+extern "C" fn jit_str_const(index: i64) -> *mut FiStr {
+    let registry = STR_CONSTS.get_or_init(|| std::sync::Mutex::new(Vec::new()));
+    let guard = registry.lock().expect("string constant registry");
+    let bytes = guard[index as usize];
+    let out = unsafe { alloc_str(bytes.as_ptr(), bytes.len() as i64) };
+    drop(guard);
+    out
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Ty {
     Unknown,
     Int,
     Float,
+    Str,
     Record(u32),
 }
 
@@ -193,6 +288,7 @@ fn is_op_supported(op: &Op) -> bool {
         Op::Push(IrValue::Int(_))
             | Op::Push(IrValue::Float(_))
             | Op::Push(IrValue::Bool(_))
+            | Op::Push(IrValue::Str(_))
             | Op::Load(_)
             | Op::Store(_)
             | Op::Pop
@@ -335,6 +431,7 @@ fn merge_ty(a: Ty, b: Ty) -> Result<Ty, JitError> {
         (Ty::Unknown, other) | (other, Ty::Unknown) => Ok(other),
         (Ty::Int, Ty::Int) => Ok(Ty::Int),
         (Ty::Float, Ty::Float) => Ok(Ty::Float),
+        (Ty::Str, Ty::Str) => Ok(Ty::Str),
         (Ty::Record(x), Ty::Record(y)) if x == y => Ok(Ty::Record(x)),
         (Ty::Record(_), Ty::Record(_)) => Err(JitError::UnsupportedOp(
             "mismatched record types".to_string(),
@@ -345,6 +442,9 @@ fn merge_ty(a: Ty, b: Ty) -> Result<Ty, JitError> {
         (Ty::Int, Ty::Float) | (Ty::Float, Ty::Int) => Err(JitError::UnsupportedOp(
             "mixed int and float types".to_string(),
         )),
+        (Ty::Str, _) | (_, Ty::Str) => Err(JitError::UnsupportedOp(
+            "mixed string and non-string types".to_string(),
+        )),
     }
 }
 
@@ -353,6 +453,7 @@ struct FuncTypes {
     slots: Vec<Ty>,
     ret: Ty,
     float_ops: BTreeSet<usize>,
+    str_ops: BTreeSet<usize>,
 }
 
 struct SimResult {
@@ -409,6 +510,7 @@ fn simulate_function(
     let mut slots = base.slots.clone();
     let mut ret = base.ret;
     let mut float_ops = base.float_ops.clone();
+    let mut str_ops = base.str_ops.clone();
     let mut callee_params: BTreeMap<String, Vec<Ty>> = BTreeMap::new();
     let mut record_field_updates: BTreeMap<u32, Vec<Ty>> = BTreeMap::new();
     let mut record_access: BTreeMap<usize, (u32, usize)> = BTreeMap::new();
@@ -454,6 +556,7 @@ fn simulate_function(
             match op {
                 Op::Push(IrValue::Int(_)) | Op::Push(IrValue::Bool(_)) => stack.push(Ty::Int),
                 Op::Push(IrValue::Float(_)) => stack.push(Ty::Float),
+                Op::Push(IrValue::Str(_)) => stack.push(Ty::Str),
                 Op::Load(slot) => {
                     let s = *slot as usize;
                     if s >= slots.len() {
@@ -482,7 +585,18 @@ fn simulate_function(
                 Op::Pop => {
                     stack.pop().ok_or(JitError::StackUnderflow(ip))?;
                 }
-                Op::Add | Op::Sub | Op::Mul | Op::Div => {
+                Op::Add => {
+                    let rhs = stack.pop().ok_or(JitError::StackUnderflow(ip))?;
+                    let lhs = stack.pop().ok_or(JitError::StackUnderflow(ip))?;
+                    let merged = merge_ty(lhs, rhs)?;
+                    if (merged == Ty::Float && float_ops.insert(ip))
+                        || (merged == Ty::Str && str_ops.insert(ip))
+                    {
+                        changed = true;
+                    }
+                    stack.push(merged);
+                }
+                Op::Sub | Op::Mul | Op::Div => {
                     let rhs = stack.pop().ok_or(JitError::StackUnderflow(ip))?;
                     let lhs = stack.pop().ok_or(JitError::StackUnderflow(ip))?;
                     let merged = merge_ty(lhs, rhs)?;
@@ -529,6 +643,9 @@ fn simulate_function(
                         ));
                     }
                     if merged == Ty::Float && float_ops.insert(ip) {
+                        changed = true;
+                    }
+                    if merged == Ty::Str && str_ops.insert(ip) {
                         changed = true;
                     }
                     stack.push(Ty::Int);
@@ -679,6 +796,7 @@ fn simulate_function(
             slots,
             ret,
             float_ops,
+            str_ops,
         },
         callee_params,
         record_fields: record_field_updates,
@@ -703,6 +821,7 @@ fn infer_types(program: &Program) -> Result<TypeInfo, JitError> {
                 slots: vec![Ty::Unknown; func.slots as usize],
                 ret: Ty::Unknown,
                 float_ops: BTreeSet::new(),
+                str_ops: BTreeSet::new(),
             },
         );
     }
@@ -796,6 +915,13 @@ fn infer_types(program: &Program) -> Result<TypeInfo, JitError> {
     })
 }
 
+#[derive(Default)]
+struct StrRefs {
+    concat: Option<FuncRef>,
+    eq: Option<FuncRef>,
+    constant: Option<FuncRef>,
+}
+
 struct Translator<'a> {
     builder: FunctionBuilder<'a>,
     slots: u16,
@@ -804,7 +930,9 @@ struct Translator<'a> {
     extern_refs: BTreeMap<String, (FuncRef, Vec<fi_ir::ExternType>, fi_ir::ExternType)>,
     fmod_ref: Option<FuncRef>,
     malloc_ref: Option<FuncRef>,
+    str_refs: StrRefs,
     float_ops: BTreeSet<usize>,
+    str_ops: BTreeSet<usize>,
     record_access: BTreeMap<usize, (u32, usize)>,
     var_map: BTreeMap<u16, Variable>,
     stack_vars: Vec<Variable>,
@@ -824,7 +952,9 @@ impl<'a> Translator<'a> {
         extern_refs: BTreeMap<String, (FuncRef, Vec<fi_ir::ExternType>, fi_ir::ExternType)>,
         fmod_ref: Option<FuncRef>,
         malloc_ref: Option<FuncRef>,
+        str_refs: StrRefs,
         float_ops: BTreeSet<usize>,
+        str_ops: BTreeSet<usize>,
         record_access: BTreeMap<usize, (u32, usize)>,
     ) -> Self {
         Self {
@@ -835,7 +965,9 @@ impl<'a> Translator<'a> {
             extern_refs,
             fmod_ref,
             malloc_ref,
+            str_refs,
             float_ops,
+            str_ops,
             record_access,
             var_map: BTreeMap::new(),
             stack_vars: Vec::new(),
@@ -950,6 +1082,11 @@ impl<'a> Translator<'a> {
                     let val = self.builder.ins().iconst(types::I64, i64::from(*b));
                     self.push_stack(val)?;
                 }
+                Op::Push(IrValue::Str(s)) => {
+                    let idx = self.register_string_constant(s);
+                    let val = self.call_str_const(idx)?;
+                    self.push_stack(val)?;
+                }
                 Op::Push(v) => {
                     return Err(JitError::UnsupportedOp(format!("value {:?}", v)));
                 }
@@ -978,7 +1115,13 @@ impl<'a> Translator<'a> {
                 Op::Pop => {
                     self.pop_stack()?;
                 }
-                Op::Add => self.arith_binop(ArithOp::Add)?,
+                Op::Add => {
+                    if self.str_ops.contains(&ip) {
+                        self.str_concat()?;
+                    } else {
+                        self.arith_binop(ArithOp::Add)?;
+                    }
+                }
                 Op::Sub => self.arith_binop(ArithOp::Sub)?,
                 Op::Mul => self.arith_binop(ArithOp::Mul)?,
                 Op::Div => self.divmod(false)?,
@@ -994,8 +1137,20 @@ impl<'a> Translator<'a> {
                     };
                     self.push_stack(val)?;
                 }
-                Op::Eq => self.cmp_binop(CmpKind::Eq)?,
-                Op::Ne => self.cmp_binop(CmpKind::Ne)?,
+                Op::Eq => {
+                    if self.str_ops.contains(&ip) {
+                        self.str_eq(false)?;
+                    } else {
+                        self.cmp_binop(CmpKind::Eq)?;
+                    }
+                }
+                Op::Ne => {
+                    if self.str_ops.contains(&ip) {
+                        self.str_eq(true)?;
+                    } else {
+                        self.cmp_binop(CmpKind::Ne)?;
+                    }
+                }
                 Op::Lt => self.cmp_binop(CmpKind::Lt)?,
                 Op::Le => self.cmp_binop(CmpKind::Le)?,
                 Op::Gt => self.cmp_binop(CmpKind::Gt)?,
@@ -1194,6 +1349,48 @@ impl<'a> Translator<'a> {
                 self.builder.ins().sdiv(lhs, rhs)
             }
         };
+        self.push_stack(val)
+    }
+
+    fn register_string_constant(&self, s: &str) -> i64 {
+        str_const_index(s.as_bytes())
+    }
+
+    fn call_str_const(&mut self, idx: i64) -> Result<Value, JitError> {
+        let fref = self
+            .str_refs
+            .constant
+            .ok_or_else(|| JitError::UnsupportedOp("string constant not supported".to_string()))?;
+        let idx_val = self.builder.ins().iconst(types::I64, idx);
+        let call = self.builder.ins().call(fref, &[idx_val]);
+        Ok(self.builder.inst_results(call)[0])
+    }
+
+    fn str_concat(&mut self) -> Result<(), JitError> {
+        let rhs = self.pop_stack()?;
+        let lhs = self.pop_stack()?;
+        let fref = self
+            .str_refs
+            .concat
+            .ok_or_else(|| JitError::UnsupportedOp("string concat not supported".to_string()))?;
+        let call = self.builder.ins().call(fref, &[lhs, rhs]);
+        let val = self.builder.inst_results(call)[0];
+        self.push_stack(val)
+    }
+
+    fn str_eq(&mut self, invert: bool) -> Result<(), JitError> {
+        let rhs = self.pop_stack()?;
+        let lhs = self.pop_stack()?;
+        let fref = self
+            .str_refs
+            .eq
+            .ok_or_else(|| JitError::UnsupportedOp("string equality not supported".to_string()))?;
+        let call = self.builder.ins().call(fref, &[lhs, rhs]);
+        let mut val = self.builder.inst_results(call)[0];
+        if invert {
+            let zero = self.builder.ins().icmp_imm_s(IntCC::Equal, val, 0);
+            val = self.builder.ins().uextend(types::I64, zero);
+        }
         self.push_stack(val)
     }
 
@@ -1441,6 +1638,11 @@ impl Jit {
                 .iter()
                 .any(|op| matches!(op, Op::MakeRecord { .. }))
         });
+        let needs_str = program.functions.values().any(|func| {
+            func.code
+                .iter()
+                .any(|op| matches!(op, Op::Push(IrValue::Str(_))))
+        });
 
         #[cfg(unix)]
         let malloc_ptr: Option<*const u8> = if needs_malloc {
@@ -1479,6 +1681,9 @@ impl Jit {
         if let Some(ptr) = malloc_ptr {
             jit_builder.symbol("malloc".to_string(), ptr);
         }
+        jit_builder.symbol("jit_str_concat".to_string(), jit_str_concat as *const u8);
+        jit_builder.symbol("jit_str_eq".to_string(), jit_str_eq as *const u8);
+        jit_builder.symbol("jit_str_const".to_string(), jit_str_const as *const u8);
         let mut module = JITModule::new(jit_builder);
 
         let main_func = program
@@ -1581,6 +1786,35 @@ impl Jit {
         #[cfg(not(unix))]
         let malloc_id: Option<cranelift_module::FuncId> = None;
 
+        let str_concat_id = if needs_str {
+            let mut sig = module.make_signature();
+            sig.params.push(AbiParam::new(types::I64));
+            sig.params.push(AbiParam::new(types::I64));
+            sig.returns.push(AbiParam::new(types::I64));
+            Some(module.declare_function("jit_str_concat", Linkage::Import, &sig)?)
+        } else {
+            None
+        };
+
+        let str_eq_id = if needs_str {
+            let mut sig = module.make_signature();
+            sig.params.push(AbiParam::new(types::I64));
+            sig.params.push(AbiParam::new(types::I64));
+            sig.returns.push(AbiParam::new(types::I64));
+            Some(module.declare_function("jit_str_eq", Linkage::Import, &sig)?)
+        } else {
+            None
+        };
+
+        let str_const_id = if needs_str {
+            let mut sig = module.make_signature();
+            sig.params.push(AbiParam::new(types::I64));
+            sig.returns.push(AbiParam::new(types::I64));
+            Some(module.declare_function("jit_str_const", Linkage::Import, &sig)?)
+        } else {
+            None
+        };
+
         let frontend_config = module.target_config();
         for (name, func) in &program.functions {
             let argc = *arities.get(name).unwrap_or(&0);
@@ -1623,6 +1857,10 @@ impl Jit {
                 Some(info) => info.float_ops.clone(),
                 None => BTreeSet::new(),
             };
+            let str_ops = match type_info.funcs.get(name) {
+                Some(info) => info.str_ops.clone(),
+                None => BTreeSet::new(),
+            };
 
             let fmod_ref = match fmod_id {
                 Some(id)
@@ -1642,12 +1880,30 @@ impl Jit {
                 None => None,
             };
 
+            let str_concat_ref = match str_concat_id {
+                Some(id) => Some(module.declare_func_in_func(id, &mut ctx.func)),
+                None => None,
+            };
+            let str_eq_ref = match str_eq_id {
+                Some(id) => Some(module.declare_func_in_func(id, &mut ctx.func)),
+                None => None,
+            };
+            let str_const_ref = match str_const_id {
+                Some(id) => Some(module.declare_func_in_func(id, &mut ctx.func)),
+                None => None,
+            };
+
             let record_access = type_info
                 .record_access
                 .get(name)
                 .cloned()
                 .unwrap_or_default();
 
+            let str_refs = StrRefs {
+                concat: str_concat_ref,
+                eq: str_eq_ref,
+                constant: str_const_ref,
+            };
             let mut translator = Translator::new(
                 FunctionBuilder::new(&mut ctx.func, &mut func_ctx),
                 func.slots,
@@ -1656,7 +1912,9 @@ impl Jit {
                 extern_refs,
                 fmod_ref,
                 malloc_ref,
+                str_refs,
                 float_ops,
+                str_ops,
                 record_access,
             );
             translator.translate(&func.code)?;
@@ -2011,6 +2269,66 @@ mod tests {
         let program = compile_source(source);
         let err = Jit::compile(&program).unwrap_err();
         assert!(err.to_string().contains("main returning record"), "{}", err);
+    }
+
+    #[test]
+    fn jit_str_eq() {
+        let source = r#"fn main() -> int { if "abc" == "abc" { 1 } else { 0 } }"#;
+        let program = compile_source(source);
+        assert!(is_jittable(&program));
+        let mut jit = Jit::compile(&program).unwrap();
+        assert_eq!(jit.run_main(), 1);
+        assert_eq!(jit.run_main(), run_vm(source));
+    }
+
+    #[test]
+    fn jit_str_eq_mismatch() {
+        let source = r#"fn main() -> int { if "abc" == "abd" { 1 } else { 0 } }"#;
+        let program = compile_source(source);
+        assert!(is_jittable(&program));
+        let mut jit = Jit::compile(&program).unwrap();
+        assert_eq!(jit.run_main(), 0);
+        assert_eq!(jit.run_main(), run_vm(source));
+    }
+
+    #[test]
+    fn jit_str_ne() {
+        let source = r#"fn main() -> int { if "abc" != "abd" { 1 } else { 0 } }"#;
+        let program = compile_source(source);
+        assert!(is_jittable(&program));
+        let mut jit = Jit::compile(&program).unwrap();
+        assert_eq!(jit.run_main(), 1);
+        assert_eq!(jit.run_main(), run_vm(source));
+    }
+
+    #[test]
+    fn jit_str_concat() {
+        let source = r#"fn main() -> int { if "foo" + "bar" == "foobar" { 1 } else { 0 } }"#;
+        let program = compile_source(source);
+        assert!(is_jittable(&program));
+        let mut jit = Jit::compile(&program).unwrap();
+        assert_eq!(jit.run_main(), 1);
+        assert_eq!(jit.run_main(), run_vm(source));
+    }
+
+    #[test]
+    fn jit_str_concat_empty() {
+        let source = r#"fn main() -> int { if "" + "" == "" { 1 } else { 0 } }"#;
+        let program = compile_source(source);
+        assert!(is_jittable(&program));
+        let mut jit = Jit::compile(&program).unwrap();
+        assert_eq!(jit.run_main(), 1);
+        assert_eq!(jit.run_main(), run_vm(source));
+    }
+
+    #[test]
+    fn jit_str_cross_fn() {
+        let source = r#"fn build() -> str { "fi" + "!" } fn main() -> int { if build() == "fi!" { 1 } else { 0 } }"#;
+        let program = compile_source(source);
+        assert!(is_jittable(&program));
+        let mut jit = Jit::compile(&program).unwrap();
+        assert_eq!(jit.run_main(), 1);
+        assert_eq!(jit.run_main(), run_vm(source));
     }
 
     fn extern_program(

@@ -6,6 +6,12 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-09
+
+### Added
+
+- Cranelift JIT (`fi-jit`) now compiles string literals, string concatenation (`+`), and string equality (`==`/`!=`) natively on Unix: strings are represented as `malloc`-allocated `{len, data}` structs matching the AOT backend's `fi_string` layout. String operations remain on the VM for non-Unix platforms.
+
 ## [0.5.0] - 2026-12-09
 
 ### Added

@@ -15,7 +15,7 @@ members = [
 resolver = "2"
 
 [workspace.package]
-version = "0.5.0"
+version = "0.5.1"
 edition = "2021"
 license = "Apache-2.0"
 authors = ["Fi contributors"]
@@ -23,13 +23,13 @@ repository = "https://github.com/IamFILINT/fi"
 rust-version = "1.75"
 
 [workspace.dependencies]
-fi-diagnostics = { path = "crates/fi-diagnostics", version = "0.5.0" }
-fi-syntax = { path = "crates/fi-syntax", version = "0.5.0" }
-fi-lexer = { path = "crates/fi-lexer", version = "0.5.0" }
-fi-parser = { path = "crates/fi-parser", version = "0.5.0" }
-fi-typeck = { path = "crates/fi-typeck", version = "0.5.0" }
-fi-ir = { path = "crates/fi-ir", version = "0.5.0" }
-fi-codegen = { path = "crates/fi-codegen", version = "0.5.0" }
-fi-vm = { path = "crates/fi-vm", version = "0.5.0" }
-fi-jit = { path = "crates/fi-jit", version = "0.5.0" }
-fi-llvm = { path = "crates/fi-llvm", version = "0.5.0" }
+fi-diagnostics = { path = "crates/fi-diagnostics", version = "0.5.1" }
+fi-syntax = { path = "crates/fi-syntax", version = "0.5.1" }
+fi-lexer = { path = "crates/fi-lexer", version = "0.5.1" }
+fi-parser = { path = "crates/fi-parser", version = "0.5.1" }
+fi-typeck = { path = "crates/fi-typeck", version = "0.5.1" }
+fi-ir = { path = "crates/fi-ir", version = "0.5.1" }
+fi-codegen = { path = "crates/fi-codegen", version = "0.5.1" }
+fi-vm = { path = "crates/fi-vm", version = "0.5.1" }
+fi-jit = { path = "crates/fi-jit", version = "0.5.1" }
+fi-llvm = { path = "crates/fi-llvm", version = "0.5.1" }

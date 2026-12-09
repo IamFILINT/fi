@@ -4,9 +4,9 @@
 > diagnostics, formats, CLI behavior, and planned releases. When behavior
 > changes, update this document in the same change.
 >
-> Current release line: **0.4.0** (workspace/package version in `Cargo.toml`).
+> Current release line: **0.5.1** (workspace/package version in `Cargo.toml`).
 > Version model: **SemVer `MAJOR.MINOR.PATCH`**, starting from `0.0.0`.
-> Last updated: 2026-12-02.
+> Last updated: 2026-12-09.
 
 ## 1. Versioning Policy
 
@@ -17,10 +17,14 @@ we still use SemVer intentionally:
 
 | Change | Version bump | Examples |
 |---|---:|---|
+| Every shipped feature | PATCH (`0.x.y`) | new backend capability, new command, new optional field |
 | Breaking language/format/CLI/diagnostic behavior | MINOR (`0.x.0`) | syntax change, bytecode format bump, diagnostic meaning change, removed flag |
-| Backward-compatible feature | MINOR (`0.x.0`) during pre-1.0 | new command, new diagnostic code, new optional field |
 | Bug fix / docs / internal refactor with no contract change | PATCH (`0.x.y`) | parser bugfix, clippy fix, doc correction |
 | Stability contract lock / v1 language | MAJOR (`1.0.0`) | stable language/spec/format guarantees |
+
+> **Feature policy:** every merged feature increments the PATCH version
+> (`0.5.0` -> `0.5.1` -> `0.5.2`). Only breaking contract changes bump MINOR;
+> the v1 guarantee bumps MAJOR.
 
 ### 1.2 What counts as a public contract
 
@@ -68,7 +72,7 @@ we still use SemVer intentionally:
 | 0.4.0 | 2026-11-30 | released | Typed tools/ask_tool, parser/runtime fixes, enforcement gate/challenges/receipts/attestations/MACs. |
 | 0.4.x | TBD | patch line | Bugfix/docs/CI-only changes; no contract breaks. |
 | 0.5.0 | 2026-12-09 | released | JIT record support (MakeRecord/GetField), native float remainder (libm fmod), FFI allowlist hardening, Python bridge prototype, bytes type, M1 standalone executables, enforcement human-first surface. |
-| 0.6.0 | TBD | planned | Evidence/verifier strengthening, audit ledger. |
+| 0.5.1 | 2026-12-09 | released | JIT string support: string literals, `+` concatenation, `==`/`!=` on Unix. |
 | 0.6.0 | TBD | planned | Evidence/verifier strengthening, audit ledger. |
 | 0.7.0 | TBD | planned | Agent containment/protocol, stronger crypto/ops. |
 | 1.0.0 | TBD | target | Stable native/systems-oriented Fi contract after redesign milestones. |
@@ -112,6 +116,7 @@ Status: `Implemented`, `Deferred`, `Planned`, `Removed`, `Changed`.
 | C ABI first interop | 0.7.0+ | Planned | Call/export C ABI; C++ via wrappers later. | FFI diagnostics TBD. |
 | Rust interop without upstream modification | 0.7.0+ | In progress | Phase B MVP on main: `extern "C"` declarations, scalar `dlopen/dlsym` calls, `ffi` effect, `--allow-ffi` capability gate, CI cdylib e2e. No upstream source modification. | `E0801`,`E0802`,`R0101`,`R0102`,`R0103`. |
 | Python interop without upstream modification | 0.8.0+ | Prototype on main | `extern "Python"` scalar module calls (incl. `str`) via persistent subprocess bridge; `py` effect, `--allow-py`, `--allow-py-module` (parent modules cover submodules); no upstream source changes. | `E0801`,`E0802`,`R0101`,`R0102`,`R0103`. |
+| JIT string support | 0.5.1 | Implemented | `fi-jit` compiles string literals, `+` concat, `==`/`!=` on Unix; VM fallback elsewhere. | none new. |
 
 ### 3.2 CLI Features
 
