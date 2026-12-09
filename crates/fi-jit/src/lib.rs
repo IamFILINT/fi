@@ -434,8 +434,10 @@ fn simulate_function(
                     let rhs = stack.pop().ok_or(JitError::StackUnderflow(ip))?;
                     let lhs = stack.pop().ok_or(JitError::StackUnderflow(ip))?;
                     let merged = merge_ty(lhs, rhs)?;
-                    merge_ty(merged, Ty::Int)?;
-                    stack.push(Ty::Int);
+                    if merged == Ty::Float && float_ops.insert(ip) {
+                        changed = true;
+                    }
+                    stack.push(merged);
                 }
                 Op::Neg => {
                     let t = stack.pop().ok_or(JitError::StackUnderflow(ip))?;
@@ -641,6 +643,7 @@ struct Translator<'a> {
     argc: u16,
     func_refs: BTreeMap<String, FuncRef>,
     extern_refs: BTreeMap<String, (FuncRef, Vec<fi_ir::ExternType>, fi_ir::ExternType)>,
+    fmod_ref: Option<FuncRef>,
     float_ops: BTreeSet<usize>,
     var_map: BTreeMap<u16, Variable>,
     stack_vars: Vec<Variable>,
@@ -657,6 +660,7 @@ impl<'a> Translator<'a> {
         argc: u16,
         func_refs: BTreeMap<String, FuncRef>,
         extern_refs: BTreeMap<String, (FuncRef, Vec<fi_ir::ExternType>, fi_ir::ExternType)>,
+        fmod_ref: Option<FuncRef>,
         float_ops: BTreeSet<usize>,
     ) -> Self {
         Self {
@@ -665,6 +669,7 @@ impl<'a> Translator<'a> {
             argc,
             func_refs,
             extern_refs,
+            fmod_ref,
             float_ops,
             var_map: BTreeMap::new(),
             stack_vars: Vec::new(),
@@ -811,14 +816,7 @@ impl<'a> Translator<'a> {
                 Op::Sub => self.arith_binop(ArithOp::Sub)?,
                 Op::Mul => self.arith_binop(ArithOp::Mul)?,
                 Op::Div => self.divmod(false)?,
-                Op::Mod => {
-                    if self.float_ops.contains(&ip) {
-                        return Err(JitError::UnsupportedOp(
-                            "float remainder not supported".to_string(),
-                        ));
-                    }
-                    self.divmod(true)?;
-                }
+                Op::Mod => self.divmod(true)?,
                 Op::Neg => {
                     let v = self.pop_stack()?;
                     let val = if self.float_ops.contains(&ip) {
@@ -964,7 +962,15 @@ impl<'a> Translator<'a> {
             self.builder
                 .ins()
                 .trapnz(is_zero, TrapCode::INTEGER_DIVISION_BY_ZERO);
-            let res = self.builder.ins().fdiv(a, b);
+            let res = if is_mod {
+                let fref = self.fmod_ref.ok_or_else(|| {
+                    JitError::UnsupportedOp("float remainder not supported".to_string())
+                })?;
+                let call = self.builder.ins().call(fref, &[a, b]);
+                self.builder.inst_results(call)[0]
+            } else {
+                self.builder.ins().fdiv(a, b)
+            };
             self.as_i64(res)
         } else {
             let is_zero = self.builder.ins().icmp_imm_s(IntCC::Equal, rhs, 0);
@@ -1206,9 +1212,34 @@ impl Jit {
             }
         }
 
+        #[cfg(unix)]
+        let fmod_ptr: Option<*const u8> = if program
+            .functions
+            .values()
+            .any(|func| func.code.iter().any(|op| matches!(op, Op::Mod)))
+        {
+            let mut resolved = None;
+            for lib_name in ["libm.so.6", "libm.so", "libSystem.B.dylib"] {
+                if let Ok(lib) = ffi::Library::open(lib_name) {
+                    if let Ok(ptr) = lib.symbol("fmod") {
+                        resolved = Some(ptr);
+                        ffi_libs.push(lib);
+                        break;
+                    }
+                }
+            }
+            resolved
+        } else {
+            None
+        };
+
         let mut jit_builder = JITBuilder::new(cranelift_module::default_libcall_names())?;
         for (symbol, ptr) in &extern_symbols {
             jit_builder.symbol(symbol.clone(), *ptr);
+        }
+        #[cfg(unix)]
+        if let Some(ptr) = fmod_ptr {
+            jit_builder.symbol("fmod".to_string(), ptr);
         }
         let mut module = JITModule::new(jit_builder);
 
@@ -1287,6 +1318,19 @@ impl Jit {
             extern_ids.insert(symbol.clone(), (id, args.clone(), ret.clone()));
         }
 
+        #[cfg(unix)]
+        let fmod_id = if fmod_ptr.is_some() {
+            let mut fmod_sig = module.make_signature();
+            fmod_sig.params.push(AbiParam::new(types::F64));
+            fmod_sig.params.push(AbiParam::new(types::F64));
+            fmod_sig.returns.push(AbiParam::new(types::F64));
+            Some(module.declare_function("fmod", Linkage::Import, &fmod_sig)?)
+        } else {
+            None
+        };
+        #[cfg(not(unix))]
+        let fmod_id: Option<cranelift_module::FuncId> = None;
+
         let frontend_config = module.target_config();
         for (name, func) in &program.functions {
             let argc = *arities.get(name).unwrap_or(&0);
@@ -1330,6 +1374,17 @@ impl Jit {
                 None => BTreeSet::new(),
             };
 
+            let fmod_ref = match fmod_id {
+                Some(id)
+                    if float_ops
+                        .iter()
+                        .any(|ip| matches!(func.code.get(*ip), Some(Op::Mod))) =>
+                {
+                    Some(module.declare_func_in_func(id, &mut ctx.func))
+                }
+                _ => None,
+            };
+
             let mut func_ctx = FunctionBuilderContext::new();
 
             let mut translator = Translator::new(
@@ -1338,6 +1393,7 @@ impl Jit {
                 argc,
                 func_refs,
                 extern_refs,
+                fmod_ref,
                 float_ops,
             );
             translator.translate(&func.code)?;
@@ -1615,12 +1671,19 @@ mod tests {
     }
 
     #[test]
-    fn jit_float_mod_falls_back() {
-        let source = "fn main() -> float { 7.0 % 2.0 }";
-        let program = compile_source(source);
-        assert!(is_jittable(&program));
-        assert!(Jit::compile(&program).is_err());
-        assert_eq!(run_vm_float(source), 1.0);
+    #[cfg(unix)]
+    fn jit_float_mod() {
+        let source = "fn main() -> float { 7.5 % 2.0 }";
+        assert_eq!(jit_float(source), run_vm_float(source));
+        assert_eq!(jit_float(source), 1.5);
+
+        let source = "fn main() -> float { -7.5 % 2.0 }";
+        assert_eq!(jit_float(source), run_vm_float(source));
+
+        let source =
+            "fn remainder(x: float, y: float) -> float { x % y } fn main() -> float { remainder(7.5, 2.0) + 0.25 }";
+        assert_eq!(jit_float(source), run_vm_float(source));
+        assert_eq!(jit_float(source), 1.75);
     }
 
     #[test]

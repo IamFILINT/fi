@@ -23,6 +23,7 @@ Fi executes via a bytecode VM (`fi-vm`) by default, with a Cranelift JIT (`fi-ji
 
 - Replace the VM dispatch loop with Cranelift-generated machine code for integer/bool/float programs (arithmetic, comparisons, control flow, Div/Mod, float arithmetic, direct function calls).
 - VM fallback for unsupported ops (agents, prompts, tensors, strings, etc.).
+- Float remainder (`%`) compiles natively via libm `fmod` on Unix, matching VM semantics (zero-divisor trap, sign of dividend); falls back to VM on non-Unix or if libm is unavailable.
 - Automatic fallback: `fi run --jit` tries JIT; on unsupported or compilation error, falls back to VM.
 - CI step validates JIT matches VM on arithmetic, if/else, bool and/or, neg/mul, Div/Mod, float arithmetic, calls, and bytecode exec round-trip.
 - Benchmark example (`cargo run --release -p fi-jit --example bench`) compares VM and JIT on recursive integer and float `fib`; CI smoke-runs it.
