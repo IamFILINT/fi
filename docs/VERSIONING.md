@@ -4,7 +4,7 @@
 > diagnostics, formats, CLI behavior, and planned releases. When behavior
 > changes, update this document in the same change.
 >
-> Current release line: **0.5.3** (workspace/package version in `Cargo.toml`).
+> Current release line: **0.5.4** (workspace/package version in `Cargo.toml`).
 > Version model: **SemVer `MAJOR.MINOR.PATCH`**, starting from `0.0.0`.
 > Last updated: 2026-12-09.
 
@@ -77,6 +77,7 @@ we still use SemVer intentionally:
 | 0.5.1 | 2026-12-09 | released | JIT string support: string literals, `+` concatenation, `==`/`!=` on Unix. |
 | 0.5.2 | 2026-12-09 | released | JIT record equality: structural `==`/`!=` comparison on Unix (Int/Float/Str fields). |
 | 0.5.3 | 2026-12-09 | released | JIT bytes support: literals, `+` concat, `==`/`!=`, ordering, `bytes_len`, `str_to_bytes`, `bytes_to_str` on Unix. |
+| 0.5.4 | 2026-12-12 | released | JIT `main` returning record: record is malloc-allocated and returned as pointer on Unix; VM fallback removed. |
 | 0.6.0 | TBD | planned | Evidence/verifier strengthening, audit ledger. |
 | 0.7.0 | TBD | planned | Agent containment/protocol, stronger crypto/ops. |
 | 1.0.0 | TBD | target | Stable native/systems-oriented Fi contract after redesign milestones. |
@@ -123,6 +124,7 @@ Status: `Implemented`, `Deferred`, `Planned`, `Removed`, `Changed`.
 | JIT string support | 0.5.1 | Implemented | `fi-jit` compiles string literals, `+` concat, `==`/`!=` on Unix; VM fallback elsewhere. | none new. |
 | JIT record equality | 0.5.2 | Implemented | `fi-jit` compiles record `==`/`!=` field-by-field on Unix (Int/Float/Str); VM fallback for nested records. | none new. |
 | JIT bytes support | 0.5.3 | Implemented | `fi-jit` compiles bytes literals, `+` concat, `==`/`!=`, ordering, `bytes_len`, `str_to_bytes`, `bytes_to_str` on Unix. | none new. |
+| JIT main returning record | 0.5.4 | Implemented | `fi-jit` compiles `main` returning a record natively on Unix (malloc-allocated pointer); VM fallback removed. | none new. |
 
 ### 3.2 CLI Features
 

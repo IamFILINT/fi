@@ -2,7 +2,7 @@
 
 Fi is an experimental programming language built for machine-generated code.
 
-Current release: `0.4.0`. See [CHANGELOG.md](CHANGELOG.md) for release notes.
+Current release: `0.5.4`. See [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 The usual approach teaches models to write human-oriented languages. Fi takes the
 opposite route: a small, regular, fully explicit language whose rules make the
@@ -93,11 +93,12 @@ cargo run -p fi-cli -- --version
 Fi runs bytecode via a stack VM (`fi-vm`) by default. A Cranelift JIT (`fi-jit`) provides a fast path:
 
 - `fi run --jit` / `fi exec --jit` attempt JIT compilation.
-- If the program uses unsupported operations (agents, prompts, tensors, nested record comparison, `main` returning a record) or compilation fails, execution automatically falls back to the VM.
+- If the program uses unsupported operations (agents, prompts, tensors, nested record comparison) or compilation fails, execution automatically falls back to the VM.
 - JIT supports integer, bool, and float arithmetic/comparisons, including float `%` via libm `fmod` on Unix. Float remainder falls back to the VM on non-Unix platforms or if libm is unavailable.
 - String literals, string concatenation (`+`), and string equality (`==`/`!=`) are JIT-compiled on Unix; string operations fall back to the VM on non-Unix platforms.
-- Record structural equality (`==`/`!=`) is JIT-compiled on Unix (field-by-field over int/float/string fields); nested record comparison and `main` returning a record fall back to the VM.
-- Record literals (`Name { field: expr }`) and field access (`record.field`) are JIT-compiled; record comparison and `main` returning a record fall back to the VM (which compares records structurally).
+- Record structural equality (`==`/`!=`) is JIT-compiled on Unix (field-by-field over int/float/string fields); nested record comparison falls back to the VM.
+- Record literals (`Name { field: expr }`) and field access (`record.field`) are JIT-compiled; record comparison falls back to the VM (which compares records structurally).
+- `main` returning a record is JIT-compiled on Unix (malloc-allocated pointer returned); previously fell back to VM.
 - Bytes literals, concatenation (`+`), equality (`==`/`!=`), lexicographic ordering (`<`, `<=`, `>`, `>=`), `bytes_len`, `str_to_bytes`, and `bytes_to_str` are JIT-compiled on Unix; bytes operations fall back to the VM on non-Unix platforms.
 - Direct function calls are JIT-compiled; recursion works.
 - Extern C calls are JIT-compiled on Unix for `int`/`float`/`bool`/`unit` results and `int`/`float`/`bool` parameters when `--allow-ffi` (and optionally `--allow-ffi-lib`) is supplied.

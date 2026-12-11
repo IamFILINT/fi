@@ -6,6 +6,12 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+## [0.5.4] - 2026-12-12
+
+### Added
+
+- Cranelift JIT (`fi-jit`) now compiles `main` returning a record natively on Unix: record is malloc-allocated and returned as a pointer, matching the VM's record representation. Previously fell back to VM.
+
 ## [0.5.3] - 2026-12-09
 
 ### Added

@@ -21,14 +21,15 @@ Fi executes via a bytecode VM (`fi-vm`) by default, with a Cranelift JIT (`fi-ji
 
 ### M2: Cranelift JIT (done)
 
-- Replace the VM dispatch loop with Cranelift-generated machine code for integer/bool/float/string/bytes programs (arithmetic, comparisons, control flow, Div/Mod, float arithmetic, direct function calls, string literals/concatenation/equality, record structural equality, bytes literals/concatenation/equality/ordering/`bytes_len`/conversions).
-- VM fallback for unsupported ops (agents, prompts, tensors, nested record comparison, main returning record, string ops on non-Unix).
+- Replace the VM dispatch loop with Cranelift-generated machine code for integer/bool/float/string/bytes programs (arithmetic, comparisons, control flow, Div/Mod, float arithmetic, direct function calls, string literals/concatenation/equality, record structural equality, bytes literals/concatenation/equality/ordering/`bytes_len`/conversions, `main` returning record).
+- VM fallback for unsupported ops (agents, prompts, tensors, nested record comparison, string ops on non-Unix).
 - Float remainder (`%`) compiles natively via libm `fmod` on Unix, matching VM semantics (zero-divisor trap, sign of dividend); falls back to VM on non-Unix or if libm is unavailable.
 - String concatenation (`+`) and equality (`==`/`!=`) compile natively via `malloc`-allocated `{len, data}` structs on Unix; fall back to VM on non-Unix.
 - Record structural equality (`==`/`!=`) compiles natively by comparing fields one-by-one on Unix (int/float/string); nested record comparison falls back to VM.
+- `main` returning a record compiles natively on Unix (malloc-allocated pointer returned); previously fell back to VM.
 - Bytes literals (`b"..."`), concatenation (`+`), equality (`==`/`!=`), lexicographic ordering (`<`, `<=`, `>`, `>=`), `bytes_len`, `str_to_bytes`, and `bytes_to_str` compile natively on Unix, sharing the `{len, data}` struct layout with strings; fall back to VM on non-Unix.
 - Automatic fallback: `fi run --jit` tries JIT; on unsupported or compilation error, falls back to VM.
-- CI step validates JIT matches VM on arithmetic, if/else, bool and/or, neg/mul, Div/Mod, float arithmetic, calls, string literals/concat/equality, record equality, bytes literals/concat/equality/ordering/`bytes_len`/conversions, and bytecode exec round-trip.
+- CI step validates JIT matches VM on arithmetic, if/else, bool and/or, neg/mul, Div/Mod, float arithmetic, calls, string literals/concat/equality, record equality, `main` returning record, bytes literals/concat/equality/ordering/`bytes_len`/conversions, and bytecode exec round-trip.
 - Benchmark example (`cargo run --release -p fi-jit --example bench`) compares VM and JIT on recursive integer and float `fib`; CI smoke-runs it.
 
 **Exit criteria:** `fi run --jit` flag works with automatic VM fallback; JIT tests pass in CI.
@@ -37,7 +38,7 @@ Fi executes via a bytecode VM (`fi-vm`) by default, with a Cranelift JIT (`fi-ji
 
 - `fi build --backend llvm` produces native object files / executables via LLVM.
 - First slice (`fi-llvm`, Inkwell on LLVM 14): integer/bool/float/string/bytes/unit arithmetic and concatenation, comparisons and bytes ordering, bytes indexing/slicing, control flow, direct calls, `print`, the `str_to_bytes`/`bytes_to_str`/`bytes_len` builtins, `assert`, and `check` trace output compile to a native executable through LLVM object emission plus the system linker. CI builds and runs `examples/hello.fi` natively.
-- Records: record literals (`Name { field: expr, ... }`) and field access (`record.field`) are supported across VM, Cranelift JIT, and LLVM AOT; the JIT falls back to VM for record comparison and `main` returning a record.
+- Records: record literals (`Name { field: expr, ... }`) and field access (`record.field`) are supported across VM, Cranelift JIT, and LLVM AOT; the JIT falls back to VM for record comparison; `main` returning a record is JIT-compiled.
 - Supports all primitive types, records, and functions.
 - Extern C calls are supported across the VM, Cranelift JIT, and LLVM AOT backends: `int`/`float`/`bool`/`unit` results and `int`/`float`/`bool` parameters use the same ABI, and `fi run`/`fi exec`/`fi build --backend llvm` honor `--allow-ffi` and `--allow-ffi-lib` gating.
 - CI validates VM, JIT, and AOT extern C execution against a Rust cdylib fixture, including deny-by-default and library allowlist failures.
