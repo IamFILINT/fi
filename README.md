@@ -1,5 +1,7 @@
 # Fi
 
+**Languages:** [English](README.md) · [Русский](README.ru.md) · [中文](README.zh.md) · [فارسی](README.fa.md) · [العربية](README.ar.md)
+
 Fi is an experimental programming language built for machine-generated code.
 
 Current release: `0.5.4`. See [CHANGELOG.md](CHANGELOG.md) for release notes.
