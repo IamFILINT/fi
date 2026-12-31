@@ -4,7 +4,7 @@
 
 Fi is an experimental programming language built for machine-generated code.
 
-Current release: `0.5.4`. See [CHANGELOG.md](CHANGELOG.md) for release notes.
+Current release: `0.5.5`. See [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 The usual approach teaches models to write human-oriented languages. Fi takes the
 opposite route: a small, regular, fully explicit language whose rules make the
@@ -100,7 +100,8 @@ Fi runs bytecode via a stack VM (`fi-vm`) by default. A Cranelift JIT (`fi-jit`)
 - String literals, string concatenation (`+`), and string equality (`==`/`!=`) are JIT-compiled on Unix; string operations fall back to the VM on non-Unix platforms.
 - Record structural equality (`==`/`!=`) is JIT-compiled on Unix (field-by-field over int/float/string fields); nested record comparison falls back to the VM.
 - Record literals (`Name { field: expr }`) and field access (`record.field`) are JIT-compiled; record comparison falls back to the VM (which compares records structurally).
-- `main` returning a record is JIT-compiled on Unix (malloc-allocated pointer returned); previously fell back to VM.
+- `main` returning a record falls back to the VM, so the CLI does not print a raw record pointer.
+- `assert`, `check`, bytes indexing (`b[i]`), and bytes slicing (`b[start..end]`) are JIT-compiled on Unix; `assert` failures report `R0009` and out-of-bounds indexing reports `R0016`, matching the VM.
 - Bytes literals, concatenation (`+`), equality (`==`/`!=`), lexicographic ordering (`<`, `<=`, `>`, `>=`), `bytes_len`, `str_to_bytes`, and `bytes_to_str` are JIT-compiled on Unix; bytes operations fall back to the VM on non-Unix platforms.
 - Direct function calls are JIT-compiled; recursion works.
 - Extern C calls are JIT-compiled on Unix for `int`/`float`/`bool`/`unit` results and `int`/`float`/`bool` parameters when `--allow-ffi` (and optionally `--allow-ffi-lib`) is supplied.

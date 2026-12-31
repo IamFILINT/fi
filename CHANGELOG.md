@@ -6,6 +6,16 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+## [0.5.5] - 2026-12-31
+
+### Added
+
+- Cranelift JIT (`fi-jit`) now compiles `assert`, `check`, bytes indexing (`b[i]`), and bytes slicing (`b[start..end]`) natively on Unix. `assert` failures report `R0009` and print the message; out-of-bounds indexing reports `R0016`, matching the VM.
+
+### Changed
+
+- `fi run --jit` and `fi exec --jit` fall back to the VM when `main` returns a record. Previously the JIT returned a malloc pointer and the CLI printed it as an integer. (0.5.4's "VM fallback removed" is reversed.)
+
 ## [0.5.4] - 2026-12-12
 
 ### Added
