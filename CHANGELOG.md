@@ -6,6 +6,13 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+## [0.5.6] - 2026-12-31
+
+### Added
+
+- Nested records: a record field may now use another declared record as its type (including forward references). Recursive record types (direct or mutual) are rejected with `E0309`. VM, Cranelift JIT, and record display support nested record values.
+- Cranelift JIT (`fi-jit`) now compiles structural equality (`==`/`!=`) for records with nested record fields, comparing each nested record field-by-field.
+
 ## [0.5.5] - 2026-12-31
 
 ### Added

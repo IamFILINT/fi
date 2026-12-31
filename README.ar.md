@@ -4,7 +4,7 @@
 
 Fi لغة برمجة تجريبية مبنية للكود المُولَّد آلياً.
 
-الإصدار الحالي: `0.5.5`. ملاحظات الإصدار في [CHANGELOG.md](CHANGELOG.md).
+الإصدار الحالي: `0.5.6`. ملاحظات الإصدار في [CHANGELOG.md](CHANGELOG.md).
 
 النهج المعتاد يُعلّم النماذج كتابة لغات موجهة للبشر. Fi يسلك الطريق المعاكس:
 لغة صغيرة، منتظمة، صريحة تماماً، قواعدها تجعل من المستحيل التعبير بصمت عن
@@ -96,15 +96,15 @@ Fi يُنفّذ bytecode افتراضياً عبر VM مكدس (`fi-vm`). Cranel
 يوفر مساراً سريعاً:
 
 - `fi run --jit` / `fi exec --jit` يحاولان JIT compile.
-- إذا استخدم البرنامج عمليات غير مدعومة (agents، prompts، tensors، مقارنة
-  records متداخلة) أو فشل compile، يعود التنفيذ تلقائياً إلى VM.
+- إذا استخدم البرنامج عمليات غير مدعومة (agents، prompts، tensors) أو فشل
+  compile، يعود التنفيذ تلقائياً إلى VM.
 - JIT يدعم حساب/مقارنة integers و bool و float، بما في ذلك float `%` عبر libm
   `fmod` على Unix. باقي float يعود إلى VM على منصات غير Unix أو إذا كان libm
   غير متاح.
 - string literals، string concatenation (`+`) و string equality (`==`/`!=`) تُترجم
   JIT على Unix؛ عمليات string تعود إلى VM على منصات غير Unix.
 - record structural equality (`==`/`!=`) تُترجم JIT على Unix (حقل بحقل على
-  حقول int/float/string)؛ مقارنة record متداخلة تعود إلى VM.
+  حقول int/float/string/records متداخلة).
 - record literals (`Name { field: expr }`) و field access (`record.field`) تُترجم
   JIT؛ مقارنة record تعود إلى VM (الذي يقارن records بنيوياً).
 - `main` الذي يُرجع record يعود إلى VM حتى لا يطبع CLI pointer خاماً للـ record.

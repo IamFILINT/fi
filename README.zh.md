@@ -4,7 +4,7 @@
 
 Fi 是一种为机器生成代码而构建的实验性编程语言。
 
-当前版本：`0.5.5`。发布说明见 [CHANGELOG.md](CHANGELOG.md)。
+当前版本：`0.5.6`。发布说明见 [CHANGELOG.md](CHANGELOG.md)。
 
 通常的做法是教模型写人类导向的语言。Fi 走相反的路：一种小巧、规则、完全显式的语言，其规则使得语言模型常见的错误无法被静默表达。
 
@@ -83,10 +83,10 @@ cargo run -p fi-cli -- --version
 Fi 默认通过栈式 VM (`fi-vm`) 执行字节码。Cranelift JIT (`fi-jit`) 提供快速路径：
 
 - `fi run --jit` / `fi exec --jit` 尝试 JIT 编译。
-- 如果程序使用不支持的操作（agent、prompt、tensor、嵌套 record 比较）或编译失败，执行自动回退到 VM。
+- 如果程序使用不支持的操作（agent、prompt、tensor）或编译失败，执行自动回退到 VM。
 - JIT 支持整数、bool 和 float 的算术/比较，包括通过 libm `fmod` 在 Unix 上的 float `%`。float 取余在非 Unix 平台或 libm 不可用时回退到 VM。
 - 字符串字面量、字符串拼接 (`+`) 和字符串相等 (`==`/`!=`) 在 Unix 上 JIT 编译；字符串操作在非 Unix 平台回退到 VM。
-- record 结构相等 (`==`/`!=`) 在 Unix 上 JIT 编译（对 int/float/string 字段逐字段）；嵌套 record 比较回退到 VM。
+- record 结构相等 (`==`/`!=`) 在 Unix 上 JIT 编译（对 int/float/string/嵌套 record 字段逐字段）。
 - record 字面量 (`Name { field: expr }`) 和字段访问 (`record.field`) JIT 编译；record 比较回退到 VM（结构比较）。
 - 返回 record 的 `main` 回退到 VM，CLI 不会打印原始 record 指针。
 - `assert`、`check`、bytes 索引 (`b[i]`) 和 bytes 切片 (`b[start..end]`) 在 Unix 上 JIT 编译；`assert` 失败报告 `R0009`，越界索引报告 `R0016`，与 VM 一致。

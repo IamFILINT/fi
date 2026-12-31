@@ -1730,14 +1730,38 @@ impl<'a> Translator<'a> {
             .get(&self.current_ip)
             .copied()
             .ok_or_else(|| JitError::UnsupportedOp("missing record comparison info".to_string()))?;
+
+        let rhs = self.pop_stack()?;
+        let lhs = self.pop_stack()?;
+
+        let mut active = BTreeSet::new();
+        let mut result = self.record_eq_fields(lhs, rhs, record_idx, &mut active)?;
+
+        if negate {
+            let zero = self.builder.ins().icmp_imm_s(IntCC::Equal, result, 0);
+            result = self.builder.ins().uextend(types::I64, zero);
+        }
+
+        self.push_stack(result)
+    }
+
+    fn record_eq_fields(
+        &mut self,
+        lhs: Value,
+        rhs: Value,
+        record_idx: u32,
+        active: &mut BTreeSet<u32>,
+    ) -> Result<Value, JitError> {
+        if !active.insert(record_idx) {
+            return Err(JitError::UnsupportedOp(
+                "recursive record comparison not supported".to_string(),
+            ));
+        }
         let fields = self
             .record_fields
             .get(record_idx as usize)
             .cloned()
             .ok_or_else(|| JitError::UnsupportedOp("unknown record type".to_string()))?;
-
-        let rhs = self.pop_stack()?;
-        let lhs = self.pop_stack()?;
 
         let mut result = self.builder.ins().iconst(types::I64, 1);
 
@@ -1759,7 +1783,7 @@ impl<'a> Translator<'a> {
                     let cmp = self.builder.ins().fcmp(FloatCC::Equal, l, r);
                     self.builder.ins().uextend(types::I64, cmp)
                 }
-                Ty::Str => {
+                Ty::Str | Ty::Bytes => {
                     let eq_ref = self.str_refs.eq.ok_or_else(|| {
                         JitError::UnsupportedOp("string equality not supported".to_string())
                     })?;
@@ -1770,6 +1794,7 @@ impl<'a> Translator<'a> {
                     let cmp = self.builder.ins().icmp(IntCC::Equal, lhs_val, rhs_val);
                     self.builder.ins().uextend(types::I64, cmp)
                 }
+                Ty::Record(nested) => self.record_eq_fields(lhs_val, rhs_val, *nested, active)?,
                 _ => {
                     return Err(JitError::UnsupportedOp(format!(
                         "record field type {:?} not comparable in JIT",
@@ -1780,12 +1805,8 @@ impl<'a> Translator<'a> {
             result = self.builder.ins().band(result, field_eq_i64);
         }
 
-        if negate {
-            let zero = self.builder.ins().icmp_imm_s(IntCC::Equal, result, 0);
-            result = self.builder.ins().uextend(types::I64, zero);
-        }
-
-        self.push_stack(result)
+        active.remove(&record_idx);
+        Ok(result)
     }
 
     fn compile_call(&mut self, name: &str, argc: u16) -> Result<(), JitError> {
@@ -3284,6 +3305,56 @@ mod tests {
     #[test]
     fn jit_bytes_slice_after_concat() {
         let source = r#"fn main() -> int { let b: bytes = b"ab" + b"cd"; let s: bytes = b[1..3]; if s == b"bc" { 1 } else { 0 } }"#;
+        let program = compile_source(source);
+        assert!(is_jittable(&program));
+        let mut jit = Jit::compile(&program).unwrap();
+        assert_eq!(jit.run_main(), 1);
+        assert_eq!(jit.run_main(), run_vm(source));
+    }
+
+    #[test]
+    fn jit_nested_record_field_access() {
+        let source = "record Inner { x: int, y: int } record Outer { inner: Inner, z: int } fn main() -> int { let o: Outer = Outer { inner: Inner { x: 1, y: 2 }, z: 3 }; o.inner.x + o.inner.y + o.z }";
+        let program = compile_source(source);
+        assert!(is_jittable(&program));
+        let mut jit = Jit::compile(&program).unwrap();
+        assert_eq!(jit.run_main(), 6);
+        assert_eq!(jit.run_main(), run_vm(source));
+    }
+
+    #[test]
+    fn jit_nested_record_equality_equal() {
+        let source = "record Inner { x: int, y: int } record Outer { inner: Inner, z: int } fn main() -> int { let a: Outer = Outer { inner: Inner { x: 1, y: 2 }, z: 3 }; let b: Outer = Outer { inner: Inner { x: 1, y: 2 }, z: 3 }; if a == b { 1 } else { 0 } }";
+        let program = compile_source(source);
+        assert!(is_jittable(&program));
+        let mut jit = Jit::compile(&program).unwrap();
+        assert_eq!(jit.run_main(), 1);
+        assert_eq!(jit.run_main(), run_vm(source));
+    }
+
+    #[test]
+    fn jit_nested_record_equality_different_inner_field() {
+        let source = "record Inner { x: int, y: int } record Outer { inner: Inner, z: int } fn main() -> int { let a: Outer = Outer { inner: Inner { x: 1, y: 2 }, z: 3 }; let b: Outer = Outer { inner: Inner { x: 1, y: 9 }, z: 3 }; if a == b { 1 } else { 0 } }";
+        let program = compile_source(source);
+        assert!(is_jittable(&program));
+        let mut jit = Jit::compile(&program).unwrap();
+        assert_eq!(jit.run_main(), 0);
+        assert_eq!(jit.run_main(), run_vm(source));
+    }
+
+    #[test]
+    fn jit_nested_record_inequality() {
+        let source = "record Inner { label: str, score: float } record Outer { inner: Inner, id: int } fn main() -> int { let a: Outer = Outer { inner: Inner { label: \"fi\", score: 1.5 }, id: 7 }; let b: Outer = Outer { inner: Inner { label: \"fi\", score: 2.5 }, id: 7 }; if a != b { 1 } else { 0 } }";
+        let program = compile_source(source);
+        assert!(is_jittable(&program));
+        let mut jit = Jit::compile(&program).unwrap();
+        assert_eq!(jit.run_main(), 1);
+        assert_eq!(jit.run_main(), run_vm(source));
+    }
+
+    #[test]
+    fn jit_nested_record_cross_fn() {
+        let source = "record Inner { x: int } record Outer { inner: Inner, y: int } fn same(a: Outer, b: Outer) -> bool { a == b } fn main() -> int { let a: Outer = Outer { inner: Inner { x: 5 }, y: 6 }; let b: Outer = Outer { inner: Inner { x: 5 }, y: 6 }; if same(a, b) { 1 } else { 0 } }";
         let program = compile_source(source);
         assert!(is_jittable(&program));
         let mut jit = Jit::compile(&program).unwrap();

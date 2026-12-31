@@ -22,10 +22,10 @@ Fi executes via a bytecode VM (`fi-vm`) by default, with a Cranelift JIT (`fi-ji
 ### M2: Cranelift JIT (done)
 
 - Replace the VM dispatch loop with Cranelift-generated machine code for integer/bool/float/string/bytes programs (arithmetic, comparisons, control flow, Div/Mod, float arithmetic, direct function calls, string literals/concatenation/equality, record structural equality, bytes literals/concatenation/equality/ordering/`bytes_len`/conversions/index/slice, `assert`, `check`).
-- VM fallback for unsupported ops (agents, prompts, tensors, nested record comparison, string ops on non-Unix).
+- VM fallback for unsupported ops (agents, prompts, tensors, string ops on non-Unix).
 - Float remainder (`%`) compiles natively via libm `fmod` on Unix, matching VM semantics (zero-divisor trap, sign of dividend); falls back to VM on non-Unix or if libm is unavailable.
 - String concatenation (`+`) and equality (`==`/`!=`) compile natively via `malloc`-allocated `{len, data}` structs on Unix; fall back to VM on non-Unix.
-- Record structural equality (`==`/`!=`) compiles natively by comparing fields one-by-one on Unix (int/float/string); nested record comparison falls back to VM.
+- Record structural equality (`==`/`!=`) compiles natively by comparing fields one-by-one on Unix (int/float/string/nested record fields).
 - `main` returning a record compiles natively on Unix (malloc-allocated pointer returned), but `fi run/exec --jit` fall back to the VM for it so the CLI does not print a raw pointer (0.5.5).
 - Bytes literals (`b"..."`), concatenation (`+`), equality (`==`/`!=`), lexicographic ordering (`<`, `<=`, `>`, `>=`), `bytes_len`, `str_to_bytes`, and `bytes_to_str` compile natively on Unix, sharing the `{len, data}` struct layout with strings; fall back to VM on non-Unix.
 - Automatic fallback: `fi run --jit` tries JIT; on unsupported or compilation error, falls back to VM.
