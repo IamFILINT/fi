@@ -283,6 +283,11 @@ jobs:
           slice_out="$(cargo run --quiet --release -p fi-cli -- run --jit "$tmp/slice.fi")"
           echo "slice=$slice_out"
           if [ "$slice_out" != "3" ]; then echo "unexpected bytes slice jit result"; exit 1; fi
+          printf 'fn main() -> int effects io { print(42); print(true); print(false); print(1.5); print(4.0); print("hi"); print(b"ab"); 0 }\n' > "$tmp/print.fi"
+          print_out="$(cargo run --quiet --release -p fi-cli -- run --jit "$tmp/print.fi")"
+          echo "print=$print_out"
+          expected_print=$'42\ntrue\nfalse\n1.5\n4.0\nhi\nbytes[2]{61 62}\n0'
+          if [ "$print_out" != "$expected_print" ]; then echo "unexpected jit print output"; exit 1; fi
           # main returning a record falls back to VM so no raw pointer is printed
           printf 'record Point { x: int }\nfn main() -> Point { Point { x: 42 } }\n' > "$tmp/record_main.fi"
           record_out="$(cargo run --quiet --release -p fi-cli -- run --jit "$tmp/record_main.fi")"

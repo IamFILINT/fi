@@ -6,6 +6,12 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+## [0.5.7] - 2026-12-31
+
+### Added
+
+- Cranelift JIT (`fi-jit`) now compiles `print` on Unix for `int`, `float`, `bool`, `str`, and `bytes` arguments. Output formatting matches the VM (`bytes[2]{61 62}`, `4.0`, `true`/`false`). The JIT now tracks `bool` separately from `int` in its type inference so boolean arguments print as `true`/`false`.
+
 ## [0.5.6] - 2026-12-31
 
 ### Added

@@ -21,7 +21,7 @@ Fi executes via a bytecode VM (`fi-vm`) by default, with a Cranelift JIT (`fi-ji
 
 ### M2: Cranelift JIT (done)
 
-- Replace the VM dispatch loop with Cranelift-generated machine code for integer/bool/float/string/bytes programs (arithmetic, comparisons, control flow, Div/Mod, float arithmetic, direct function calls, string literals/concatenation/equality, record structural equality, bytes literals/concatenation/equality/ordering/`bytes_len`/conversions/index/slice, `assert`, `check`).
+- Replace the VM dispatch loop with Cranelift-generated machine code for integer/bool/float/string/bytes programs (arithmetic, comparisons, control flow, Div/Mod, float arithmetic, direct function calls, `print`, string literals/concatenation/equality, record structural equality, bytes literals/concatenation/equality/ordering/`bytes_len`/conversions/index/slice, `assert`, `check`).
 - VM fallback for unsupported ops (agents, prompts, tensors, string ops on non-Unix).
 - Float remainder (`%`) compiles natively via libm `fmod` on Unix, matching VM semantics (zero-divisor trap, sign of dividend); falls back to VM on non-Unix or if libm is unavailable.
 - String concatenation (`+`) and equality (`==`/`!=`) compile natively via `malloc`-allocated `{len, data}` structs on Unix; fall back to VM on non-Unix.

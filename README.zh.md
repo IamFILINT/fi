@@ -4,7 +4,7 @@
 
 Fi 是一种为机器生成代码而构建的实验性编程语言。
 
-当前版本：`0.5.6`。发布说明见 [CHANGELOG.md](CHANGELOG.md)。
+当前版本：`0.5.7`。发布说明见 [CHANGELOG.md](CHANGELOG.md)。
 
 通常的做法是教模型写人类导向的语言。Fi 走相反的路：一种小巧、规则、完全显式的语言，其规则使得语言模型常见的错误无法被静默表达。
 
@@ -92,6 +92,7 @@ Fi 默认通过栈式 VM (`fi-vm`) 执行字节码。Cranelift JIT (`fi-jit`) �
 - `assert`、`check`、bytes 索引 (`b[i]`) 和 bytes 切片 (`b[start..end]`) 在 Unix 上 JIT 编译；`assert` 失败报告 `R0009`，越界索引报告 `R0016`，与 VM 一致。
 - bytes 字面量、拼接 (`+`)、相等 (`==`/`!=`)、字典序 (`<`, `<=`, `>`, `>=`)、`bytes_len`、`str_to_bytes` 和 `bytes_to_str` 在 Unix 上 JIT 编译；bytes 操作在非 Unix 平台回退到 VM。
 - 直接函数调用 JIT 编译；递归可用。
+- `print` 在 Unix 上对 `int`、`float`、`bool`、`str` 和 `bytes` 参数 JIT 编译，输出格式与 VM 相同。
 - Extern C 调用在 Unix 上对 `int`/`float`/`bool`/`unit` 结果和 `int`/`float`/`bool` 参数 JIT 编译（需 `--allow-ffi`，可选 `--allow-ffi-lib`）。
 - 用 `cargo run --release -p fi-jit --example bench -- [n]` 比较 JIT 与 VM（默认 `n=30`；CI 使用 `22` 以提速）。
 

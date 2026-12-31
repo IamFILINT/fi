@@ -4,7 +4,7 @@
 
 Fi is an experimental programming language built for machine-generated code.
 
-Current release: `0.5.6`. See [CHANGELOG.md](CHANGELOG.md) for release notes.
+Current release: `0.5.7`. See [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 The usual approach teaches models to write human-oriented languages. Fi takes the
 opposite route: a small, regular, fully explicit language whose rules make the
@@ -104,6 +104,7 @@ Fi runs bytecode via a stack VM (`fi-vm`) by default. A Cranelift JIT (`fi-jit`)
 - `assert`, `check`, bytes indexing (`b[i]`), and bytes slicing (`b[start..end]`) are JIT-compiled on Unix; `assert` failures report `R0009` and out-of-bounds indexing reports `R0016`, matching the VM.
 - Bytes literals, concatenation (`+`), equality (`==`/`!=`), lexicographic ordering (`<`, `<=`, `>`, `>=`), `bytes_len`, `str_to_bytes`, and `bytes_to_str` are JIT-compiled on Unix; bytes operations fall back to the VM on non-Unix platforms.
 - Direct function calls are JIT-compiled; recursion works.
+- `print` is JIT-compiled on Unix for `int`, `float`, `bool`, `str`, and `bytes` arguments, using the same output formatting as the VM.
 - Extern C calls are JIT-compiled on Unix for `int`/`float`/`bool`/`unit` results and `int`/`float`/`bool` parameters when `--allow-ffi` (and optionally `--allow-ffi-lib`) is supplied.
 - Benchmark the JIT vs VM with `cargo run --release -p fi-jit --example bench -- [n]` (default `n=30`; CI uses `22` for speed).
 

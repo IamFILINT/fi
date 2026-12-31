@@ -4,7 +4,7 @@
 
 Fi لغة برمجة تجريبية مبنية للكود المُولَّد آلياً.
 
-الإصدار الحالي: `0.5.6`. ملاحظات الإصدار في [CHANGELOG.md](CHANGELOG.md).
+الإصدار الحالي: `0.5.7`. ملاحظات الإصدار في [CHANGELOG.md](CHANGELOG.md).
 
 النهج المعتاد يُعلّم النماذج كتابة لغات موجهة للبشر. Fi يسلك الطريق المعاكس:
 لغة صغيرة، منتظمة، صريحة تماماً، قواعدها تجعل من المستحيل التعبير بصمت عن
@@ -115,6 +115,7 @@ Fi يُنفّذ bytecode افتراضياً عبر VM مكدس (`fi-vm`). Cranel
   (`<`, `<=`, `>`, `>=`)، `bytes_len`، `str_to_bytes` و `bytes_to_str` تُترجم
   JIT على Unix؛ عمليات bytes تعود إلى VM على منصات غير Unix.
 - direct function calls تُترجم JIT؛ recursion يعمل.
+- `print` يُترجم JIT على Unix لمعاملات `int` و `float` و `bool` و `str` و `bytes` بنفس تنسيق إخراج VM.
 - Extern C calls تُترجم JIT على Unix لنتائج `int`/`float`/`bool`/`unit` ومعاملات
   `int`/`float`/`bool` عندما يُعطى `--allow-ffi` (و اختيارياً
   `--allow-ffi-lib`).
