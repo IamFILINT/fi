@@ -1,6 +1,6 @@
 # 09 — Audit findings and contradictions
 
-**Baseline:** Fi source baseline `cb1d5e8d010918f84f51b16d7706d92bf71840c5`; audit documentation branch has advanced through `e13db021868741828ea794aeb182829eacf9f004`. Blood baseline: `bd25adb0432497f75b149fffc51cdf4a0126e939`.  
+**Current audit baseline:** Fi main `9b787ff916860bdec5c8cbe72953e9c98e69adc1` (0.6.7); historical findings identify their 0.6.6 evidence explicitly. Blood dev `c36ec4587dc838f9a89a657fc2cf1d967a7ba63e`.  
 **Status:** findings below are verified from inspected source/docs; uninspected subsystems remain open.
 
 Severity:
@@ -131,13 +131,61 @@ Severity:
 
 **Required resolution:** Build a return-analysis test matrix and compare the checker result with generated control flow. Do not label this sound or unsound until the semantics and backend lowering are checked.
 
+### FI-VM-001 — NaN comparisons incorrectly treat unordered as equal
+**Severity:** P1  
+**Evidence:** Current VM float ordering converts partial_cmp(None) to Ordering::Equal. Consequently <= and >= return true when either operand is NaN, unlike IEEE-754 ordered comparison semantics. Full source audit: chapter 15.
+
+**Required resolution:** approve/document float comparison semantics; implement explicit unordered handling and cross-backend regression tests.
+
+### FI-VM-002 — Integer overflow contract is inconsistent
+**Severity:** P1  
+**Evidence:** VM integer add/sub/mul/neg wrap, while division/remainder overflow returns R0014. The public specification does not fully define this split. Chapter 15.
+
+**Required resolution:** owner-approved arithmetic semantics and VM/JIT/LLVM boundary tests.
+
+### FI-VM-003 — Boolean operators are eager
+**Severity:** P1  
+**Evidence:** Codegen evaluates both operands and emits Op::And/Op::Or; VM combines already-evaluated values. The public spec does not state evaluation order or short-circuit behavior. Chapter 15.
+
+**Required resolution:** owner decision plus side-effect-sensitive tests. Do not silently import Rust semantics.
+
+### FI-VM-004 — FIBC is not independently verified before VM execution
+**Severity:** P1 for untrusted bytecode  
+**Evidence:** Decoder validates framing and selected structure but no complete control-flow/stack verifier was found. VM has local runtime checks, not a complete pre-execution verifier. Chapter 15.
+
+**Required resolution:** define a verifier for jumps, stack joins, slots, calls, returns, tensor and opcode invariants; fuzz it independently.
+
+### FI-VM-005 — VM resource budgets do not bound memory or external-call time
+**Severity:** P1 for untrusted execution  
+**Evidence:** A 10,000,000-instruction budget exists; tensor element multiplication is checked; explicit quotas for heap growth, tensor allocations, stack/frames and Python call duration were not found. Chapter 15.
+
+**Required resolution:** define memory, recursion, tensor and interop time budgets.
+
+### FI-VM-006 — FFI/Python gates are not process isolation
+**Severity:** P0 if claimed as sandbox  
+**Evidence:** FFI executes native code in-process after dlopen/dlsym. Python runs a subprocess with ordinary process permissions. Library/module allowlists are permission gates, not OS sandboxes. Chapter 15.
+
+**Required resolution:** preserve the explicit trusted-code boundary and require OS-level isolation for hostile code.
+
+### FI-M4-001 — 0.6.7 adds mutable locals only
+**Severity:** OBS  
+**Evidence:** main commit 9b787ff adds let mut, simple identifier assignment, a mutable flag in the AST/type-checker binding, Store-based codegen, an ownership example and CI checks. References, raw pointers and borrow checking remain planned.
+
+**Impact:** M4 has started but Fi does not yet have a borrow checker or a complete ownership/memory-safety model. See chapter 16.
+
+### FI-M4-002 — Codegen slot counter saturates at u16
+**Severity:** P1 pending bound audit  
+**Evidence:** fi-codegen allocation uses saturating_add on a u16 slot counter. If no earlier hard limit prevents more than 65,535 local/temporary slots, subsequent allocations can reuse slot 65,535.
+
+**Required resolution:** verify parser/type-checker limits and add a checked diagnostic before slot exhaustion if no limit exists. Do not silently widen FIBC slots without a format compatibility review.
+
 ## 2. Blood findings
 
 ### BLOOD-STATUS-001 — Blood is explicitly pre-alpha
 **Severity:** OBS  
 **Evidence:** README says early pre-alpha and no backward compatibility before 1.0. Windows x86-64 is experimental; several cryptography/TLS implementations are explicitly unaudited.
 
-**Impact:** Blood is a strong research reference, not a stable semantic standard.
+**Impact:** Blood is a strong research reference, not a stable semantic standard. This finding is refreshed against dev commit c36ec4587dc838f9a89a657fc2cf1d967a7ba63e.
 
 ### BLOOD-OWN-001 — Ownership semantics are much richer than a simple borrow flag
 **Severity:** OBS  
