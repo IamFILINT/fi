@@ -186,6 +186,10 @@ pub fn run_cli() -> u8 {
                 Ok(k) => k,
                 Err(e) => return enforcement_failure(json, "E0706", e),
             };
+            let previous_keys = match enforcement_previous_keys() {
+                Ok(k) => k,
+                Err(e) => return enforcement_failure(json, "E0706", e),
+            };
 
             if !diagnostics.is_empty() {
                 report(&diagnostics, &source, &path);
@@ -355,7 +359,14 @@ pub fn run_cli() -> u8 {
                     );
                 }
                 match enforce::read_approval(&approval_path).and_then(|a| {
-                    enforce::verify_approval(&a, &proof, &proof_text, &suite_hash, Some(key))
+                    enforce::verify_approval(
+                        &a,
+                        &proof,
+                        &proof_text,
+                        &suite_hash,
+                        Some(key),
+                        &previous_keys,
+                    )
                 }) {
                     Ok(()) => true,
                     Err(e) => {
@@ -368,14 +379,28 @@ pub fn run_cli() -> u8 {
                     return enforcement_failure(json, "E0706", e);
                 }
                 match enforce::read_approval(&approval_path).and_then(|a| {
-                    enforce::verify_approval(&a, &proof, &proof_text, &suite_hash, Some(key))
+                    enforce::verify_approval(
+                        &a,
+                        &proof,
+                        &proof_text,
+                        &suite_hash,
+                        Some(key),
+                        &previous_keys,
+                    )
                 }) {
                     Ok(()) => true,
                     Err(e) => return enforcement_failure(json, "E0707", e),
                 }
             } else if approval_path.exists() {
                 match enforce::read_approval(&approval_path).and_then(|a| {
-                    enforce::verify_approval(&a, &proof, &proof_text, &suite_hash, None)
+                    enforce::verify_approval(
+                        &a,
+                        &proof,
+                        &proof_text,
+                        &suite_hash,
+                        None,
+                        &previous_keys,
+                    )
                 }) {
                     Ok(()) => true,
                     Err(e) => return enforcement_failure(json, "E0707", e),
@@ -1270,6 +1295,28 @@ fn enforcement_key_optional() -> Result<Option<String>, String> {
             }
         }
     }
+}
+
+fn enforcement_previous_keys() -> Result<Vec<String>, String> {
+    let Ok(raw) = std::env::var(enforce::PREV_KEYS_ENV) else {
+        return Ok(Vec::new());
+    };
+    let mut keys = Vec::new();
+    for part in raw.split(',') {
+        let key = part.trim();
+        if key.is_empty() {
+            continue;
+        }
+        if key.len() < enforce::KEY_MIN_BYTES {
+            return Err(format!(
+                "{} keys must be at least {} bytes",
+                enforce::PREV_KEYS_ENV,
+                enforce::KEY_MIN_BYTES
+            ));
+        }
+        keys.push(key.to_string());
+    }
+    Ok(keys)
 }
 
 fn enforcement_key_id() -> String {

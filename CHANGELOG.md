@@ -6,6 +6,13 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+## [0.6.5] - 2027-01-01
+
+### Added
+
+- Enforcement key rotation: `FI_ENFORCE_PREV_KEYS` takes a comma-separated list of previous keys (each at least 16 bytes). Approval verification accepts a MAC made with the current `FI_ENFORCE_KEY` or any previous key. New approvals are still signed with `FI_ENFORCE_KEY`.
+- CI checks that a rotated key verifies an old approval only when the old key is in `FI_ENFORCE_PREV_KEYS`.
+
 ## [0.6.4] - 2027-01-01
 
 ### Changed

@@ -308,7 +308,9 @@ performs strict analysis, then:
    bound into the approval.
 4. With `FI_ENFORCE_KEY` configured, Fi writes/verifies a hidden `.approval`
    MAC. With `FI_ENFORCE_TRUSTED` active, Fi requires an existing approval and
-   verifies its MAC; it does not create one. In local no-key mode an existing
+   verifies its MAC; it does not create one. `FI_ENFORCE_PREV_KEYS` lists
+   comma-separated previous keys that verification also accepts, so keys can
+   rotate without losing old approvals. In local no-key mode an existing
    matching approval is accepted without MAC.
 
 Artifacts:
