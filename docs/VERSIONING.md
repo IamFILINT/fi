@@ -4,7 +4,7 @@
 > diagnostics, formats, CLI behavior, and planned releases. When behavior
 > changes, update this document in the same change.
 >
-> Current release line: **0.6.6** (workspace/package version in `Cargo.toml`).
+> Current release line: **0.6.7** (workspace/package version in `Cargo.toml`).
 > Version model: **SemVer `MAJOR.MINOR.PATCH`**, starting from `0.0.0`.
 > Last updated: 2027-01-01.
 
@@ -90,6 +90,7 @@ we still use SemVer intentionally:
 | 0.6.4 | 2027-01-01 | released | Trusted enforcement mode verifies an existing approval and never creates one; a missing approval fails closed (`E0706`). |
 | 0.6.5 | 2027-01-01 | released | Enforcement key rotation: `FI_ENFORCE_PREV_KEYS` lists comma-separated previous keys that approval verification accepts; new approvals still use `FI_ENFORCE_KEY`. |
 | 0.6.6 | 2027-01-01 | released | Enforcement audit ledger: `.fi/enforce/<stem>.history` stores hash-chained `fi-audit-v1` events (`problem`, `rejected`, `verified`); a broken chain fails closed with `E0708`. |
+| 0.6.7 | 2027-01-01 | released | M4 first slice: mutable locals `let mut`, assignment statements, and compile-time rejection of assignment to immutable bindings (`E0313`). |
 | 0.7.0 | TBD | planned | Agent containment/protocol, stronger crypto/ops. |
 | 1.0.0 | TBD | target | Stable native/systems-oriented Fi contract after redesign milestones. |
 
@@ -129,13 +130,14 @@ Status: `Implemented`, `Deferred`, `Planned`, `Removed`, `Changed`.
 | Trusted mode verify-only approval | 0.6.4 | Implemented | Trusted mode reads and verifies an existing approval; a missing approval fails with `E0706` and no file is written. | `E0706`. |
 | Enforcement key rotation | 0.6.5 | Implemented | `FI_ENFORCE_PREV_KEYS` lists comma-separated previous keys; approval verification accepts a MAC from the current key or any previous key. | `E0706`, `E0707`. |
 | Enforcement audit ledger | 0.6.6 | Implemented | `.fi/enforce/<stem>.history` stores append-only hash-chained events; a broken chain fails closed. | `E0708`. |
+| Mutable locals | 0.6.7 | Implemented | `let mut` and assignment (`name = expr;`) work in VM, JIT, and LLVM AOT via slot store. Immutable assignment fails with `E0313`. | `E0313`. |
 | Human-first enforcement surface | 0.5.0 | Implemented on main | Readable `.problem.txt`/`.proof.txt`, hidden `.approval`, `--proof`, removed old attest/receipt CLI. | fail-closed; E07xx retained. |
 | Enforcement baseline test integrity | 0.6.0 | Implemented | Baseline test definitions are SHA-256 hashed in the problem and in the problem id; removed or edited baseline tests fail proof verification. | `E0704`. |
 | Enforcement evidence quality | 0.6.1 | Implemented | A new regression-test evidence entry must contain at least one `assert` statement (including inside blocks); tests with only `check` or no assertion fail proof verification. | `E0704`. |
 | Enforcement evidence copy check | 0.6.2 | Implemented | Baseline test bodies are SHA-256 hashed and bound into the problem id; a new evidence test whose body matches a baseline test fails proof verification. Old problems without body hashes still verify by name. | `E0704`. |
 | Enforcement approval suite binding | 0.6.3 | Implemented | The approval records a SHA-256 suite hash of all current test hashes, and the HMAC covers the suite line. A mismatched suite fails approval verification. | `E0707`. |
 | Native backend | 0.6.0+ | Planned | LLVM/Cranelift/machine code target. | new diagnostics range TBD. |
-| Ownership/borrow model | 0.7.0+ | Planned | No GC, compile-time memory safety. | new diagnostics range TBD. |
+| Ownership/borrow model | 0.7.0+ | In progress | First slice on main (0.6.7): `let mut`, assignment, immutable-assignment rejection (`E0313`). References, raw pointers, and borrow checking are planned. | `E0313`. |
 | C ABI first interop | 0.7.0+ | Planned | Call/export C ABI; C++ via wrappers later. | FFI diagnostics TBD. |
 | Rust interop without upstream modification | 0.7.0+ | In progress | Phase B MVP on main: `extern "C"` declarations, scalar `dlopen/dlsym` calls, `ffi` effect, `--allow-ffi` capability gate, CI cdylib e2e. No upstream source modification. | `E0801`,`E0802`,`R0101`,`R0102`,`R0103`. |
 | Python interop without upstream modification | 0.8.0+ | Prototype on main | `extern "Python"` scalar module calls (incl. `str`) via persistent subprocess bridge; `py` effect, `--allow-py`, `--allow-py-module` (parent modules cover submodules); no upstream source changes. | `E0801`,`E0802`,`R0101`,`R0102`,`R0103`. |
@@ -202,6 +204,7 @@ from initial compiler/VM release) or `0.2.0*` as noted.
 | E0310 | 0.2.0* | Active | Schema | Invalid schema | Fail-closed; `schema("RecordName")` must exist. |
 | E0311 | 0.3.0 | Active | Optimize | Invalid optimizer block | Fail-closed; valid prompt/candidates/tests. |
 | E0312 | 0.4.0 | Active | Tool | Invalid tool declaration/call | Fail-closed; declared tools, same return type. |
+| E0313 | 0.6.7 | Active | Scope/Mutability | Assignment to an immutable binding | Fail-closed; declare the binding with `let mut`. |
 | E0401 | 0.1.0* | Active | Effect | Undeclared effect | Fail-closed; add `effects ...`. |
 | E0402 | 0.1.0* | Active | Effect | Unknown effect | Fail-closed; only `io`, `agent`. |
 | E0403 | 0.2.0* | Active | Effect/Agent | `ask/ask_as/ask_tool/emit` outside `agent` | Fail-closed; use inside agent block. |
@@ -296,6 +299,7 @@ are TBD; versions are planning targets.
 | 0.6.4 | Trusted verification | trusted mode verifies an existing approval and never creates one | `E0706` |
 | 0.6.5 | Key rotation | `FI_ENFORCE_PREV_KEYS` previous keys accepted during verification | `E0706`/`E0707` |
 | 0.6.6 | Audit ledger | hash-chained `.history` events; reject tampering | `E0708` |
+| 0.6.7 | M4 mutable locals | `let mut` and assignment; reject assignment to immutable bindings | `E0313` |
 | 0.7.0 | Agent containment/crypto ops | deny/allow protocol, key rotation/multi-key, policy hooks | explicit auth/policy failure codes |
 | 0.8.0 | Systems compiler expansion | broaden native backend coverage and toolchain support | new native/codegen/runtime diagnostic classes |
 | 0.9.0 | Systems model MVP | ownership/borrow, C ABI MVP, systems stdlib core | memory/FFI safety diagnostics |

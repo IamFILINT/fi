@@ -105,9 +105,10 @@ fn stmt_has_assert(stmt: &Stmt) -> bool {
     match stmt {
         Stmt::Assert { .. } => true,
         Stmt::While { body, .. } => block_has_assert(body),
-        Stmt::Let { value, .. } | Stmt::Expr { value, .. } | Stmt::Return { value, .. } => {
-            expr_has_assert(value)
-        }
+        Stmt::Let { value, .. }
+        | Stmt::Assign { value, .. }
+        | Stmt::Expr { value, .. }
+        | Stmt::Return { value, .. } => expr_has_assert(value),
         Stmt::Check { .. } => false,
     }
 }

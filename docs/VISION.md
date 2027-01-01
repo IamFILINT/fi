@@ -150,12 +150,12 @@ Fi keeps agent strengths, but they are **not** the primary language identity.
 
 ## 9. Current Implementation and Migration Path
 
-Current Fi (v0.6.6) is an experimental compiler and language with a bytecode VM, a Cranelift JIT path, and an LLVM AOT path. Several agent-oriented features are already implemented. This vision describes the longer-term systems-language direction, not the current feature set.
+Current Fi (v0.6.7) is an experimental compiler and language with a bytecode VM, a Cranelift JIT path, and an LLVM AOT path. Several agent-oriented features are already implemented. This vision describes the longer-term systems-language direction, not the current feature set.
 
 - Keep: explicitness, no implicit conversion, no null, machine-readable diagnostics, fail-closed enforcement.
 - Re-evaluate: the long-term role of the VM, agent-related syntax in the core language, and the current `.fi` syntax.
 - In progress or partly implemented: native compilation through Cranelift JIT and LLVM AOT, C ABI interop, and Python interop.
-- Still to design and implement: a complete ownership/borrow model, a systems standard library, and a mature package/build workflow.
+- Started in 0.6.7: explicit mutability with `let mut` and assignment (`E0313` rejects assignment to immutable bindings). Still to design and implement: references, raw pointers, a complete borrow checker, a systems standard library, and a mature package/build workflow.
 
 ## 10. Decisions Made (Owner)
 

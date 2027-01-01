@@ -106,6 +106,35 @@ jobs:
           cargo run --quiet --release -p fi-cli -- test --allow-py --allow-py-module os examples/py_bridge.fi
       - name: Source-level tests
         run: cargo run --quiet --release -p fi-cli -- test examples/tests.fi
+      - name: Ownership mutable locals
+        run: |
+          set -euo pipefail
+          cargo run --quiet --release -p fi-cli -- check examples/ownership.fi
+          output=$(cargo run --quiet --release -p fi-cli -- run examples/ownership.fi)
+          echo "$output"
+          case "$output" in *6*) ;; *) echo "unexpected ownership output: $output"; exit 1;; esac
+          output=$(cargo run --quiet --release -p fi-cli -- run --jit examples/ownership.fi)
+          echo "$output"
+          case "$output" in *6*) ;; *) echo "unexpected jit ownership output: $output"; exit 1;; esac
+          cargo run --quiet --release -p fi-cli -- build --backend llvm -o "$RUNNER_TEMP/fi_ownership" examples/ownership.fi
+          output=$("$RUNNER_TEMP/fi_ownership")
+          echo "$output"
+          case "$output" in *6*) ;; *) echo "unexpected aot ownership output: $output"; exit 1;; esac
+          tmp="$(mktemp -d)"
+          cat > "$tmp/immutable.fi" <<'FI'
+          fn main() -> int {
+              let x: int = 1;
+              x = 2;
+              x
+          }
+          FI
+          if out=$(cargo run --quiet --release -p fi-cli -- check "$tmp/immutable.fi" 2>&1); then
+            echo "expected immutable assignment to fail"
+            exit 1
+          fi
+          echo "$out"
+          echo "$out" | grep -F 'E0313'
+          rm -rf "$tmp"
       - name: Standalone build and run
         run: |
           set -euo pipefail

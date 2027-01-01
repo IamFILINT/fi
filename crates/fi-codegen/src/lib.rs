@@ -209,6 +209,14 @@ impl<'a> Compiler<'a> {
                     self.emit(Op::Store(slot));
                     self.declare(name, slot);
                 }
+                Stmt::Assign { name, value, .. } => {
+                    self.expr(value);
+                    if let Some(slot) = self.lookup(&name.name) {
+                        self.emit(Op::Store(slot));
+                    } else {
+                        self.emit(Op::Pop);
+                    }
+                }
                 Stmt::Expr { value, .. } => {
                     self.expr(value);
                     self.emit(Op::Pop);
@@ -541,12 +549,19 @@ fn substitute_block(block: &Block, params: &[String], args: &[Expr]) -> Block {
         .map(|stmt| match stmt {
             Stmt::Let {
                 name,
+                mutable,
                 ty,
                 value,
                 span,
             } => Stmt::Let {
                 name: name.clone(),
+                mutable: *mutable,
                 ty: ty.clone(),
+                value: substitute_expr(value, params, args),
+                span: *span,
+            },
+            Stmt::Assign { name, value, span } => Stmt::Assign {
+                name: name.clone(),
                 value: substitute_expr(value, params, args),
                 span: *span,
             },

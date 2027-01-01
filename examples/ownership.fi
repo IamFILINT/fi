@@ -1,0 +1,16 @@
+// Fi ownership model, first slice: explicit mutable locals.
+// References and the borrow checker come in later M4 slices.
+
+fn count() -> int {
+    let mut total: int = 0;
+    total = 1;
+    total = total + 4;
+    total
+}
+
+fn main() -> int effects io {
+    let mut x: int = count();
+    print(x);
+    x = x + 1;
+    x
+}
