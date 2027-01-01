@@ -1,29 +1,28 @@
 # 11 — Audit coverage ledger
 
 **Class:** living audit tracker  
-**Status:** open. Update only with evidence and exact commit/path references.
+**Status:** open. Update only with evidence and exact commit/path references. Refreshed against Fi main 9b787ff916860bdec5c8cbe72953e9c98e69adc1 and Blood dev c36ec4587dc838f9a89a657fc2cf1d967a7ba63e.
 
 ## Fi
 
 | ID | Area | Required review | Current evidence | Status |
 |---|---|---|---|---|
 | FI-AUD-001 | Workspace | manifests, dependency graph, public APIs | all 11 Cargo manifests inventoried | partial |
-| FI-AUD-002 | Front end | lexer/parser/AST/typeck complete pass | source pass at `026ce6f8e9a66b1fe67344f22d240d55b1be5df2`: `fi-syntax`, `fi-lexer`, `fi-parser`, `fi-typeck`, `docs/spec.md`, `docs/SYNTAX_DRAFT.md`, selected examples; parser non-progress defect FE-BUG-001 and numeric-boundary issues documented in chapter 13; type-checker source and embedded tests reviewed at audit branch; duplicate symbol overwrite finding FE-TC-BUG-001 and return-analysis risk documented in chapter 14; test execution and backend semantic correspondence remain open | partial |
-| FI-AUD-003 | FIBC | every opcode/codec/verifier/consumer | FIBC v3 encoder/decoder, all opcode tags, Reader/Writer, codec tests and selected VM consumer paths reviewed at `cb1d5e8`; detailed findings in chapter 12; verifier and fuzzing remain unaudited | partial |
-| FI-AUD-004 | VM | every opcode, stack, frames, runtime errors | frame entry, slot access, call/jump handling, instruction limit and selected tensor/index paths reviewed at `cb1d5e8`; full opcode and test audit remains | partial |
-| FI-AUD-005 | JIT | opcode lowering, ABI, allocation, fallback | manifest, benchmark and selected CI/docs inspected | partial |
-| FI-AUD-006 | LLVM | opcode lowering, ABI, layout, link, failure | manifest and CI/docs inspected; full source not read | partial |
+| FI-AUD-002 | Front end | lexer/parser/AST/typeck complete pass | Fi 0.6.6 front-end source pass plus 0.6.7 mutable-local diff/source review; parser progress defect and numeric boundaries in chapter 13; duplicate signature overwrite and return-analysis risk in chapter 14; mutable Binding and assignment rules in chapter 16; tests not executed | partial |
+| FI-AUD-003 | FIBC | every opcode/codec/verifier/consumer | FIBC v3 encoder/decoder and all opcode tags reviewed at 0.6.6 baseline; chapter 12; no complete independent bytecode verifier or fuzz run established | partial |
+| FI-AUD-004 | VM | every opcode, stack, frames, runtime errors | complete fi-vm/src/lib.rs read at Fi 0.6.7 commit 9b787ff; all opcode match arms, frames, stack, arithmetic, tensors, bytes, builtins, FFI/Python worker and embedded tests reviewed; chapter 15 findings; tests not executed | static source pass complete; runtime verification open |
+| FI-AUD-005 | JIT | opcode lowering, ABI, allocation, fallback | manifest, benchmark, selected CI/docs and 0.6.7 mutable-local CI path inspected; full source and differential runtime tests remain | partial |
+| FI-AUD-006 | LLVM | opcode lowering, ABI, layout, link, failure | manifest, CI/docs and 0.6.7 mutable-local AOT path inspected; full source and differential runtime tests remain | partial |
 | FI-AUD-007 | CLI | command parsing, exit codes, file I/O | selected command paths inspected | partial |
 | FI-AUD-008 | Enforcement | artifacts, hashes, HMAC, ledger, filesystem safety | plan and selected implementation inspected | partial |
 | FI-AUD-009 | Diagnostics | all codes, spans, catalogue drift | diagnostic structure/catalog sample inspected | partial |
-| FI-AUD-010 | Examples/tests | all fixtures and test coverage | tree and CI workflow inventoried | partial |
-| FI-AUD-011 | Docs | all 14 docs and translations consistency | core docs read; some long docs require full review | partial |
+| FI-AUD-010 | Examples/tests | all fixtures and test coverage | tree and CI workflow inventoried; 0.6.7 ownership example/CI step reviewed; no test execution in this audit | partial |
+| FI-AUD-011 | Docs | all 14 docs and translations consistency | English/Persian README and core docs inspected; full long-document and translation consistency pass remains | partial |
 
-## Blood
-
+| FI-AUD-012 | M4 mutable locals | AST/parser/typeck/codegen/CI and boundary semantics | Fi 0.6.7 diff and current source reviewed; chapter 16; tests not executed | static slice audit complete; runtime verification open |\n\n## Blood\n
 | ID | Area | Required review | Current evidence | Status |
 |---|---|---|---|---|
-| BL-AUD-001 | Tree/docs | all docs categorized and reviewed | full tree counts and 312 docs inventoried; selected core docs read | partial |
+| BL-AUD-001 | Tree/docs | all docs categorized and reviewed | full tree at c36ec4587dc838f9a89a657fc2cf1d967a7ba63e: 9,481 blobs, 312 docs; selected core docs read | partial |
 | BL-AUD-002 | Front end | syntax/ingest/resolve/rewrite source and tests | architecture map, syntax README and selected source inspected | partial |
 | BL-AUD-003 | Type checker | full check pipeline and test families | docs and directory/test inventory | partial |
 | BL-AUD-004 | Ownership | plan/flow/live/check algorithms and tests | ownership spec, guide, CFG and selected source inspected | partial |
