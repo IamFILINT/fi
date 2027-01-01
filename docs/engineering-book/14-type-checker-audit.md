@@ -1,6 +1,6 @@
 # 14 — Type-checker audit: declarations, scopes, effects and calls
 
-**Audit target:** Fi 0.6.6 source snapshot at `cb1d5e8d010918f84f51b16d7706d92bf71840c5`; read-only audit performed against the documentation branch carrying that source baseline.  
+**Historical audit target:** Fi 0.6.6 source snapshot at `cb1d5e8d010918f84f51b16d7706d92bf71840c5`. The 0.6.7 mutable-binding extension is audited separately in chapter 16.  
 **Primary source:** `crates/fi-typeck/src/lib.rs` (complete file read, including embedded unit tests), plus the front-end chapter and parser source.  
 **Status:** implementation-level pass of the type-checker file; test execution and cross-backend semantic validation remain open.
 
@@ -96,7 +96,11 @@ Return analysis recursively searches statements and expressions for a return-lik
 **Allowed files:** type-checker tests first; source changes require a separate approved patch.  
 **Required cases:** nested block returns, return in let initializer, return in call argument, return in binary operand, return in if condition, both branches returning, one branch returning, return inside while body, statements after return. Compare checker decisions with the actual codegen/runtime behavior. Do not rewrite the analysis until semantics are agreed.
 
-## 5. Remaining verification
+## 5. Relationship to Fi 0.6.7
+
+The 0.6.7 release changed the local environment representation from a type-only binding to Binding { ty, mutable }, added simple assignment checking and made parameters immutable. Those changes do not remove the duplicate global declaration-registration finding in this chapter. The mutable-local slice and its tests are documented in chapter 16.
+
+## 6. Remaining verification
 
 This chapter does not close FI-AUD-002. Still required:
 - execute every embedded lexer/parser/type-checker test and record results;
