@@ -21,6 +21,7 @@ pub struct Problem {
     pub source_hash: String,
     pub baseline_tests: Vec<String>,
     pub baseline_test_hashes: Vec<(String, String)>,
+    pub baseline_body_hashes: Vec<(String, String)>,
     pub diagnostics: Vec<ProblemDiagnostic>,
 }
 
@@ -61,6 +62,17 @@ pub fn test_hashes(source: &str, program: &Program) -> Vec<(String, String)> {
         .iter()
         .map(|t| {
             let text = source.get(t.span.start..t.span.end).unwrap_or("");
+            (t.name.clone(), sha256_hex(text.as_bytes()))
+        })
+        .collect()
+}
+
+pub fn test_body_hashes(source: &str, program: &Program) -> Vec<(String, String)> {
+    program
+        .tests
+        .iter()
+        .map(|t| {
+            let text = source.get(t.body.span.start..t.body.span.end).unwrap_or("");
             (t.name.clone(), sha256_hex(text.as_bytes()))
         })
         .collect()
@@ -157,6 +169,9 @@ pub fn problem_from(
         .map(|p| p.tests.iter().map(|t| t.name.clone()).collect())
         .unwrap_or_default();
     let baseline_test_hashes = program.map(|p| test_hashes(source, p)).unwrap_or_default();
+    let baseline_body_hashes = program
+        .map(|p| test_body_hashes(source, p))
+        .unwrap_or_default();
     let diagnostics = diagnostics
         .diagnostics()
         .iter()
@@ -188,6 +203,7 @@ pub fn problem_from(
         source_hash,
         baseline_tests,
         baseline_test_hashes,
+        baseline_body_hashes,
         diagnostics,
     };
     problem.id = problem_id(&problem);
@@ -207,6 +223,13 @@ fn problem_id(problem: &Problem) -> String {
     }
     for (name, hash) in &problem.baseline_test_hashes {
         key.push_str("test-hash\t");
+        key.push_str(name);
+        key.push('\t');
+        key.push_str(hash);
+        key.push('\n');
+    }
+    for (name, hash) in &problem.baseline_body_hashes {
+        key.push_str("test-body-hash\t");
         key.push_str(name);
         key.push('\t');
         key.push_str(hash);
@@ -300,6 +323,9 @@ pub fn serialize_problem(problem: &Problem) -> String {
     for (name, hash) in &problem.baseline_test_hashes {
         lines.push(format!("baseline-hash\t{}\t{}", escape(name), hash));
     }
+    for (name, hash) in &problem.baseline_body_hashes {
+        lines.push(format!("baseline-body-hash\t{}\t{}", escape(name), hash));
+    }
     for d in &problem.diagnostics {
         lines.push(format!(
             "diagnostic\t{}\t{}\t{}\t{}\t{}\t{}",
@@ -339,6 +365,7 @@ pub fn parse_problem(text: &str) -> Result<Problem, String> {
         source_hash: String::new(),
         baseline_tests: Vec::new(),
         baseline_test_hashes: Vec::new(),
+        baseline_body_hashes: Vec::new(),
         diagnostics: Vec::new(),
     };
     for line in lines.iter().skip(1) {
@@ -353,6 +380,11 @@ pub fn parse_problem(text: &str) -> Result<Problem, String> {
             Some("baseline-hash") if fields.len() == 3 => {
                 problem
                     .baseline_test_hashes
+                    .push((unescape(fields[1])?, fields[2].to_string()));
+            }
+            Some("baseline-body-hash") if fields.len() == 3 => {
+                problem
+                    .baseline_body_hashes
                     .push((unescape(fields[1])?, fields[2].to_string()));
             }
             Some("diagnostic") if fields.len() == 7 => {
@@ -506,6 +538,7 @@ pub fn verify_proof(
     current_tests: &[String],
     passed_tests: &HashSet<String>,
     current_test_hashes: &[(String, String)],
+    current_body_hashes: &[(String, String)],
     current_test_assertions: &[(String, bool)],
 ) -> Vec<String> {
     let mut errors = Vec::new();
@@ -540,6 +573,10 @@ pub fn verify_proof(
         .map(String::as_str)
         .collect::<HashSet<_>>();
     let current_hashes = current_test_hashes
+        .iter()
+        .map(|(name, hash)| (name.as_str(), hash.as_str()))
+        .collect::<HashMap<_, _>>();
+    let current_body_hashes = current_body_hashes
         .iter()
         .map(|(name, hash)| (name.as_str(), hash.as_str()))
         .collect::<HashMap<_, _>>();
@@ -597,6 +634,17 @@ pub fn verify_proof(
                             "resolution `{}` evidence test `{t}` has no assert statement",
                             r.id
                         ));
+                    }
+                    if let Some(body_hash) = current_body_hashes.get(t.as_str()) {
+                        for (base_name, base_hash) in &problem.baseline_body_hashes {
+                            if base_hash == *body_hash {
+                                errors.push(format!(
+                                    "resolution `{}` evidence test `{t}` copies baseline test `{base_name}`",
+                                    r.id
+                                ));
+                                break;
+                            }
+                        }
                     }
                 }
             }
@@ -857,6 +905,7 @@ mod tests {
             .map(|t| t.name.clone())
             .collect::<Vec<_>>();
         let hashes = test_hashes(source, &program);
+        let body_hashes = test_body_hashes(source, &program);
         let assertions = test_assertions(&program);
         let passed = tests.iter().cloned().collect::<HashSet<_>>();
         let proof = proof_for(problem, source);
@@ -868,6 +917,7 @@ mod tests {
             &tests,
             &passed,
             &hashes,
+            &body_hashes,
             &assertions,
         )
     }
@@ -877,8 +927,11 @@ mod tests {
         let problem = bad_problem();
         assert_eq!(problem.baseline_test_hashes.len(), 1);
         assert_eq!(problem.baseline_test_hashes[0].0, "old");
+        assert_eq!(problem.baseline_body_hashes.len(), 1);
+        assert_eq!(problem.baseline_body_hashes[0].0, "old");
         let text = serialize_problem(&problem);
         assert!(text.contains("baseline-hash\told\t"));
+        assert!(text.contains("baseline-body-hash\told\t"));
         let parsed = parse_problem(&text).unwrap();
         assert_eq!(parsed, problem);
     }
@@ -886,11 +939,11 @@ mod tests {
     #[test]
     fn verify_rejects_modified_or_removed_baseline_test() {
         let problem = bad_problem();
-        let repaired = "test \"old\" { @@assert 1 == 1, \"ok\"; }\ntest \"regression\" { @@assert 1 == 1, \"ok\"; }\nfn main() -> int { 1 }";
+        let repaired = "test \"old\" { @@assert 1 == 1, \"ok\"; }\ntest \"regression\" { @@assert 2 + 2 == 4, \"ok\"; }\nfn main() -> int { 1 }";
         let errors = verify(repaired, &problem);
         assert!(errors.is_empty(), "{errors:?}");
 
-        let modified = "test \"old\" { @@assert 2 == 2, \"ok\"; }\ntest \"regression\" { @@assert 1 == 1, \"ok\"; }\nfn main() -> int { 1 }";
+        let modified = "test \"old\" { @@assert 2 == 2, \"ok\"; }\ntest \"regression\" { @@assert 2 + 2 == 4, \"ok\"; }\nfn main() -> int { 1 }";
         let errors = verify(modified, &problem);
         assert!(
             errors
@@ -924,5 +977,18 @@ mod tests {
         let assert_inside = "test \"old\" { @@assert 1 == 1, \"ok\"; }\ntest \"regression\" { if 1 == 1 { @@assert 1 == 1, \"ok\"; } }\nfn main() -> int { 1 }";
         let errors = verify(assert_inside, &problem);
         assert!(errors.is_empty(), "{errors:?}");
+    }
+
+    #[test]
+    fn verify_rejects_regression_evidence_copying_baseline() {
+        let problem = bad_problem();
+        let copied = "test \"old\" { @@assert 1 == 1, \"ok\"; }\ntest \"regression\" { @@assert 1 == 1, \"ok\"; }\nfn main() -> int { 1 }";
+        let errors = verify(copied, &problem);
+        assert!(
+            errors
+                .iter()
+                .any(|e| e.contains("evidence test `regression` copies baseline test `old`")),
+            "{errors:?}"
+        );
     }
 }

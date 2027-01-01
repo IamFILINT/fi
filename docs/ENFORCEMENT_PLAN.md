@@ -1,6 +1,6 @@
 # Fi Enforcement Plan
 
-> **Status:** Current implementation reference for Fi 0.6.1.
+> **Status:** Current implementation reference for Fi 0.6.2.
 >
 > This document separates the enforcement behavior that exists in the repository
 > from work that remains on the roadmap. Update it alongside enforcement code,
@@ -27,7 +27,7 @@ and repository permissions are still needed for an external authority boundary.
 
 | Artifact | Format | Default location | Purpose |
 | --- | --- | --- | --- |
-| Problem | `fi-problem-v1` | `.fi/enforce/<stem>.problem.txt` | Records the source hash, toolchain fingerprint, baseline tests and their SHA-256 hashes, and diagnostics. |
+| Problem | `fi-problem-v1` | `.fi/enforce/<stem>.problem.txt` | Records the source hash, toolchain fingerprint, baseline tests and their SHA-256 definition and body hashes, and diagnostics. |
 | Proof | `fi-proof-v1` | `.fi/enforce/<stem>.proof.txt` | Records a resolution for each problem diagnostic and names regression tests as evidence. |
 | Approval | `fi-approval-v1` | Hidden `.fi/enforce/<stem>.approval` | Stores the approval MAC when key-backed or trusted enforcement is used. |
 
@@ -70,7 +70,8 @@ The JSON interface reports one of these statuses: `problem`, `passed`,
    fingerprint, and current source hash.
 4. Every baseline test from the problem must still exist with the same
    SHA-256 definition hash. Removing or editing a baseline test fails closed
-   with `E0704`.
+   with `E0704`. Baseline test bodies are also hashed; a new evidence test
+   whose body matches a baseline test body fails closed with `E0704`.
 5. Every problem diagnostic must have a `fixed` resolution.
 6. Each resolution must cite known, passing test evidence, including at least
    one test that was not in the problem's baseline test list. That new test
@@ -129,10 +130,10 @@ the system has already solved the broader problem of agent containment.
 | Fail-closed diagnostics | Implemented | Preserve in regression tests. |
 | Human-readable problem and proof | Implemented | Improve diagnostics and repair ergonomics. |
 | Source/toolchain/problem binding | Implemented | Add compatibility and migration tests. |
-| New passing regression-test evidence | Implemented, name-based | Strengthen evidence quality and binding. Baseline test definitions are hash-bound since 0.6.0; new evidence must contain `assert` since 0.6.1. |
+| New passing regression-test evidence | Implemented, name-based | Strengthen evidence quality and binding. Baseline test definitions are hash-bound since 0.6.0; new evidence must contain `assert` since 0.6.1 and cannot copy a baseline body since 0.6.2. |
 | HMAC-backed approval | Implemented | Document key rotation and CI/fork policy. |
 | Baseline test integrity | Implemented (0.6.0) | Extend to keyed suite signatures. |
-| Evidence quality checks | Partial (0.6.1) | New evidence must contain at least one `assert` statement. Rejecting unrelated tests is not implemented. |
+| Evidence quality checks | Partial (0.6.2) | New evidence must contain at least one `assert` statement and cannot copy a baseline test body. Rejecting unrelated tests is not implemented. |
 | External verifier interface | Not implemented | Define a versioned verifier contract. |
 | Append-only audit history | Not implemented | Add signed or otherwise tamper-evident events. |
 | Agent action policy integration | Not implemented | Integrate enforcement decisions with agent runtimes and repository controls. |

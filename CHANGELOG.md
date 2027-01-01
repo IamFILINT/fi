@@ -6,6 +6,13 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+## [0.6.2] - 2027-01-01
+
+### Added
+
+- Enforcement now records a SHA-256 hash of each baseline test body (`baseline-body-hash` lines in `fi-problem-v1`) and binds those hashes into the problem id. A proof is rejected with `E0704` when a new regression-test evidence entry copies the body of a baseline test.
+- CI checks that copied baseline evidence fails closed.
+
 ## [0.6.1] - 2027-01-01
 
 ### Added

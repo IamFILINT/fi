@@ -1,6 +1,6 @@
 # Fi Native Compiler Roadmap
 
-> Current implementation status aligned to Fi 0.6.1 (2027-01-01). This roadmap describes implemented backend slices and the remaining work; it is not a claim of full backend parity.
+> Current implementation status aligned to Fi 0.6.2 (2027-01-01). This roadmap describes implemented backend slices and the remaining work; it is not a claim of full backend parity.
 
 ## Current state: VM, Cranelift JIT, and LLVM AOT
 
