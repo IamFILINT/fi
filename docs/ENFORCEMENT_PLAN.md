@@ -1,6 +1,6 @@
 # Fi Enforcement Plan
 
-> **Status:** Current implementation reference for Fi 0.5.9.
+> **Status:** Current implementation reference for Fi 0.6.0.
 >
 > This document separates the enforcement behavior that exists in the repository
 > from work that remains on the roadmap. Update it alongside enforcement code,
@@ -27,7 +27,7 @@ and repository permissions are still needed for an external authority boundary.
 
 | Artifact | Format | Default location | Purpose |
 | --- | --- | --- | --- |
-| Problem | `fi-problem-v1` | `.fi/enforce/<stem>.problem.txt` | Records the source hash, toolchain fingerprint, baseline tests, and diagnostics. |
+| Problem | `fi-problem-v1` | `.fi/enforce/<stem>.problem.txt` | Records the source hash, toolchain fingerprint, baseline tests and their SHA-256 hashes, and diagnostics. |
 | Proof | `fi-proof-v1` | `.fi/enforce/<stem>.proof.txt` | Records a resolution for each problem diagnostic and names regression tests as evidence. |
 | Approval | `fi-approval-v1` | Hidden `.fi/enforce/<stem>.approval` | Stores the approval MAC when key-backed or trusted enforcement is used. |
 
@@ -68,12 +68,15 @@ The JSON interface reports one of these statuses: `problem`, `passed`,
 2. Fi requires at least one source-level test and runs all tests.
 3. The proof must have a valid seal and match the problem id, toolchain
    fingerprint, and current source hash.
-4. Every problem diagnostic must have a `fixed` resolution.
-5. Each resolution must cite known, passing test evidence, including at least
+4. Every baseline test from the problem must still exist with the same
+   SHA-256 definition hash. Removing or editing a baseline test fails closed
+   with `E0704`.
+5. Every problem diagnostic must have a `fixed` resolution.
+6. Each resolution must cite known, passing test evidence, including at least
    one test that was not in the problem's baseline test list.
-6. If key-backed or trusted approval is active, Fi writes or verifies the
+7. If key-backed or trusted approval is active, Fi writes or verifies the
    hidden HMAC approval.
-7. A successful verification closes the problem and reports `passed`.
+8. A successful verification closes the problem and reports `passed`.
 
 ### C. No open problem exists
 
@@ -104,8 +107,9 @@ The enforcement mechanism is useful but should not be overstated:
 1. Evidence is associated with diagnostics by test names; it does not prove
    semantic coverage of the specific defect.
 2. A newly named passing test can still be weak or trivial.
-3. Baseline test names are recorded, but the current format does not provide
-   cryptographic immutability for the full test suite.
+3. Baseline test names and SHA-256 hashes of their definitions are recorded,
+   so removal or edits are detected. This is not a keyed signature over the
+   entire test suite.
 4. There is no append-only audit ledger.
 5. The current proof verifier is centered on Fi's own source-level test runner;
    a general external-verifier interface is not implemented.
@@ -123,9 +127,9 @@ the system has already solved the broader problem of agent containment.
 | Fail-closed diagnostics | Implemented | Preserve in regression tests. |
 | Human-readable problem and proof | Implemented | Improve diagnostics and repair ergonomics. |
 | Source/toolchain/problem binding | Implemented | Add compatibility and migration tests. |
-| New passing regression-test evidence | Implemented, name-based | Strengthen evidence quality and binding. |
+| New passing regression-test evidence | Implemented, name-based | Strengthen evidence quality and binding. Baseline test definitions are hash-bound since 0.6.0. |
 | HMAC-backed approval | Implemented | Document key rotation and CI/fork policy. |
-| Baseline test integrity | Not implemented | Hash test identities or contents. |
+| Baseline test integrity | Implemented (0.6.0) | Extend to keyed suite signatures. |
 | Evidence quality checks | Not implemented | Reject trivial or unrelated tests. |
 | External verifier interface | Not implemented | Define a versioned verifier contract. |
 | Append-only audit history | Not implemented | Add signed or otherwise tamper-evident events. |
