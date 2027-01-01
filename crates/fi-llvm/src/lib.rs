@@ -382,7 +382,7 @@ pub fn compile_executable_with_options(
         .map(|info| match info.ret {
             Ty::Float => MainKind::Float,
             Ty::Bool => MainKind::Bool,
-            Ty::Unit => MainKind::Unit,
+            Ty::Unit | Ty::Record(_) => MainKind::Unit,
             _ => MainKind::Int,
         })
         .unwrap_or(MainKind::Int);
@@ -618,6 +618,8 @@ pub fn compile_object(program: &Program, output: &Path) -> Result<(), AotError> 
             symbols: &symbols,
             func_types: &type_info.funcs,
             extern_fns: &extern_fns,
+            schemas: &type_info.schemas,
+            record_fields: &type_info.record_fields,
         };
         translator.translate(llvm_fn, function, argc, info, starts)?;
     }
@@ -659,6 +661,8 @@ struct Translator<'ctx, 'map> {
     symbols: &'map BTreeMap<String, FunctionValue<'ctx>>,
     func_types: &'map BTreeMap<String, FuncTypes>,
     extern_fns: &'map BTreeMap<String, FunctionValue<'ctx>>,
+    schemas: &'map RecordSchemas,
+    record_fields: &'map Vec<Vec<Ty>>,
 }
 
 fn llvm_type<'ctx>(
@@ -669,8 +673,8 @@ fn llvm_type<'ctx>(
 ) -> BasicTypeEnum<'ctx> {
     match ty {
         Ty::Float => f64_type.into(),
-        Ty::Str | Ty::Bytes | Ty::Record => string_ptr_type.into(),
-        Ty::Unknown | Ty::Int | Ty::Bool | Ty::Unit => i64_type.into(),
+        Ty::Str | Ty::Bytes => string_ptr_type.into(),
+        Ty::Unknown | Ty::Int | Ty::Bool | Ty::Unit | Ty::Record(_) => i64_type.into(),
     }
 }
 
@@ -993,7 +997,16 @@ impl<'ctx, 'map> Translator<'ctx, 'map> {
                     )?;
                 }
                 Op::Eq => {
-                    if info.str_cmp_ops.contains(&ip) {
+                    if let Some(&record_idx) = info.record_eq_ops.get(&ip) {
+                        self.record_eq_op(
+                            &stack_ptrs,
+                            &mut depth,
+                            &mut stack_tys,
+                            ip,
+                            record_idx,
+                            false,
+                        )?;
+                    } else if info.str_cmp_ops.contains(&ip) {
                         str_cmp(
                             self.builder,
                             self.i64_type,
@@ -1020,7 +1033,16 @@ impl<'ctx, 'map> Translator<'ctx, 'map> {
                     }
                 }
                 Op::Ne => {
-                    if info.str_cmp_ops.contains(&ip) {
+                    if let Some(&record_idx) = info.record_eq_ops.get(&ip) {
+                        self.record_eq_op(
+                            &stack_ptrs,
+                            &mut depth,
+                            &mut stack_tys,
+                            ip,
+                            record_idx,
+                            true,
+                        )?;
+                    } else if info.str_cmp_ops.contains(&ip) {
                         str_cmp(
                             self.builder,
                             self.i64_type,
@@ -1282,7 +1304,10 @@ impl<'ctx, 'map> Translator<'ctx, 'map> {
                         "",
                     );
                 }
-                Op::MakeRecord { name: _, fields } => {
+                Op::MakeRecord { name, fields } => {
+                    let record_idx = self.schemas.index_of(name).ok_or_else(|| {
+                        AotError::UnsupportedOp(format!("unknown record type {}", name))
+                    })?;
                     let count = fields.len();
                     let mut values = Vec::with_capacity(count);
                     for _ in 0..count {
@@ -1351,13 +1376,29 @@ impl<'ctx, 'map> Translator<'ctx, 'map> {
                         &mut depth,
                         &mut stack_tys,
                         ip,
-                        Ty::Record,
+                        Ty::Record(record_idx),
                         record_bits,
                     )?;
                 }
                 Op::GetField(name) => {
-                    let (_, record_bits) =
+                    let (record_ty, record_bits) =
                         pop(self.builder, &stack_ptrs, &mut depth, &mut stack_tys, ip)?;
+                    let field_ty = match record_ty {
+                        Ty::Record(idx) => {
+                            let fi = self.schemas.field_index(idx, name).ok_or_else(|| {
+                                AotError::UnsupportedOp(format!(
+                                    "unknown field {} on record {}",
+                                    name, idx
+                                ))
+                            })?;
+                            self.record_fields
+                                .get(idx as usize)
+                                .and_then(|v| v.get(fi))
+                                .copied()
+                                .unwrap_or(Ty::Unknown)
+                        }
+                        _ => Ty::Unknown,
+                    };
                     let record =
                         self.builder
                             .build_int_to_ptr(record_bits, self.i8_ptr_type, "recptr");
@@ -1374,7 +1415,7 @@ impl<'ctx, 'map> Translator<'ctx, 'map> {
                         &mut depth,
                         &mut stack_tys,
                         ip,
-                        Ty::Unknown,
+                        field_ty,
                         value.into_int_value(),
                     )?;
                 }
@@ -1701,6 +1742,141 @@ impl<'ctx, 'map> Translator<'ctx, 'map> {
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)]
+    fn record_eq_op(
+        &self,
+        stack_ptrs: &[PointerValue<'ctx>],
+        depth: &mut usize,
+        stack_tys: &mut Vec<Ty>,
+        ip: usize,
+        record_idx: u32,
+        negate: bool,
+    ) -> Result<(), AotError> {
+        let (_, rhs) = pop(self.builder, stack_ptrs, depth, stack_tys, ip)?;
+        let (_, lhs) = pop(self.builder, stack_ptrs, depth, stack_tys, ip)?;
+        let mut active = BTreeSet::new();
+        let mut value = self.record_fields_equal(lhs, rhs, record_idx, &mut active)?;
+        if negate {
+            let zero = self.i64_type.const_int(0, false);
+            let not = self
+                .builder
+                .build_int_compare(IntPredicate::EQ, value, zero, "rnot");
+            value = self.builder.build_int_z_extend(not, self.i64_type, "rnotz");
+        }
+        push(
+            self.builder,
+            stack_ptrs,
+            depth,
+            stack_tys,
+            ip,
+            Ty::Bool,
+            value,
+        )
+    }
+
+    fn record_fields_equal(
+        &self,
+        lhs_bits: IntValue<'ctx>,
+        rhs_bits: IntValue<'ctx>,
+        record_idx: u32,
+        active: &mut BTreeSet<u32>,
+    ) -> Result<IntValue<'ctx>, AotError> {
+        if !active.insert(record_idx) {
+            return Err(AotError::UnsupportedOp(
+                "recursive record comparison not supported".to_string(),
+            ));
+        }
+        let field_names = self
+            .schemas
+            .fields
+            .get(record_idx as usize)
+            .cloned()
+            .ok_or_else(|| AotError::UnsupportedOp("unknown record type".to_string()))?;
+        let field_tys = self
+            .record_fields
+            .get(record_idx as usize)
+            .cloned()
+            .unwrap_or_else(|| vec![Ty::Unknown; field_names.len()]);
+        let lhs_ptr = self
+            .builder
+            .build_int_to_ptr(lhs_bits, self.i8_ptr_type, "reqlhs");
+        let rhs_ptr = self
+            .builder
+            .build_int_to_ptr(rhs_bits, self.i8_ptr_type, "reqrhs");
+        let mut result = self.i64_type.const_int(1, false);
+        for (i, field_name) in field_names.iter().enumerate() {
+            let name_ptr = self.builder.build_global_string_ptr(field_name, "eqfield");
+            let lhs_call = self.builder.build_call(
+                self.record_get_fn,
+                &[lhs_ptr.into(), name_ptr.as_pointer_value().into()],
+                "lhsfield",
+            );
+            let lhs_val = lhs_call
+                .try_as_basic_value()
+                .left()
+                .ok_or(AotError::NoReturn)?
+                .into_int_value();
+            let rhs_call = self.builder.build_call(
+                self.record_get_fn,
+                &[rhs_ptr.into(), name_ptr.as_pointer_value().into()],
+                "rhsfield",
+            );
+            let rhs_val = rhs_call
+                .try_as_basic_value()
+                .left()
+                .ok_or(AotError::NoReturn)?
+                .into_int_value();
+            let field_ty = field_tys.get(i).copied().unwrap_or(Ty::Unknown);
+            let eq = match field_ty {
+                Ty::Float => {
+                    let l = self
+                        .builder
+                        .build_bitcast(lhs_val, self.f64_type, "asf64")
+                        .into_float_value();
+                    let r = self
+                        .builder
+                        .build_bitcast(rhs_val, self.f64_type, "asf64")
+                        .into_float_value();
+                    let cmp = self
+                        .builder
+                        .build_float_compare(FloatPredicate::OEQ, l, r, "feq");
+                    self.builder.build_int_z_extend(cmp, self.i64_type, "feqz")
+                }
+                Ty::Str | Ty::Bytes => {
+                    let l = self
+                        .builder
+                        .build_int_to_ptr(lhs_val, self.string_ptr_type, "lstr");
+                    let r = self
+                        .builder
+                        .build_int_to_ptr(rhs_val, self.string_ptr_type, "rstr");
+                    let call =
+                        self.builder
+                            .build_call(self.str_eq_fn, &[l.into(), r.into()], "seq");
+                    call.try_as_basic_value()
+                        .left()
+                        .ok_or(AotError::NoReturn)?
+                        .into_int_value()
+                }
+                Ty::Int | Ty::Bool | Ty::Unknown => {
+                    let cmp =
+                        self.builder
+                            .build_int_compare(IntPredicate::EQ, lhs_val, rhs_val, "ieq");
+                    self.builder.build_int_z_extend(cmp, self.i64_type, "ieqz")
+                }
+                Ty::Record(nested) => self.record_fields_equal(lhs_val, rhs_val, nested, active)?,
+                other => {
+                    return Err(AotError::UnsupportedOp(format!(
+                        "record field type {:?} not comparable in AOT",
+                        other
+                    )))
+                }
+            };
+            result = self.builder.build_and(result, eq, "reqand");
+        }
+        active.remove(&record_idx);
+        Ok(result)
+    }
+
     fn bytes_literal(&self, bytes: &[u8]) -> IntValue<'ctx> {
         let id = STRING_COUNTER.fetch_add(1, Ordering::Relaxed);
         let count = bytes.len().max(1) as u32;
@@ -1745,7 +1921,48 @@ enum Ty {
     Str,
     Bytes,
     Unit,
-    Record,
+    Record(u32),
+}
+
+#[derive(Clone, Debug, Default)]
+struct RecordSchemas {
+    names: Vec<String>,
+    fields: Vec<Vec<String>>,
+}
+
+impl RecordSchemas {
+    fn index_of(&self, name: &str) -> Option<u32> {
+        self.names.iter().position(|n| n == name).map(|i| i as u32)
+    }
+
+    fn field_index(&self, record: u32, field: &str) -> Option<usize> {
+        self.fields
+            .get(record as usize)?
+            .iter()
+            .position(|f| f == field)
+    }
+}
+
+fn collect_record_schemas(program: &Program) -> Result<RecordSchemas, AotError> {
+    let mut schemas = RecordSchemas::default();
+    for func in program.functions.values() {
+        for op in &func.code {
+            if let Op::MakeRecord { name, fields } = op {
+                if let Some(idx) = schemas.index_of(name) {
+                    if schemas.fields[idx as usize] != *fields {
+                        return Err(AotError::UnsupportedOp(format!(
+                            "inconsistent fields for record {}",
+                            name
+                        )));
+                    }
+                } else {
+                    schemas.names.push(name.clone());
+                    schemas.fields.push(fields.clone());
+                }
+            }
+        }
+    }
+    Ok(schemas)
 }
 
 #[derive(Clone, Copy)]
@@ -2034,17 +2251,21 @@ struct FuncTypes {
     str_ops: BTreeSet<usize>,
     str_cmp_ops: BTreeSet<usize>,
     bytes_ord_ops: BTreeSet<usize>,
+    record_eq_ops: BTreeMap<usize, u32>,
 }
 
 struct SimResult {
     own: FuncTypes,
     callee_params: BTreeMap<String, Vec<Ty>>,
     starts: BTreeMap<usize, Vec<Ty>>,
+    record_fields: BTreeMap<u32, Vec<Ty>>,
 }
 
 struct TypeInfo {
     funcs: BTreeMap<String, FuncTypes>,
     starts: BTreeMap<String, BTreeMap<usize, Vec<Ty>>>,
+    schemas: RecordSchemas,
+    record_fields: Vec<Vec<Ty>>,
 }
 
 fn merge_ty(a: Ty, b: Ty) -> Result<Ty, AotError> {
@@ -2056,7 +2277,7 @@ fn merge_ty(a: Ty, b: Ty) -> Result<Ty, AotError> {
         (Ty::Str, Ty::Str) => Ok(Ty::Str),
         (Ty::Bytes, Ty::Bytes) => Ok(Ty::Bytes),
         (Ty::Unit, Ty::Unit) => Ok(Ty::Unit),
-        (Ty::Record, Ty::Record) => Ok(Ty::Record),
+        (Ty::Record(a), Ty::Record(b)) if a == b => Ok(Ty::Record(a)),
         _ => Err(AotError::UnsupportedOp(format!(
             "mixed {:?} and {:?} types",
             a, b
@@ -2094,6 +2315,8 @@ fn simulate_function(
     func_name: &str,
     func: &IrFunction,
     snapshot: &BTreeMap<String, FuncTypes>,
+    schemas: &RecordSchemas,
+    record_fields: &[Vec<Ty>],
 ) -> Result<SimResult, AotError> {
     let base = snapshot
         .get(func_name)
@@ -2106,6 +2329,8 @@ fn simulate_function(
     let mut str_ops = base.str_ops.clone();
     let mut str_cmp_ops = base.str_cmp_ops.clone();
     let mut bytes_ord_ops = base.bytes_ord_ops.clone();
+    let mut record_eq_ops = base.record_eq_ops.clone();
+    let mut record_field_updates: BTreeMap<u32, Vec<Ty>> = BTreeMap::new();
     let mut callee_params: BTreeMap<String, Vec<Ty>> = BTreeMap::new();
     let mut entry: BTreeMap<usize, Vec<Ty>> = BTreeMap::new();
 
@@ -2239,6 +2464,13 @@ fn simulate_function(
                     let rhs = stack.pop().ok_or(AotError::StackUnderflow(ip))?;
                     let lhs = stack.pop().ok_or(AotError::StackUnderflow(ip))?;
                     let merged = merge_ty(lhs, rhs)?;
+                    if let Ty::Record(idx) = merged {
+                        if record_eq_ops.insert(ip, idx).is_none() {
+                            changed = true;
+                        }
+                        stack.push(Ty::Bool);
+                        continue;
+                    }
                     if merged == Ty::Float && float_ops.insert(ip) {
                         changed = true;
                     }
@@ -2251,6 +2483,11 @@ fn simulate_function(
                     let rhs = stack.pop().ok_or(AotError::StackUnderflow(ip))?;
                     let lhs = stack.pop().ok_or(AotError::StackUnderflow(ip))?;
                     let merged = merge_ty(lhs, rhs)?;
+                    if matches!(merged, Ty::Record(_)) {
+                        return Err(AotError::UnsupportedOp(
+                            "record ordering is not supported".to_string(),
+                        ));
+                    }
                     if merged == Ty::Str {
                         return Err(AotError::UnsupportedOp(
                             "string ordering is not supported".to_string(),
@@ -2358,15 +2595,52 @@ fn simulate_function(
                         fi_ir::ExternType::Unit => Ty::Unit,
                     });
                 }
-                Op::MakeRecord { fields, .. } => {
+                Op::MakeRecord { name, fields } => {
+                    let idx = schemas.index_of(name).ok_or_else(|| {
+                        AotError::UnsupportedOp(format!("unknown record type {}", name))
+                    })?;
+                    let mut field_tys = Vec::with_capacity(fields.len());
                     for _ in fields {
-                        stack.pop().ok_or(AotError::StackUnderflow(ip))?;
+                        field_tys.push(stack.pop().ok_or(AotError::StackUnderflow(ip))?);
                     }
-                    stack.push(Ty::Record);
+                    field_tys.reverse();
+                    record_field_updates
+                        .entry(idx)
+                        .and_modify(|existing| {
+                            for (i, t) in field_tys.iter().enumerate() {
+                                if i < existing.len() {
+                                    existing[i] = merge_ty(existing[i], *t).unwrap_or(existing[i]);
+                                }
+                            }
+                        })
+                        .or_insert(field_tys);
+                    stack.push(Ty::Record(idx));
                 }
-                Op::GetField(_) => {
-                    stack.pop().ok_or(AotError::StackUnderflow(ip))?;
-                    stack.push(Ty::Unknown);
+                Op::GetField(field_name) => {
+                    let t = stack.pop().ok_or(AotError::StackUnderflow(ip))?;
+                    match t {
+                        Ty::Record(idx) => {
+                            let fi = schemas.field_index(idx, field_name).ok_or_else(|| {
+                                AotError::UnsupportedOp(format!(
+                                    "unknown field {} on record {}",
+                                    field_name, idx
+                                ))
+                            })?;
+                            let fty = record_fields
+                                .get(idx as usize)
+                                .and_then(|v| v.get(fi))
+                                .copied()
+                                .unwrap_or(Ty::Unknown);
+                            stack.push(fty);
+                        }
+                        Ty::Unknown => stack.push(Ty::Unknown),
+                        other => {
+                            return Err(AotError::UnsupportedOp(format!(
+                                "GetField on non-record type {:?}",
+                                other
+                            )));
+                        }
+                    }
                 }
                 Op::Ret => {
                     let ty = stack.pop().ok_or(AotError::StackUnderflow(ip))?;
@@ -2403,9 +2677,11 @@ fn simulate_function(
             str_ops,
             str_cmp_ops,
             bytes_ord_ops,
+            record_eq_ops,
         },
         callee_params,
         starts: entry,
+        record_fields: record_field_updates,
     })
 }
 
@@ -2420,6 +2696,7 @@ fn builtin_func_types() -> BTreeMap<String, FuncTypes> {
             str_ops: BTreeSet::new(),
             str_cmp_ops: BTreeSet::new(),
             bytes_ord_ops: BTreeSet::new(),
+            record_eq_ops: BTreeMap::new(),
         },
     );
     m.insert(
@@ -2431,6 +2708,7 @@ fn builtin_func_types() -> BTreeMap<String, FuncTypes> {
             str_ops: BTreeSet::new(),
             str_cmp_ops: BTreeSet::new(),
             bytes_ord_ops: BTreeSet::new(),
+            record_eq_ops: BTreeMap::new(),
         },
     );
     m.insert(
@@ -2442,12 +2720,20 @@ fn builtin_func_types() -> BTreeMap<String, FuncTypes> {
             str_ops: BTreeSet::new(),
             str_cmp_ops: BTreeSet::new(),
             bytes_ord_ops: BTreeSet::new(),
+            record_eq_ops: BTreeMap::new(),
         },
     );
     m
 }
 
 fn infer_types(program: &Program) -> Result<TypeInfo, AotError> {
+    let schemas = collect_record_schemas(program)?;
+    let mut record_fields: Vec<Vec<Ty>> = schemas
+        .fields
+        .iter()
+        .map(|f| vec![Ty::Unknown; f.len()])
+        .collect();
+
     let mut infos: BTreeMap<String, FuncTypes> = BTreeMap::new();
     for (name, func) in &program.functions {
         infos.insert(
@@ -2459,6 +2745,7 @@ fn infer_types(program: &Program) -> Result<TypeInfo, AotError> {
                 str_ops: BTreeSet::new(),
                 str_cmp_ops: BTreeSet::new(),
                 bytes_ord_ops: BTreeSet::new(),
+                record_eq_ops: BTreeMap::new(),
             },
         );
     }
@@ -2467,12 +2754,14 @@ fn infer_types(program: &Program) -> Result<TypeInfo, AotError> {
     let mut converged = false;
     for _round in 0..256 {
         let snapshot = infos.clone();
+        let snapshot_fields = record_fields.clone();
         let mut results: Vec<(String, SimResult)> = Vec::new();
         for (name, func) in &program.functions {
-            let result = simulate_function(name, func, &snapshot)?;
+            let result = simulate_function(name, func, &snapshot, &schemas, &snapshot_fields)?;
             results.push((name.clone(), result));
         }
         let mut next = snapshot.clone();
+        let mut next_fields = snapshot_fields.clone();
         for (name, result) in &results {
             next.insert(name.clone(), result.own.clone());
         }
@@ -2486,9 +2775,23 @@ fn infer_types(program: &Program) -> Result<TypeInfo, AotError> {
                     }
                 }
             }
+            for (idx, fields) in &result.record_fields {
+                let idx = *idx as usize;
+                if idx < next_fields.len() {
+                    if next_fields[idx].len() != fields.len() {
+                        next_fields[idx] = fields.clone();
+                    } else {
+                        for (i, t) in fields.iter().enumerate() {
+                            next_fields[idx][i] =
+                                merge_ty(next_fields[idx][i], *t).unwrap_or(next_fields[idx][i]);
+                        }
+                    }
+                }
+            }
         }
-        let changed = next != snapshot;
+        let changed = next != snapshot || next_fields != snapshot_fields;
         infos = next;
+        record_fields = next_fields;
         if !changed {
             converged = true;
             break;
@@ -2513,14 +2816,26 @@ fn infer_types(program: &Program) -> Result<TypeInfo, AotError> {
         }
         funcs.insert(name, info);
     }
+    for fields in record_fields.iter_mut() {
+        for field in fields.iter_mut() {
+            if *field == Ty::Unknown {
+                *field = Ty::Int;
+            }
+        }
+    }
 
     let mut starts: BTreeMap<String, BTreeMap<usize, Vec<Ty>>> = BTreeMap::new();
     for (name, func) in &program.functions {
-        let result = simulate_function(name, func, &funcs)?;
+        let result = simulate_function(name, func, &funcs, &schemas, &record_fields)?;
         starts.insert(name.clone(), result.starts);
     }
 
-    Ok(TypeInfo { funcs, starts })
+    Ok(TypeInfo {
+        funcs,
+        starts,
+        schemas,
+        record_fields,
+    })
 }
 
 fn stack_pops(op: &Op) -> usize {
@@ -3046,5 +3361,72 @@ fn main() -> int {
 }
 "#;
         assert_eq!(run_native("record_cmp", source), "1\n");
+    }
+
+    #[test]
+    fn aot_executable_record_equality() {
+        let source = r#"
+record Person { name: str, age: int, active: bool, score: float, }
+fn main() -> int {
+    let a: Person = Person { name: "fi", age: 3, active: true, score: 1.5 };
+    let b: Person = Person { name: "fi", age: 3, active: true, score: 1.5 };
+    let c: Person = Person { name: "fi", age: 4, active: true, score: 1.5 };
+    let equal: int = if a == b { 1 } else { 0 };
+    let different: int = if a == c { 1 } else { 0 };
+    let not_equal: int = if a != c { 1 } else { 0 };
+    equal * 10 + different * 4 + not_equal
+}
+"#;
+        assert_eq!(run_native("record_eq", source), "11\n");
+    }
+
+    #[test]
+    fn aot_executable_record_field_print() {
+        let source = r#"
+record Person { name: str, age: int, active: bool, score: float, }
+fn main() -> int effects io {
+    let p: Person = Person { name: "fi", age: 3, active: true, score: 4.0 };
+    print(p.name);
+    print(p.age);
+    print(p.active);
+    print(p.score);
+    0
+}
+"#;
+        assert_eq!(
+            run_native("record_field_print", source),
+            "fi\n3\ntrue\n4.0\n0\n"
+        );
+    }
+
+    #[test]
+    fn aot_executable_nested_record_equality() {
+        let source = r#"
+record Inner { x: int, label: str, }
+record Outer { inner: Inner, id: int, }
+fn same(a: Outer, b: Outer) -> bool { a == b }
+fn main() -> int {
+    let a: Outer = Outer { inner: Inner { x: 1, label: "fi" }, id: 7 };
+    let b: Outer = Outer { inner: Inner { x: 1, label: "fi" }, id: 7 };
+    let c: Outer = Outer { inner: Inner { x: 2, label: "fi" }, id: 7 };
+    let equal: int = if same(a, b) { 1 } else { 0 };
+    let different: int = if same(a, c) { 1 } else { 0 };
+    equal * 10 + different
+}
+"#;
+        assert_eq!(run_native("nested_record_eq", source), "10\n");
+    }
+
+    #[test]
+    fn aot_executable_record_main_prints_nothing() {
+        let source = r#"
+record Point { x: int, y: int, }
+fn main() -> Point {
+    Point { x: 1, y: 2 }
+}
+"#;
+        let output = run_native_output("record_main", source);
+        assert!(output.status.success());
+        assert_eq!(String::from_utf8(output.stdout).unwrap(), "");
     }
 }

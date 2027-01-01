@@ -5,7 +5,7 @@
 Fi یک زبان برنامه‌نویسی آزمایشی است که برای کد تولیدشده توسط ماشین ساخته شده
 است.
 
-نسخه فعلی: `0.5.7`. برای یادداشت‌های انتشار [CHANGELOG.md](CHANGELOG.md) را
+نسخه فعلی: `0.5.8`. برای یادداشت‌های انتشار [CHANGELOG.md](CHANGELOG.md) را
 ببینید.
 
 روش معمول به مدل‌ها یاد می‌دهد زبان‌های انسان‌محور بنویسند. Fi مسیر مخالف را
@@ -139,8 +139,11 @@ Fi به صورت پیش‌فرض bytecode را از طریق یک stack VM (`fi-
 - مقادیر integer، bool، float، string، bytes، unit و record پشتیبانی می‌شوند
   (از جمله الحاق string/bytes، برابری، ترتیب bytes، indexing/slicing bytes،
   چاپ، بازگشت unit، `str_to_bytes`/`bytes_to_str`/`bytes_len`، `assert`، خروجی
-  trace `check` و literalهای record با دسترسی فیلد)؛ سایر امکانات runtime تا
-  sliceهای بعدی LLVM روی مسیرهای VM/JIT می‌مانند.
+  trace `check`، literalهای record با دسترسی فیلد، مقادیر نوع‌دار فیلدها در هر
+  عملیات پشتیبانی‌شده، برابری ساختاری record (`==`/`!=`) شامل recordهای تو در تو،
+  ارسال و بازگشت record توسط تابع‌ها و `main`ی که record برمی‌گرداند (مقدار چاپ
+  نمی‌شود))؛ سایر امکانات runtime تا sliceهای بعدی LLVM روی مسیرهای VM/JIT
+  می‌مانند.
 - بیلد به فایل‌های توسعه LLVM 14 (`LLVM_SYS_140_PREFIX`) و یک کامپایلر C برای
   لینک نیاز دارد.
 

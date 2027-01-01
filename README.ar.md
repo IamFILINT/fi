@@ -4,7 +4,7 @@
 
 Fi لغة برمجة تجريبية مبنية للكود المُولَّد آلياً.
 
-الإصدار الحالي: `0.5.7`. ملاحظات الإصدار في [CHANGELOG.md](CHANGELOG.md).
+الإصدار الحالي: `0.5.8`. ملاحظات الإصدار في [CHANGELOG.md](CHANGELOG.md).
 
 النهج المعتاد يُعلّم النماذج كتابة لغات موجهة للبشر. Fi يسلك الطريق المعاكس:
 لغة صغيرة، منتظمة، صريحة تماماً، قواعدها تجعل من المستحيل التعبير بصمت عن
@@ -134,8 +134,11 @@ backend LLVM AOT (`fi-llvm`) يوفر builds native ahead-of-time:
 - values من integer، bool، float، string، bytes، unit و record مدعومة (بما في ذلك
   string/bytes concatenation، equality، bytes ordering، bytes indexing/slicing،
   printing، unit returns، `str_to_bytes`/`bytes_to_str`/`bytes_len`، `assert`،
-  `check` trace output، و record literals مع field access)؛ بقية runtime features
-  تبقى على مسارات VM/JIT حتى شرائح LLVM لاحقة.
+  `check` trace output، و record literals مع field access، وقيم الحقول المكتوبة
+  في أي عملية مدعومة، وتساوي record البنيوي (`==`/`!=`) بما في ذلك records
+  المتداخلة، وتمرير records وإرجاعها من الدوال، و`main` الذي يعيد record (لا
+  تُطبع قيمته))؛ بقية runtime features تبقى على مسارات VM/JIT حتى شرائح LLVM
+  لاحقة.
 - البناء يتطلب ملفات تطوير LLVM 14 (`LLVM_SYS_140_PREFIX`) و C compiler للربط.
 
 ## هيكل

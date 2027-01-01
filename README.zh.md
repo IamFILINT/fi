@@ -4,7 +4,7 @@
 
 Fi 是一种为机器生成代码而构建的实验性编程语言。
 
-当前版本：`0.5.7`。发布说明见 [CHANGELOG.md](CHANGELOG.md)。
+当前版本：`0.5.8`。发布说明见 [CHANGELOG.md](CHANGELOG.md)。
 
 通常的做法是教模型写人类导向的语言。Fi 走相反的路：一种小巧、规则、完全显式的语言，其规则使得语言模型常见的错误无法被静默表达。
 
@@ -102,7 +102,7 @@ LLVM AOT 后端 (`fi-llvm`) 提供 ahead-of-time 原生构建：
 
 - `fi build --backend llvm -o hello examples/hello.fi` 发出 LLVM object 并用系统 C 编译器链接为原生可执行文件。
 - 第一片支持整数/bool 算术、比较、控制流、直接调用和 `print(int)`。
-- 支持整数、bool、float、string、bytes、unit 和 record 值（包括 string/bytes 拼接、相等、bytes 排序、bytes 索引/切片、打印、unit 返回、`str_to_bytes`/`bytes_to_str`/`bytes_len`、`assert`、`check` 轨迹输出、带字段访问的 record 字面量）；其他 runtime 特性仍留在 VM/JIT 路径，待后续 LLVM 片段。
+- 支持整数、bool、float、string、bytes、unit 和 record 值（包括 string/bytes 拼接、相等、bytes 排序、bytes 索引/切片、打印、unit 返回、`str_to_bytes`/`bytes_to_str`/`bytes_len`、`assert`、`check` 轨迹输出、带字段访问的 record 字面量、任意支持操作中的类型化字段值、包括嵌套 record 在内的 record 结构相等 (`==`/`!=`)、函数参数与返回的 record，以及返回 record 的 `main`（不打印返回值））；其他 runtime 特性仍留在 VM/JIT 路径，待后续 LLVM 片段。
 - 构建需要 LLVM 14 开发文件 (`LLVM_SYS_140_PREFIX`) 和用于链接的 C 编译器。
 
 ## 结构

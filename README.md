@@ -4,7 +4,7 @@
 
 Fi is an experimental programming language built for machine-generated code.
 
-Current release: `0.5.7`. See [CHANGELOG.md](CHANGELOG.md) for release notes.
+Current release: `0.5.8`. See [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 The usual approach teaches models to write human-oriented languages. Fi takes the
 opposite route: a small, regular, fully explicit language whose rules make the
@@ -114,7 +114,7 @@ An LLVM AOT backend (`fi-llvm`) provides ahead-of-time native builds:
 
 - `fi build --backend llvm -o hello examples/hello.fi` emits an LLVM object and links it into a native executable with the system C compiler.
 - The first slice supports integer/bool arithmetic, comparisons, control flow, direct calls, and `print(int)`.
-- Integer, bool, float, string, bytes, unit, and record values are supported (including string/bytes concatenation, equality, bytes ordering, bytes indexing/slicing, printing, unit returns, `str_to_bytes`/`bytes_to_str`/`bytes_len`, `assert`, `check` trace output, and record literals with field access); other runtime features remain on the VM/JIT paths until later LLVM slices.
+- Integer, bool, float, string, bytes, unit, and record values are supported (including string/bytes concatenation, equality, bytes ordering, bytes indexing/slicing, printing, unit returns, `str_to_bytes`/`bytes_to_str`/`bytes_len`, `assert`, `check` trace output, record literals with field access, typed field values in any supported operation, structural record equality (`==`/`!=`) including nested records, records passed to and returned from functions, and record-returning `main` (no return value is printed)); other runtime features remain on the VM/JIT paths until later LLVM slices.
 - Building requires LLVM 14 development files (`LLVM_SYS_140_PREFIX`) and a C compiler for linking.
 
 ## Layout

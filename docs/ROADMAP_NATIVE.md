@@ -38,7 +38,7 @@ Fi executes via a bytecode VM (`fi-vm`) by default, with a Cranelift JIT (`fi-ji
 
 - `fi build --backend llvm` produces native object files / executables via LLVM.
 - First slice (`fi-llvm`, Inkwell on LLVM 14): integer/bool/float/string/bytes/unit arithmetic and concatenation, comparisons and bytes ordering, bytes indexing/slicing, control flow, direct calls, `print`, the `str_to_bytes`/`bytes_to_str`/`bytes_len` builtins, `assert`, and `check` trace output compile to a native executable through LLVM object emission plus the system linker. CI builds and runs `examples/hello.fi` natively.
-- Records: record literals (`Name { field: expr, ... }`) and field access (`record.field`) are supported across VM, Cranelift JIT, and LLVM AOT; the JIT falls back to VM for record comparison and for a record-returning `main` in the CLI.
+- Records: record literals (`Name { field: expr, ... }`), field access (`record.field`), nested record fields, structural equality (`==`/`!=`), and records as function parameters/returns are supported across VM, Cranelift JIT, and LLVM AOT. LLVM AOT types field values for every supported operation, and a record-returning `main` prints nothing (CLI `--jit` falls back to the VM so it does not print a raw pointer).
 - Supports all primitive types, records, and functions.
 - Extern C calls are supported across the VM, Cranelift JIT, and LLVM AOT backends: `int`/`float`/`bool`/`unit` results and `int`/`float`/`bool` parameters use the same ABI, and `fi run`/`fi exec`/`fi build --backend llvm` honor `--allow-ffi` and `--allow-ffi-lib` gating.
 - CI validates VM, JIT, and AOT extern C execution against a Rust cdylib fixture, including deny-by-default and library allowlist failures.

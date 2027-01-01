@@ -6,6 +6,18 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+## [0.5.8] - 2026-12-31
+
+### Added
+
+- LLVM AOT (`fi-llvm`) now tracks record schemas and field types. Record field access returns the real field type, so string/float/bool fields work in `print`, arithmetic, and comparisons.
+- LLVM AOT now compiles structural record equality (`==`/`!=`) field-by-field, including nested record fields and string/float/bool/int fields.
+- LLVM AOT now passes and returns records as `i64` bits consistently (previously record parameters used a pointer signature).
+
+### Fixed
+
+- A native LLVM executable whose `main` returns a record no longer prints the raw pointer value. It runs `main` and prints nothing, like the VM.
+
 ## [0.5.7] - 2026-12-31
 
 ### Added
