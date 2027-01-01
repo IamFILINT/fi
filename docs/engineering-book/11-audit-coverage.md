@@ -19,7 +19,9 @@
 | FI-AUD-010 | Examples/tests | all fixtures and test coverage | tree and CI workflow inventoried; 0.6.7 ownership example/CI step reviewed; no test execution in this audit | partial |
 | FI-AUD-011 | Docs | all 14 docs and translations consistency | English/Persian README and core docs inspected; full long-document and translation consistency pass remains | partial |
 
-| FI-AUD-012 | M4 mutable locals | AST/parser/typeck/codegen/CI and boundary semantics | Fi 0.6.7 diff and current source reviewed; chapter 16; tests not executed | static slice audit complete; runtime verification open |\n\n## Blood\n
+| FI-AUD-012 | M4 mutable locals | AST/parser/typeck/codegen/CI and boundary semantics | Fi 0.6.7 diff and current source reviewed; chapter 16; tests not executed | static slice audit complete; runtime verification open |
+
+## Blood\n
 | ID | Area | Required review | Current evidence | Status |
 |---|---|---|---|---|
 | BL-AUD-001 | Tree/docs | all docs categorized and reviewed | full tree at c36ec4587dc838f9a89a657fc2cf1d967a7ba63e: 9,481 blobs, 312 docs; selected core docs read | partial |
