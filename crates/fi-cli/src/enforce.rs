@@ -95,10 +95,7 @@ fn expr_has_assert(expr: &Expr) -> bool {
             then_branch,
             else_branch,
             ..
-        } => {
-            block_has_assert(then_branch)
-                || else_branch.as_ref().is_some_and(|b| block_has_assert(b))
-        }
+        } => block_has_assert(then_branch) || else_branch.as_ref().is_some_and(block_has_assert),
         Expr::Block(block) => block_has_assert(block),
         Expr::Agent { body, .. } | Expr::Chain { body, .. } => block_has_assert(body),
         Expr::Unary { expr, .. } => expr_has_assert(expr),
@@ -500,6 +497,7 @@ pub fn read_proof(path: &Path) -> Result<(Proof, String), String> {
     Ok((proof, text))
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn verify_proof(
     problem: &Problem,
     proof: &Proof,
