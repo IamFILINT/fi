@@ -18,6 +18,9 @@ This book is the single engineering authority for Fi design and implementation. 
 7. Follow the [agent execution contract](06-agent-execution.md).
 8. Use the [verification and benchmark rules](07-verification-and-benchmarks.md).
 9. Track sequencing in the [engineering work map](08-engineering-work-map.md).
+10. Review the [audit findings](09-audit-findings.md).
+11. Use the [feature chapter template](10-feature-chapter-template.md) for every new specification.
+12. Track deep-audit closure in the [audit coverage ledger](11-audit-coverage.md).
 
 ## Authority
 
