@@ -40,6 +40,8 @@ These are research-only and do not change compiler behavior:
 - **AUD-FI-003:** enumerate every FIBC opcode, encoding, decoder validation, VM semantics and test. **In progress:** codec and selected VM boundary review documented in [chapter 12](12-fibc-format-audit.md); verifier and full consumer coverage remain open.
 - **AUD-FI-004:** build opcode-by-backend coverage matrix and identify silent JIT fallback cases.
 - **AUD-FI-005:** audit CLI, enforcement, C ABI and Python bridge trust boundaries.
+- **AUD-FI-006:** complete static VM source audit, record runtime semantic gaps and bytecode-verifier requirements. **Static pass complete:** see [chapter 15](15-vm-runtime-audit.md); test execution, fuzzing and dynamic backend comparisons remain open.
+- **AUD-FI-007:** audit the Fi 0.6.7 mutable-local M4 slice across AST/parser/type checker/codegen/CI. **Static slice pass complete:** see [chapter 16](16-fi-067-mutable-locals.md); runtime verification remains open.
 - **AUD-BLOOD-001:** inspect full compiler stage dependency graph and canonical owners.
 - **AUD-BLOOD-002:** inspect ownership flow/plan/live/check algorithms and all relevant tests.
 - **AUD-BLOOD-003:** inspect BIR/prover structural, domain and ownership verification.
@@ -49,7 +51,11 @@ These are research-only and do not change compiler behavior:
 
 Each audit package must return path-level evidence and unknowns. These packages may run in parallel only where read-only.
 
-## 3. Design dependency graph
+## 3. Current milestone state (Fi 0.6.7)
+
+The first M4 slice (mutable local bindings and simple identifier assignment) is implemented in 0.6.7. It is not a completion of the ownership workstream. References, raw pointers, move/borrow semantics, drop behavior and aliasing rules remain unimplemented and require an owner-approved semantics chapter. The VM audit also identified decisions required for float NaN ordering, integer overflow and boolean evaluation order before broad backend parity claims.
+
+## 4. Design dependency graph
 
 ```text
 Current baseline audit
@@ -75,7 +81,7 @@ Current baseline audit
 
 The graph is conceptual. Exact dependencies must be refined in each accepted chapter.
 
-## 4. Implementation wave gates
+## 5. Implementation wave gates
 
 ### Gate A — baseline truth
 No undocumented assumption about current code, tests or backend support remains.
@@ -98,7 +104,7 @@ Focused tests, full relevant tests, lint/format, differential tests and scope re
 ### Gate G — release
 Compatibility, migration, docs, changelog, target matrix and release notes are complete.
 
-## 5. Do not start these yet
+## 6. Do not start these yet
 
 Until their respective decisions are accepted, agents must not:
 - replace brace syntax with indentation syntax;
