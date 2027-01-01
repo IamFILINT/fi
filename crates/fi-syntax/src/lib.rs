@@ -176,7 +176,13 @@ pub struct Block {
 pub enum Stmt {
     Let {
         name: Ident,
+        mutable: bool,
         ty: Option<TypeRef>,
+        value: Expr,
+        span: Span,
+    },
+    Assign {
+        name: Ident,
         value: Expr,
         span: Span,
     },
@@ -209,6 +215,7 @@ impl Stmt {
     pub fn span(&self) -> Span {
         match self {
             Self::Let { span, .. }
+            | Self::Assign { span, .. }
             | Self::Expr { span, .. }
             | Self::Return { span, .. }
             | Self::While { span, .. }

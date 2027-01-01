@@ -4,7 +4,7 @@
 
 Fi is an experimental systems programming language with an explicit, regular design. Its current implementation also explores tools for reliable machine-generated programs.
 
-Current release: `0.6.6`. See [CHANGELOG.md](CHANGELOG.md) for release notes.
+Current release: `0.6.7`. See [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 The usual approach teaches models to write human-oriented languages. Fi takes the
 opposite route: a small, regular, fully explicit language whose rules make the
@@ -40,6 +40,9 @@ common mistakes of language models impossible to express silently.
     Trusted mode verifies an existing approval and never creates one. `FI_ENFORCE_PREV_KEYS`
     allows key rotation while old approvals still verify. `fi enforce` appends hash-chained
     audit events to `.fi/enforce/<stem>.history`; a broken chain fails with `E0708`.
+14. **Explicit mutability (M4 start).** Bindings are immutable by default. Use `let mut`
+    and assignment (`x = expr;`) for mutable locals. Assignment to an immutable binding
+    fails with `E0313`. References and borrow checking are the next M4 slices.
 
 ## How Fi compiles and runs a program
 

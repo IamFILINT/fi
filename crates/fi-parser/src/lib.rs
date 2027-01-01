@@ -508,6 +508,15 @@ impl Parser {
                 stmts.push(self.validation_stmt());
                 continue;
             }
+            if matches!(&self.peek().kind, TokenKind::Ident(_))
+                && self
+                    .tokens
+                    .get(self.pos + 1)
+                    .is_some_and(|t| t.kind == TokenKind::Eq)
+            {
+                stmts.push(self.assign_stmt());
+                continue;
+            }
             let expr = self.expr();
             if self.match_token(&TokenKind::Semi) {
                 stmts.push(Stmt::Expr {
@@ -536,6 +545,14 @@ impl Parser {
     fn let_stmt(&mut self) -> Stmt {
         let start = self.peek().span.start;
         self.expect(&TokenKind::Let, "`let`");
+        let mutable = matches!(&self.peek().kind, TokenKind::Ident(name) if name == "mut")
+            && matches!(
+                self.tokens.get(self.pos + 1).map(|t| &t.kind),
+                Some(TokenKind::Ident(_))
+            );
+        if mutable {
+            self.pos += 1;
+        }
         let name = self.ident("variable name");
         let ty = if self.match_token(&TokenKind::Colon) {
             Some(self.type_ref())
@@ -548,7 +565,22 @@ impl Parser {
         self.expect(&TokenKind::Semi, "`;` after `let` binding");
         Stmt::Let {
             name,
+            mutable,
             ty,
+            value,
+            span: Span::new(start, end),
+        }
+    }
+
+    fn assign_stmt(&mut self) -> Stmt {
+        let name = self.ident("variable name");
+        let start = name.span.start;
+        self.expect(&TokenKind::Eq, "`=` in assignment");
+        let value = self.expr();
+        let end = self.peek().span.start;
+        self.expect(&TokenKind::Semi, "`;` after assignment");
+        Stmt::Assign {
+            name,
             value,
             span: Span::new(start, end),
         }

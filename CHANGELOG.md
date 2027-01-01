@@ -6,6 +6,14 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+## [0.6.7] - 2027-01-01
+
+### Added
+
+- M4 ownership model, first slice: mutable locals. `let mut x: int = 0;` declares a mutable binding, and `x = expr;` assigns to it. Bindings stay immutable by default; assignment to a binding without `mut` fails with `E0313`. Parameters are immutable.
+- Assignment compiles to the existing slot `Store` op, so `fi run`, `fi run --jit`, and `fi build --backend llvm` all run mutable locals.
+- New example `examples/ownership.fi` and CI step "Ownership mutable locals" check VM, JIT, and LLVM AOT output, plus rejection of immutable assignment.
+
 ## [0.6.6] - 2027-01-01
 
 ### Added

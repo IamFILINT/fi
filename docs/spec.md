@@ -40,6 +40,18 @@ fn name(param: type, ...) -> type effects io, agent {
 `effects` is optional. Declared effects must cover every effect used in the body;
 missing declarations are errors, not warnings.
 
+## Variables and assignment
+
+```
+let x: int = 1;          // immutable binding
+let mut y: int = 1;      // mutable binding
+y = y + 1;               // assignment to a mutable local
+```
+
+A binding is immutable by default. Assignment to a binding declared without
+`mut` fails with `E0313`. Assignment to an unknown name fails with `E0302`.
+The value type must match the binding type (`E0301`). Parameters are immutable.
+
 ## Expressions
 
 Literals, variables, unary `-` and `!`, binary operators (arithmetic, comparison,
@@ -271,7 +283,8 @@ Diagnostics use stable codes:
 
 - `E01xx` lexing
 - `E02xx` parsing
-- `E03xx` typing, including `E0311` invalid `optimize` blocks and `E0312` invalid tool calls
+- `E03xx` typing, including `E0311` invalid `optimize` blocks, `E0312` invalid tool calls,
+  and `E0313` assignment to an immutable binding
 - `E04xx` effects, including `E0403` agent scope and `E0406` impure prompt or tool bodies
 - `E05xx` tensor shapes
 - `E06xx` tests

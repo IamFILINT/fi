@@ -1,6 +1,6 @@
 # Fi Native Compiler Roadmap
 
-> Current implementation status aligned to Fi 0.6.6 (2027-01-01). This roadmap describes implemented backend slices and the remaining work; it is not a claim of full backend parity.
+> Current implementation status aligned to Fi 0.6.7 (2027-01-01). This roadmap describes implemented backend slices and the remaining work; it is not a claim of full backend parity.
 
 ## Current state: VM, Cranelift JIT, and LLVM AOT
 
@@ -47,11 +47,16 @@ Fi has a shared front end and three execution/build paths. The VM (`fi-vm`) is t
 
 **Exit criteria:** `fi build --backend llvm examples/hello.fi` produces a native binary; native extern C calls are gated and tested in CI.
 
-### M4: Ownership / borrow checker (Q4 2027)
+### M4: Ownership / borrow checker (started in 0.6.7)
 
-- Introduce `let mut`, `&T`, `&mut T`, `*T` (raw pointers).
-- Borrow checker enforces no aliasing mutation.
-- Memory safety without GC.
+- First slice (0.6.7): mutable locals. `let mut x: T = value;` declares a
+  mutable binding; `x = expr;` assigns to it. Bindings are immutable by
+  default; assignment to an immutable binding or parameter fails with
+  `E0313`. Assignment uses the existing slot `Store` op, so `fi run`,
+  `fi run --jit`, and `fi build --backend llvm` all run it.
+- Planned: introduce `&T`, `&mut T`, and `*T` (raw pointers).
+- Planned: borrow checker enforces no aliasing mutation.
+- Planned: memory safety without GC; complete `examples/ownership.fi`.
 
 **Exit criteria:** `examples/ownership.fi` compiles and runs; invalid borrows rejected at compile time.
 

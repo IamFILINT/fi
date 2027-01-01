@@ -142,7 +142,9 @@ fn expr_always_returns(expr: &Expr) -> bool {
 fn block_always_returns(block: &Block) -> bool {
     if block.stmts.iter().any(|stmt| match stmt {
         Stmt::Return { .. } => true,
-        Stmt::Let { value, .. } | Stmt::Expr { value, .. } => expr_always_returns(value),
+        Stmt::Let { value, .. } | Stmt::Assign { value, .. } | Stmt::Expr { value, .. } => {
+            expr_always_returns(value)
+        }
         Stmt::While { .. } | Stmt::Assert { .. } | Stmt::Check { .. } => false,
     }) {
         return true;
@@ -155,7 +157,9 @@ fn expr_has_str_literal(expr: &Expr) -> bool {
         Expr::Str(_, _) => true,
         Expr::Block(block) | Expr::Agent { body: block, .. } | Expr::Chain { body: block, .. } => {
             block.stmts.iter().any(|stmt| match stmt {
-                Stmt::Let { value, .. } | Stmt::Expr { value, .. } => expr_has_str_literal(value),
+                Stmt::Let { value, .. } | Stmt::Assign { value, .. } | Stmt::Expr { value, .. } => {
+                    expr_has_str_literal(value)
+                }
                 Stmt::Assert { cond, .. } | Stmt::Check { cond, .. } => expr_has_str_literal(cond),
                 Stmt::Return { value, .. } => expr_has_str_literal(value),
                 Stmt::While { cond, body, .. } => {
@@ -200,7 +204,9 @@ fn expr_has_str_literal(expr: &Expr) -> bool {
 
 fn block_has_str_literal(block: &Block) -> bool {
     block.stmts.iter().any(|stmt| match stmt {
-        Stmt::Let { value, .. } | Stmt::Expr { value, .. } => expr_has_str_literal(value),
+        Stmt::Let { value, .. } | Stmt::Assign { value, .. } | Stmt::Expr { value, .. } => {
+            expr_has_str_literal(value)
+        }
         Stmt::Return { value, .. } => expr_has_str_literal(value),
         Stmt::Assert { cond, .. } | Stmt::Check { cond, .. } => expr_has_str_literal(cond),
         Stmt::While { cond, body, .. } => expr_has_str_literal(cond) || block_has_str_literal(body),
@@ -210,6 +216,12 @@ fn block_has_str_literal(block: &Block) -> bool {
 #[derive(Clone)]
 struct RecordInfo {
     fields: Vec<(String, Ty)>,
+}
+
+#[derive(Clone)]
+struct Binding {
+    ty: Ty,
+    mutable: bool,
 }
 
 pub fn check(program: &Program) -> DiagnosticBag {
@@ -611,7 +623,13 @@ impl<'a> TypeChecker<'a> {
             self.in_agent = false;
             let mut env = vec![HashMap::new()];
             for (param, ty) in tool.params.iter().zip(&params) {
-                self.declare(&mut env, &param.name.name, ty.clone(), param.name.span);
+                self.declare(
+                    &mut env,
+                    &param.name.name,
+                    ty.clone(),
+                    param.name.span,
+                    false,
+                );
             }
             let info = self.check_block(&tool.body, &mut env);
             if info.ty != Ty::Unit || !info.returns {
@@ -638,7 +656,13 @@ impl<'a> TypeChecker<'a> {
             self.in_agent = false;
             let mut env = vec![HashMap::new()];
             for (param, ty) in prompt.params.iter().zip(&signature.params) {
-                self.declare(&mut env, &param.name.name, ty.clone(), param.name.span);
+                self.declare(
+                    &mut env,
+                    &param.name.name,
+                    ty.clone(),
+                    param.name.span,
+                    false,
+                );
             }
             let ty = self.check_expr(&prompt.body, &mut env);
             let ret = signature.ret;
@@ -753,7 +777,13 @@ impl<'a> TypeChecker<'a> {
 
         let mut env = vec![HashMap::new()];
         for (param, ty) in function.params.iter().zip(&signature.params) {
-            self.declare(&mut env, &param.name.name, ty.clone(), param.name.span);
+            self.declare(
+                &mut env,
+                &param.name.name,
+                ty.clone(),
+                param.name.span,
+                false,
+            );
         }
 
         let info = self.check_block(&function.body, &mut env);
@@ -777,7 +807,14 @@ impl<'a> TypeChecker<'a> {
         }
     }
 
-    fn declare(&mut self, env: &mut [HashMap<String, Ty>], name: &str, ty: Ty, span: Span) {
+    fn declare(
+        &mut self,
+        env: &mut [HashMap<String, Binding>],
+        name: &str,
+        ty: Ty,
+        span: Span,
+        mutable: bool,
+    ) {
         let scope = env.last_mut().unwrap();
         if scope.contains_key(name) {
             self.diagnostics.push(
@@ -786,19 +823,29 @@ impl<'a> TypeChecker<'a> {
             );
             return;
         }
-        scope.insert(name.to_string(), ty);
+        scope.insert(name.to_string(), Binding { ty, mutable });
     }
 
-    fn lookup(&self, env: &[HashMap<String, Ty>], name: &str) -> Option<Ty> {
+    fn lookup(&self, env: &[HashMap<String, Binding>], name: &str) -> Option<Ty> {
+        env.iter()
+            .rev()
+            .find_map(|scope| scope.get(name).map(|binding| binding.ty.clone()))
+    }
+
+    fn lookup_binding(&self, env: &[HashMap<String, Binding>], name: &str) -> Option<Binding> {
         env.iter().rev().find_map(|scope| scope.get(name).cloned())
     }
 
-    fn check_block(&mut self, block: &Block, env: &mut Vec<HashMap<String, Ty>>) -> BlockInfo {
+    fn check_block(&mut self, block: &Block, env: &mut Vec<HashMap<String, Binding>>) -> BlockInfo {
         env.push(HashMap::new());
         for stmt in &block.stmts {
             match stmt {
                 Stmt::Let {
-                    name, ty, value, ..
+                    name,
+                    mutable,
+                    ty,
+                    value,
+                    ..
                 } => {
                     let value_ty = self.check_expr(value, env);
                     let binding_ty = match ty {
@@ -809,7 +856,36 @@ impl<'a> TypeChecker<'a> {
                         }
                         None => value_ty,
                     };
-                    self.declare(env, &name.name, binding_ty, name.span);
+                    self.declare(env, &name.name, binding_ty, name.span, *mutable);
+                }
+                Stmt::Assign { name, value, .. } => {
+                    let value_ty = self.check_expr(value, env);
+                    match self.lookup_binding(env, &name.name) {
+                        Some(binding) => {
+                            if !binding.mutable {
+                                self.diagnostics.push(
+                                    Diagnostic::error(
+                                        "E0313",
+                                        format!("cannot assign to immutable `{}`", name.name),
+                                    )
+                                    .label(
+                                        name.span,
+                                        "declare it with `let mut` to allow assignment",
+                                    ),
+                                );
+                            }
+                            self.unify(&value_ty, &binding.ty, value.span(), "assignment value");
+                        }
+                        None => {
+                            self.diagnostics.push(
+                                Diagnostic::error(
+                                    "E0302",
+                                    format!("unknown variable `{}`", name.name),
+                                )
+                                .label(name.span, "declare it with `let` before use"),
+                            );
+                        }
+                    }
                 }
                 Stmt::Expr { value, .. } => {
                     self.check_expr(value, env);
@@ -846,7 +922,7 @@ impl<'a> TypeChecker<'a> {
         }
     }
 
-    fn check_expr(&mut self, expr: &Expr, env: &mut Vec<HashMap<String, Ty>>) -> Ty {
+    fn check_expr(&mut self, expr: &Expr, env: &mut Vec<HashMap<String, Binding>>) -> Ty {
         match expr {
             Expr::Int(_, _) => Ty::Int,
             Expr::Float(_, _) => Ty::Float,
@@ -1155,7 +1231,7 @@ impl<'a> TypeChecker<'a> {
         callee: &Expr,
         args: &[Expr],
         span: Span,
-        env: &mut Vec<HashMap<String, Ty>>,
+        env: &mut Vec<HashMap<String, Binding>>,
     ) -> Ty {
         let name = match callee {
             Expr::Var(id) => id.name.clone(),

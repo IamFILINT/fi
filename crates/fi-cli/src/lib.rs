@@ -1141,6 +1141,7 @@ fn replace_first_block_string(block: &mut Block, value: &str) -> bool {
 fn replace_first_stmt_string(stmt: &mut Stmt, value: &str) -> bool {
     match stmt {
         Stmt::Let { value: expr, .. }
+        | Stmt::Assign { value: expr, .. }
         | Stmt::Expr { value: expr, .. }
         | Stmt::Return { value: expr, .. } => replace_first_expr_string(expr, value),
         Stmt::While { body, .. } => replace_first_block_string(body, value),
@@ -1197,9 +1198,10 @@ fn first_block_string_span(block: &Block) -> Option<Span> {
 
 fn first_stmt_string_span(stmt: &Stmt) -> Option<Span> {
     match stmt {
-        Stmt::Let { value, .. } | Stmt::Expr { value, .. } | Stmt::Return { value, .. } => {
-            first_expr_string_span(value)
-        }
+        Stmt::Let { value, .. }
+        | Stmt::Assign { value, .. }
+        | Stmt::Expr { value, .. }
+        | Stmt::Return { value, .. } => first_expr_string_span(value),
         Stmt::While { body, .. } => first_block_string_span(body),
         Stmt::Assert { .. } | Stmt::Check { .. } => None,
     }
