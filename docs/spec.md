@@ -298,9 +298,11 @@ performs strict analysis, then:
    `<source-dir>/.fi/enforce/` (`.problem.txt`, `.proof.txt`). It exits `1`.
 2. If the source is clean, requires at least one `test` block and runs all tests.
 3. If an open problem exists, it verifies the proof against the problem,
-   toolchain fingerprint, current source hash, and all tests. Every problem
-   diagnostic must be resolved with `status=fixed` and at least one **new**
-   passing regression test not in the baseline.
+   toolchain fingerprint, current source hash, and all tests. Every baseline
+   test must still exist with the same definition hash; removed or edited
+   baseline tests fail closed with `E0704`. Every problem diagnostic must be
+   resolved with `status=fixed` and at least one **new** passing regression
+   test not in the baseline.
 4. With `FI_ENFORCE_KEY` configured (or `FI_ENFORCE_TRUSTED`), Fi writes/verifies
    a hidden `.approval` MAC. In trusted mode approval is required; in local
    no-key mode an existing matching approval is accepted without MAC.
@@ -308,7 +310,7 @@ performs strict analysis, then:
 Artifacts:
 
 - `fi-problem-v1` (`.problem.txt`): toolchain, problem id, source hash,
-  baseline tests, diagnostics, SHA-256 seal.
+  baseline tests and their definition hashes, diagnostics, SHA-256 seal.
 - `fi-proof-v1` (`.proof.txt`): toolchain, problem id, source hash,
   `resolution <id> fixed <summary>`, `evidence <id> test <name>`, SHA-256 seal.
 - `fi-approval-v1` (`.approval`, hidden): key id, toolchain, problem, source,

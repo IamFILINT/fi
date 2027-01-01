@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -20,6 +20,7 @@ pub struct Problem {
     pub id: String,
     pub source_hash: String,
     pub baseline_tests: Vec<String>,
+    pub baseline_test_hashes: Vec<(String, String)>,
     pub diagnostics: Vec<ProblemDiagnostic>,
 }
 
@@ -52,6 +53,17 @@ pub struct Resolution {
 
 pub fn hash_source(source: &str) -> String {
     sha256_hex(source.as_bytes())
+}
+
+pub fn test_hashes(source: &str, program: &Program) -> Vec<(String, String)> {
+    program
+        .tests
+        .iter()
+        .map(|t| {
+            let text = source.get(t.span.start..t.span.end).unwrap_or("");
+            (t.name.clone(), sha256_hex(text.as_bytes()))
+        })
+        .collect()
 }
 
 fn stem_path(source_path: &str, suffix: &str) -> PathBuf {
@@ -88,6 +100,7 @@ pub fn problem_from(
     let baseline_tests = program
         .map(|p| p.tests.iter().map(|t| t.name.clone()).collect())
         .unwrap_or_default();
+    let baseline_test_hashes = program.map(|p| test_hashes(source, p)).unwrap_or_default();
     let diagnostics = diagnostics
         .diagnostics()
         .iter()
@@ -118,6 +131,7 @@ pub fn problem_from(
         id: String::new(),
         source_hash,
         baseline_tests,
+        baseline_test_hashes,
         diagnostics,
     };
     problem.id = problem_id(&problem);
@@ -133,6 +147,13 @@ fn problem_id(problem: &Problem) -> String {
     for t in &problem.baseline_tests {
         key.push_str("test\t");
         key.push_str(t);
+        key.push('\n');
+    }
+    for (name, hash) in &problem.baseline_test_hashes {
+        key.push_str("test-hash\t");
+        key.push_str(name);
+        key.push('\t');
+        key.push_str(hash);
         key.push('\n');
     }
     for d in &problem.diagnostics {
@@ -220,6 +241,9 @@ pub fn serialize_problem(problem: &Problem) -> String {
     for t in &problem.baseline_tests {
         lines.push(format!("baseline-test\t{}", escape(t)));
     }
+    for (name, hash) in &problem.baseline_test_hashes {
+        lines.push(format!("baseline-hash\t{}\t{}", escape(name), hash));
+    }
     for d in &problem.diagnostics {
         lines.push(format!(
             "diagnostic\t{}\t{}\t{}\t{}\t{}\t{}",
@@ -258,6 +282,7 @@ pub fn parse_problem(text: &str) -> Result<Problem, String> {
         id: String::new(),
         source_hash: String::new(),
         baseline_tests: Vec::new(),
+        baseline_test_hashes: Vec::new(),
         diagnostics: Vec::new(),
     };
     for line in lines.iter().skip(1) {
@@ -268,6 +293,11 @@ pub fn parse_problem(text: &str) -> Result<Problem, String> {
             Some("source") if fields.len() == 2 => problem.source_hash = fields[1].to_string(),
             Some("baseline-test") if fields.len() == 2 => {
                 problem.baseline_tests.push(unescape(fields[1])?);
+            }
+            Some("baseline-hash") if fields.len() == 3 => {
+                problem
+                    .baseline_test_hashes
+                    .push((unescape(fields[1])?, fields[2].to_string()));
             }
             Some("diagnostic") if fields.len() == 7 => {
                 problem.diagnostics.push(ProblemDiagnostic {
@@ -418,6 +448,7 @@ pub fn verify_proof(
     current_source_hash: &str,
     current_tests: &[String],
     passed_tests: &HashSet<String>,
+    current_test_hashes: &[(String, String)],
 ) -> Vec<String> {
     let mut errors = Vec::new();
     if problem.diagnostics.is_empty() {
@@ -450,6 +481,19 @@ pub fn verify_proof(
         .iter()
         .map(String::as_str)
         .collect::<HashSet<_>>();
+    let current_hashes = current_test_hashes
+        .iter()
+        .map(|(name, hash)| (name.as_str(), hash.as_str()))
+        .collect::<HashMap<_, _>>();
+    for (name, hash) in &problem.baseline_test_hashes {
+        match current_hashes.get(name.as_str()) {
+            None => errors.push(format!("baseline test `{name}` was removed")),
+            Some(current_hash) if *current_hash != hash.as_str() => {
+                errors.push(format!("baseline test `{name}` was modified"));
+            }
+            _ => {}
+        }
+    }
     let mut seen = HashSet::new();
     for d in &problem.diagnostics {
         let matching = proof
@@ -701,4 +745,97 @@ pub fn problem_json(problem: &Problem, path: &Path) -> String {
         json_array(&problem.baseline_tests),
         diagnostics.join(",")
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::analyze_source;
+
+    fn bad_problem() -> Problem {
+        let source =
+            "test \"old\" { @@assert 1 == 1, \"ok\"; }\nfn main() -> int { \"not an int\" }";
+        let (program, diagnostics) = analyze_source(source);
+        assert!(program.is_some());
+        assert!(!diagnostics.is_empty());
+        problem_from(source, program.as_ref(), &diagnostics)
+    }
+
+    fn proof_for(problem: &Problem, source: &str) -> Proof {
+        Proof {
+            toolchain: problem.toolchain.clone(),
+            problem: problem.id.clone(),
+            source: hash_source(source),
+            resolutions: problem
+                .diagnostics
+                .iter()
+                .map(|d| Resolution {
+                    id: d.id.clone(),
+                    status: "fixed".to_string(),
+                    summary: "fixed".to_string(),
+                    tests: vec!["regression".to_string()],
+                })
+                .collect(),
+        }
+    }
+
+    fn verify(source: &str, problem: &Problem) -> Vec<String> {
+        let (program, diagnostics) = analyze_source(source);
+        assert!(!diagnostics.has_errors());
+        let program = program.unwrap();
+        let tests = program
+            .tests
+            .iter()
+            .map(|t| t.name.clone())
+            .collect::<Vec<_>>();
+        let hashes = test_hashes(source, &program);
+        let passed = tests.iter().cloned().collect::<HashSet<_>>();
+        let proof = proof_for(problem, source);
+        verify_proof(
+            problem,
+            &proof,
+            &problem.toolchain,
+            &hash_source(source),
+            &tests,
+            &passed,
+            &hashes,
+        )
+    }
+
+    #[test]
+    fn baseline_test_hashes_round_trip() {
+        let problem = bad_problem();
+        assert_eq!(problem.baseline_test_hashes.len(), 1);
+        assert_eq!(problem.baseline_test_hashes[0].0, "old");
+        let text = serialize_problem(&problem);
+        assert!(text.contains("baseline-hash\told\t"));
+        let parsed = parse_problem(&text).unwrap();
+        assert_eq!(parsed, problem);
+    }
+
+    #[test]
+    fn verify_rejects_modified_or_removed_baseline_test() {
+        let problem = bad_problem();
+        let repaired = "test \"old\" { @@assert 1 == 1, \"ok\"; }\ntest \"regression\" { @@assert 1 == 1, \"ok\"; }\nfn main() -> int { 1 }";
+        let errors = verify(repaired, &problem);
+        assert!(errors.is_empty(), "{errors:?}");
+
+        let modified = "test \"old\" { @@assert 2 == 2, \"ok\"; }\ntest \"regression\" { @@assert 1 == 1, \"ok\"; }\nfn main() -> int { 1 }";
+        let errors = verify(modified, &problem);
+        assert!(
+            errors
+                .iter()
+                .any(|e| e.contains("baseline test `old` was modified")),
+            "{errors:?}"
+        );
+
+        let removed = "test \"regression\" { @@assert 1 == 1, \"ok\"; }\nfn main() -> int { 1 }";
+        let errors = verify(removed, &problem);
+        assert!(
+            errors
+                .iter()
+                .any(|e| e.contains("baseline test `old` was removed")),
+            "{errors:?}"
+        );
+    }
 }

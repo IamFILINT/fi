@@ -6,6 +6,13 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+## [0.6.0] - 2027-01-01
+
+### Added
+
+- Enforcement now records a SHA-256 hash of each baseline test definition in `fi-problem-v1` (`baseline-hash` lines) and binds those hashes into the problem id. `fi enforce` rejects a proof when a baseline test was removed or edited (`E0704`). Old problem files without hashes still verify by test name.
+- CI checks that a proof with an edited baseline test fails closed.
+
 ## [0.5.9] - 2027-01-01
 
 ### Changed

@@ -231,6 +231,7 @@ pub fn run_cli() -> u8 {
                 .iter()
                 .map(|t| t.name.clone())
                 .collect::<Vec<_>>();
+            let test_hashes = enforce::test_hashes(&source, &program);
             if tests.is_empty() {
                 if json {
                     return enforcement_failure(
@@ -308,6 +309,7 @@ pub fn run_cli() -> u8 {
                 &enforce::hash_source(&source),
                 &tests,
                 &passed,
+                &test_hashes,
             );
             if !errors.is_empty() {
                 if json {
