@@ -12,5 +12,6 @@ fn main() -> int effects io {
     let mut x: int = count();
     print(x);
     x = x + 1;
+    print(x);
     x
 }

@@ -112,14 +112,14 @@ jobs:
           cargo run --quiet --release -p fi-cli -- check examples/ownership.fi
           output=$(cargo run --quiet --release -p fi-cli -- run examples/ownership.fi)
           echo "$output"
-          case "$output" in *6*) ;; *) echo "unexpected ownership output: $output"; exit 1;; esac
+          case "$output" in *5*6*) ;; *) echo "unexpected ownership output: $output"; exit 1;; esac
           output=$(cargo run --quiet --release -p fi-cli -- run --jit examples/ownership.fi)
           echo "$output"
-          case "$output" in *6*) ;; *) echo "unexpected jit ownership output: $output"; exit 1;; esac
+          case "$output" in *5*6*) ;; *) echo "unexpected jit ownership output: $output"; exit 1;; esac
           cargo run --quiet --release -p fi-cli -- build --backend llvm -o "$RUNNER_TEMP/fi_ownership" examples/ownership.fi
           output=$("$RUNNER_TEMP/fi_ownership")
           echo "$output"
-          case "$output" in *6*) ;; *) echo "unexpected aot ownership output: $output"; exit 1;; esac
+          case "$output" in *5*6*) ;; *) echo "unexpected aot ownership output: $output"; exit 1;; esac
           tmp="$(mktemp -d)"
           cat > "$tmp/immutable.fi" <<'FI'
           fn main() -> int {
