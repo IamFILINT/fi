@@ -1,6 +1,6 @@
 # Fi Enforcement Plan
 
-> **Status:** Current implementation reference for Fi 0.6.0.
+> **Status:** Current implementation reference for Fi 0.6.1.
 >
 > This document separates the enforcement behavior that exists in the repository
 > from work that remains on the roadmap. Update it alongside enforcement code,
@@ -73,7 +73,9 @@ The JSON interface reports one of these statuses: `problem`, `passed`,
    with `E0704`.
 5. Every problem diagnostic must have a `fixed` resolution.
 6. Each resolution must cite known, passing test evidence, including at least
-   one test that was not in the problem's baseline test list.
+   one test that was not in the problem's baseline test list. That new test
+   must contain at least one `assert` statement; a test with only `check` or
+   no assertion fails closed with `E0704`.
 7. If key-backed or trusted approval is active, Fi writes or verifies the
    hidden HMAC approval.
 8. A successful verification closes the problem and reports `passed`.
@@ -127,10 +129,10 @@ the system has already solved the broader problem of agent containment.
 | Fail-closed diagnostics | Implemented | Preserve in regression tests. |
 | Human-readable problem and proof | Implemented | Improve diagnostics and repair ergonomics. |
 | Source/toolchain/problem binding | Implemented | Add compatibility and migration tests. |
-| New passing regression-test evidence | Implemented, name-based | Strengthen evidence quality and binding. Baseline test definitions are hash-bound since 0.6.0. |
+| New passing regression-test evidence | Implemented, name-based | Strengthen evidence quality and binding. Baseline test definitions are hash-bound since 0.6.0; new evidence must contain `assert` since 0.6.1. |
 | HMAC-backed approval | Implemented | Document key rotation and CI/fork policy. |
 | Baseline test integrity | Implemented (0.6.0) | Extend to keyed suite signatures. |
-| Evidence quality checks | Not implemented | Reject trivial or unrelated tests. |
+| Evidence quality checks | Partial (0.6.1) | New evidence must contain at least one `assert` statement. Rejecting unrelated tests is not implemented. |
 | External verifier interface | Not implemented | Define a versioned verifier contract. |
 | Append-only audit history | Not implemented | Add signed or otherwise tamper-evident events. |
 | Agent action policy integration | Not implemented | Integrate enforcement decisions with agent runtimes and repository controls. |

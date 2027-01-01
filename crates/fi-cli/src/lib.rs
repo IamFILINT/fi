@@ -232,6 +232,7 @@ pub fn run_cli() -> u8 {
                 .map(|t| t.name.clone())
                 .collect::<Vec<_>>();
             let test_hashes = enforce::test_hashes(&source, &program);
+            let test_assertions = enforce::test_assertions(&program);
             if tests.is_empty() {
                 if json {
                     return enforcement_failure(
@@ -310,6 +311,7 @@ pub fn run_cli() -> u8 {
                 &tests,
                 &passed,
                 &test_hashes,
+                &test_assertions,
             );
             if !errors.is_empty() {
                 if json {
@@ -886,6 +888,7 @@ fn enforcement_error_code(error: &str) -> &'static str {
         || lower.contains("unknown test")
         || lower.contains("failing test")
         || lower.contains("new regression test")
+        || lower.contains("has no assert")
         || lower.contains("no diagnostics")
         || lower.contains("no tests found")
     {
