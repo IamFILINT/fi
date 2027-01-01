@@ -18,7 +18,6 @@
 | FI-AUD-009 | Diagnostics | all codes, spans, catalogue drift | diagnostic structure/catalog sample inspected | partial |
 | FI-AUD-010 | Examples/tests | all fixtures and test coverage | tree and CI workflow inventoried; 0.6.7 ownership example/CI step reviewed; no test execution in this audit | partial |
 | FI-AUD-011 | Docs | all 14 docs and translations consistency | English/Persian README and core docs inspected; full long-document and translation consistency pass remains | partial |
-
 | FI-AUD-012 | M4 mutable locals | AST/parser/typeck/codegen/CI and boundary semantics | Fi 0.6.7 diff and current source reviewed; chapter 16; tests not executed | static slice audit complete; runtime verification open |
 
 ## Blood\n
