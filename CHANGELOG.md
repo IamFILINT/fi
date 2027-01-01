@@ -6,6 +6,13 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+## [0.6.1] - 2027-01-01
+
+### Added
+
+- Enforcement evidence quality: a new regression-test evidence entry must contain at least one `assert` statement. A test that only uses `check` or has no assertion is rejected with `E0704`.
+- CI checks that trivial regression evidence fails closed.
+
 ## [0.6.0] - 2027-01-01
 
 ### Added

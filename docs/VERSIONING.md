@@ -4,7 +4,7 @@
 > diagnostics, formats, CLI behavior, and planned releases. When behavior
 > changes, update this document in the same change.
 >
-> Current release line: **0.6.0** (workspace/package version in `Cargo.toml`).
+> Current release line: **0.6.1** (workspace/package version in `Cargo.toml`).
 > Version model: **SemVer `MAJOR.MINOR.PATCH`**, starting from `0.0.0`.
 > Last updated: 2027-01-01.
 
@@ -84,6 +84,7 @@ we still use SemVer intentionally:
 | 0.5.8 | 2026-12-31 | released | LLVM AOT record completeness: typed field access, structural record equality (including nested records), records as parameters/returns, and record-returning `main` prints nothing. |
 | 0.5.9 | 2027-01-01 | released | JIT record-returning `main` parity: `fi run/exec --jit` run it on the JIT and print nothing, removing the VM fallback. |
 | 0.6.0 | 2027-01-01 | released | Enforcement baseline test integrity: SHA-256 hashes of baseline test definitions in `fi-problem-v1`; proof verification rejects removed or edited baseline tests (`E0704`). |
+| 0.6.1 | 2027-01-01 | released | Enforcement evidence quality: regression-test evidence must contain at least one `assert` statement; assert-free evidence is rejected (`E0704`). |
 | 0.7.0 | TBD | planned | Agent containment/protocol, stronger crypto/ops. |
 | 1.0.0 | TBD | target | Stable native/systems-oriented Fi contract after redesign milestones. |
 
@@ -122,6 +123,7 @@ Status: `Implemented`, `Deferred`, `Planned`, `Removed`, `Changed`.
 | Trusted enforcement mode | 0.4.x/0.5.0 main | Implemented | `FI_ENFORCE_TRUSTED`; requires key and valid approval MAC. | `E0706`, `E0707`. |
 | Human-first enforcement surface | 0.5.0 | Implemented on main | Readable `.problem.txt`/`.proof.txt`, hidden `.approval`, `--proof`, removed old attest/receipt CLI. | fail-closed; E07xx retained. |
 | Enforcement baseline test integrity | 0.6.0 | Implemented | Baseline test definitions are SHA-256 hashed in the problem and in the problem id; removed or edited baseline tests fail proof verification. | `E0704`. |
+| Enforcement evidence quality | 0.6.1 | Implemented | A new regression-test evidence entry must contain at least one `assert` statement (including inside blocks); tests with only `check` or no assertion fail proof verification. | `E0704`. |
 | Native backend | 0.6.0+ | Planned | LLVM/Cranelift/machine code target. | new diagnostics range TBD. |
 | Ownership/borrow model | 0.7.0+ | Planned | No GC, compile-time memory safety. | new diagnostics range TBD. |
 | C ABI first interop | 0.7.0+ | Planned | Call/export C ABI; C++ via wrappers later. | FFI diagnostics TBD. |
@@ -260,6 +262,7 @@ from initial compiler/VM release) or `0.2.0*` as noted.
 | Trusted mode | 0.5.0 main | Active | E0706/E0707 | `FI_ENFORCE_TRUSTED` or key-present approval verification. |
 | Human-first proof UX | 0.5.0 | Active on main | E0701-E0707 | Readable problem/proof, hidden approval. |
 | Baseline test integrity | 0.6.0 | Active | E0704 | SHA-256 hashes of baseline test definitions; reject removed or edited tests. |
+| Evidence quality | 0.6.1 | Active | E0704 | New regression-test evidence must contain at least one `assert` statement. |
 
 ## 7. Planned Roadmap (Versioned)
 
@@ -271,6 +274,7 @@ are TBD; versions are planning targets.
 | 0.4.x | Patch/hardening | doc alignment, bugfixes, CI stability, no contract breaks; legacy sign-receipt restricted then removed in 0.5.0 UX; E07xx mapping tightened | clarify existing E07xx messages/mapping |
 | 0.5.0 | Human-first enforcement | `--proof` UX, readable problem/proof files, hidden CI approval, migration policy | stable error-code mapping/aliases; no silent downgrade |
 | 0.6.0 | Evidence/ledger | baseline test hashes shipped; stronger evidence binding, audit ledger, verifier extensibility design | new/extended enforcement diagnostics, versioned schemas |
+| 0.6.1 | Evidence quality | regression-test evidence must contain `assert`; assert-free evidence rejected | `E0704` |
 | 0.7.0 | Agent containment/crypto ops | deny/allow protocol, key rotation/multi-key, policy hooks | explicit auth/policy failure codes |
 | 0.8.0 | Systems compiler expansion | broaden native backend coverage and toolchain support | new native/codegen/runtime diagnostic classes |
 | 0.9.0 | Systems model MVP | ownership/borrow, C ABI MVP, systems stdlib core | memory/FFI safety diagnostics |

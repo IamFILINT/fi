@@ -274,6 +274,34 @@ jobs:
           echo "$out"
           echo "$out" | grep -F 'baseline test `old` was modified'
           rm -rf "$tmp" .fi
+      - name: Enforcement evidence quality
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          cat > "$tmp/evidence.fi" <<'FI'
+          test "old" { @@assert 1 == 1, "ok"; }
+          fn main() -> int { "not an int" }
+          FI
+          if cargo run --quiet --release -p fi-cli -- enforce "$tmp/evidence.fi" --json > /dev/null; then
+            echo "expected initial enforcement failure"
+            exit 1
+          fi
+          proof="$tmp/.fi/enforce/evidence.proof.txt"
+          test -f "$proof"
+          cat > "$tmp/evidence.fi" <<'FI'
+          test "old" { @@assert 1 == 1, "ok"; }
+          test "regression" { check 1 == 1, "ok"; }
+          fn main() -> int { 1 }
+          FI
+          sed -i 's/TODO_new_test_name/regression/g' "$proof"
+          python3 -c "import hashlib,sys; proof,src=sys.argv[1],sys.argv[2]; sh=hashlib.sha256(open(src,'rb').read()).hexdigest(); t=open(proof).read().splitlines(); t=t[:-1] if t and t[-1].startswith('seal\\t') else t; t=[(f'source\\t{sh}' if l.startswith('source\\t') else l) for l in t]; f=[l for l in t if not l.startswith('#')]; s=hashlib.sha256('\\n'.join(f).encode()).hexdigest(); open(proof,'w').write('\\n'.join(t+[f'seal\\t{s}'])+'\\n')" "$proof" "$tmp/evidence.fi"
+          if out="$(cargo run --quiet --release -p fi-cli -- enforce "$tmp/evidence.fi" --json 2>&1)"; then
+            echo "expected trivial regression evidence to fail"
+            exit 1
+          fi
+          echo "$out"
+          echo "$out" | grep -F 'evidence test `regression` has no assert statement'
+          rm -rf "$tmp" .fi
       - name: Optimize prompts
         run: cargo run --quiet --release -p fi-cli -- optimize examples/optimize.fi
       - name: Structured trace

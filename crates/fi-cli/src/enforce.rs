@@ -3,7 +3,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use fi_diagnostics::{hash_bytes, hmac_sha256_hex, sha256_hex, DiagnosticBag};
-use fi_syntax::Program;
+use fi_syntax::{Block, Expr, Program, Stmt};
 
 pub const PROBLEM_FORMAT: &str = "fi-problem-v1";
 pub const PROOF_FORMAT: &str = "fi-proof-v1";
@@ -64,6 +64,65 @@ pub fn test_hashes(source: &str, program: &Program) -> Vec<(String, String)> {
             (t.name.clone(), sha256_hex(text.as_bytes()))
         })
         .collect()
+}
+
+pub fn test_assertions(program: &Program) -> Vec<(String, bool)> {
+    program
+        .tests
+        .iter()
+        .map(|t| (t.name.clone(), block_has_assert(&t.body)))
+        .collect()
+}
+
+fn block_has_assert(block: &Block) -> bool {
+    block.stmts.iter().any(stmt_has_assert) || block.tail.as_deref().is_some_and(expr_has_assert)
+}
+
+fn stmt_has_assert(stmt: &Stmt) -> bool {
+    match stmt {
+        Stmt::Assert { .. } => true,
+        Stmt::While { body, .. } => block_has_assert(body),
+        Stmt::Let { value, .. } | Stmt::Expr { value, .. } | Stmt::Return { value, .. } => {
+            expr_has_assert(value)
+        }
+        Stmt::Check { .. } => false,
+    }
+}
+
+fn expr_has_assert(expr: &Expr) -> bool {
+    match expr {
+        Expr::If {
+            then_branch,
+            else_branch,
+            ..
+        } => {
+            block_has_assert(then_branch)
+                || else_branch.as_ref().is_some_and(|b| block_has_assert(b))
+        }
+        Expr::Block(block) => block_has_assert(block),
+        Expr::Agent { body, .. } | Expr::Chain { body, .. } => block_has_assert(body),
+        Expr::Unary { expr, .. } => expr_has_assert(expr),
+        Expr::Binary { lhs, rhs, .. } => expr_has_assert(lhs) || expr_has_assert(rhs),
+        Expr::Call { callee, args, .. } => {
+            expr_has_assert(callee) || args.iter().any(expr_has_assert)
+        }
+        Expr::Tensor(items, _) => items.iter().any(expr_has_assert),
+        Expr::FieldAccess { value, .. } => expr_has_assert(value),
+        Expr::Index { value, index, .. } => expr_has_assert(value) || expr_has_assert(index),
+        Expr::Slice {
+            value, start, end, ..
+        } => expr_has_assert(value) || expr_has_assert(start) || expr_has_assert(end),
+        Expr::RecordLiteral { fields, .. } => {
+            fields.iter().any(|(_, value)| expr_has_assert(value))
+        }
+        Expr::Int(..)
+        | Expr::Float(..)
+        | Expr::Bool(..)
+        | Expr::Str(..)
+        | Expr::Bytes(..)
+        | Expr::Unit(..)
+        | Expr::Var(..) => false,
+    }
 }
 
 fn stem_path(source_path: &str, suffix: &str) -> PathBuf {
@@ -449,6 +508,7 @@ pub fn verify_proof(
     current_tests: &[String],
     passed_tests: &HashSet<String>,
     current_test_hashes: &[(String, String)],
+    current_test_assertions: &[(String, bool)],
 ) -> Vec<String> {
     let mut errors = Vec::new();
     if problem.diagnostics.is_empty() {
@@ -484,6 +544,10 @@ pub fn verify_proof(
     let current_hashes = current_test_hashes
         .iter()
         .map(|(name, hash)| (name.as_str(), hash.as_str()))
+        .collect::<HashMap<_, _>>();
+    let current_assertions = current_test_assertions
+        .iter()
+        .map(|(name, has_assert)| (name.as_str(), *has_assert))
         .collect::<HashMap<_, _>>();
     for (name, hash) in &problem.baseline_test_hashes {
         match current_hashes.get(name.as_str()) {
@@ -530,6 +594,12 @@ pub fn verify_proof(
                 }
                 if known && passing && new {
                     has_new = true;
+                    if !current_assertions.get(t.as_str()).copied().unwrap_or(false) {
+                        errors.push(format!(
+                            "resolution `{}` evidence test `{t}` has no assert statement",
+                            r.id
+                        ));
+                    }
                 }
             }
             if !has_new {
@@ -789,6 +859,7 @@ mod tests {
             .map(|t| t.name.clone())
             .collect::<Vec<_>>();
         let hashes = test_hashes(source, &program);
+        let assertions = test_assertions(&program);
         let passed = tests.iter().cloned().collect::<HashSet<_>>();
         let proof = proof_for(problem, source);
         verify_proof(
@@ -799,6 +870,7 @@ mod tests {
             &tests,
             &passed,
             &hashes,
+            &assertions,
         )
     }
 
@@ -837,5 +909,22 @@ mod tests {
                 .any(|e| e.contains("baseline test `old` was removed")),
             "{errors:?}"
         );
+    }
+
+    #[test]
+    fn verify_rejects_regression_evidence_without_assert() {
+        let problem = bad_problem();
+        let check_only = "test \"old\" { @@assert 1 == 1, \"ok\"; }\ntest \"regression\" { check 1 == 1, \"ok\"; }\nfn main() -> int { 1 }";
+        let errors = verify(check_only, &problem);
+        assert!(
+            errors
+                .iter()
+                .any(|e| e.contains("evidence test `regression` has no assert statement")),
+            "{errors:?}"
+        );
+
+        let assert_inside = "test \"old\" { @@assert 1 == 1, \"ok\"; }\ntest \"regression\" { if 1 == 1 { @@assert 1 == 1, \"ok\"; } }\nfn main() -> int { 1 }";
+        let errors = verify(assert_inside, &problem);
+        assert!(errors.is_empty(), "{errors:?}");
     }
 }
