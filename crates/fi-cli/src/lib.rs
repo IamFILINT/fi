@@ -232,6 +232,7 @@ pub fn run_cli() -> u8 {
                 .map(|t| t.name.clone())
                 .collect::<Vec<_>>();
             let test_hashes = enforce::test_hashes(&source, &program);
+            let suite_hash = enforce::suite_hash(&test_hashes);
             let test_body_hashes = enforce::test_body_hashes(&source, &program);
             let test_assertions = enforce::test_assertions(&program);
             if tests.is_empty() {
@@ -346,33 +347,33 @@ pub fn run_cli() -> u8 {
                         format!("{} is required in trusted mode", enforce::KEY_ENV),
                     );
                 };
-                let text = enforce::approval_for(&proof, &proof_text, key, &key_id);
+                let text = enforce::approval_for(&proof, &proof_text, &suite_hash, key, &key_id);
                 if let Err(e) = enforce::write_approval(&approval_path, &text) {
                     return enforcement_failure(json, "E0706", e);
                 }
-                match enforce::read_approval(&approval_path)
-                    .and_then(|a| enforce::verify_approval(&a, &proof, &proof_text, Some(key)))
-                {
+                match enforce::read_approval(&approval_path).and_then(|a| {
+                    enforce::verify_approval(&a, &proof, &proof_text, &suite_hash, Some(key))
+                }) {
                     Ok(()) => true,
                     Err(e) => {
                         return enforcement_failure(json, "E0707", e);
                     }
                 }
             } else if let Some(key) = key.as_ref() {
-                let text = enforce::approval_for(&proof, &proof_text, key, &key_id);
+                let text = enforce::approval_for(&proof, &proof_text, &suite_hash, key, &key_id);
                 if let Err(e) = enforce::write_approval(&approval_path, &text) {
                     return enforcement_failure(json, "E0706", e);
                 }
-                match enforce::read_approval(&approval_path)
-                    .and_then(|a| enforce::verify_approval(&a, &proof, &proof_text, Some(key)))
-                {
+                match enforce::read_approval(&approval_path).and_then(|a| {
+                    enforce::verify_approval(&a, &proof, &proof_text, &suite_hash, Some(key))
+                }) {
                     Ok(()) => true,
                     Err(e) => return enforcement_failure(json, "E0707", e),
                 }
             } else if approval_path.exists() {
-                match enforce::read_approval(&approval_path)
-                    .and_then(|a| enforce::verify_approval(&a, &proof, &proof_text, None))
-                {
+                match enforce::read_approval(&approval_path).and_then(|a| {
+                    enforce::verify_approval(&a, &proof, &proof_text, &suite_hash, None)
+                }) {
                     Ok(()) => true,
                     Err(e) => return enforcement_failure(json, "E0707", e),
                 }
@@ -892,6 +893,7 @@ fn enforcement_error_code(error: &str) -> &'static str {
         || lower.contains("new regression test")
         || lower.contains("has no assert")
         || lower.contains("copies baseline test")
+        || lower.contains("suite mismatch")
         || lower.contains("no diagnostics")
         || lower.contains("no tests found")
     {

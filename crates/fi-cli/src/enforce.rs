@@ -78,6 +78,15 @@ pub fn test_body_hashes(source: &str, program: &Program) -> Vec<(String, String)
         .collect()
 }
 
+pub fn suite_hash(test_hashes: &[(String, String)]) -> String {
+    let mut entries = test_hashes
+        .iter()
+        .map(|(name, hash)| format!("{}\t{}", escape(name), hash))
+        .collect::<Vec<_>>();
+    entries.sort();
+    sha256_hex(entries.join("\n").as_bytes())
+}
+
 pub fn test_assertions(program: &Program) -> Vec<(String, bool)> {
     program
         .tests
@@ -671,10 +680,17 @@ pub struct Approval {
     pub problem: String,
     pub source: String,
     pub proof_hash: String,
+    pub suite: String,
     pub mac: String,
 }
 
-pub fn approval_for(proof: &Proof, proof_text: &str, key: &str, key_id: &str) -> String {
+pub fn approval_for(
+    proof: &Proof,
+    proof_text: &str,
+    suite: &str,
+    key: &str,
+    key_id: &str,
+) -> String {
     let mut lines = vec![
         APPROVAL_FORMAT.to_string(),
         format!("key_id\t{}", escape(key_id)),
@@ -682,6 +698,7 @@ pub fn approval_for(proof: &Proof, proof_text: &str, key: &str, key_id: &str) ->
         format!("problem\t{}", proof.problem),
         format!("source\t{}", proof.source),
         format!("proof\t{}", sha256_hex(proof_text.as_bytes())),
+        format!("suite\t{}", escape(suite)),
     ];
     let mac = hmac_sha256_hex(key.as_bytes(), lines.join("\n").as_bytes());
     lines.push(format!("mac\t{mac}"));
@@ -700,6 +717,7 @@ pub fn parse_approval(text: &str) -> Result<Approval, String> {
     let mut problem = String::new();
     let mut source = String::new();
     let mut proof_hash = String::new();
+    let mut suite = String::new();
     let mut mac = String::new();
     for line in lines.iter().skip(1) {
         let fields = line.split('\t').collect::<Vec<_>>();
@@ -709,6 +727,7 @@ pub fn parse_approval(text: &str) -> Result<Approval, String> {
             Some("problem") if fields.len() == 2 => problem = fields[1].to_string(),
             Some("source") if fields.len() == 2 => source = fields[1].to_string(),
             Some("proof") if fields.len() == 2 => proof_hash = fields[1].to_string(),
+            Some("suite") if fields.len() == 2 => suite = unescape(fields[1])?,
             Some("mac") if fields.len() == 2 => mac = fields[1].to_string(),
             _ => return Err(format!("invalid approval line `{line}`")),
         }
@@ -732,6 +751,7 @@ pub fn parse_approval(text: &str) -> Result<Approval, String> {
         problem,
         source,
         proof_hash,
+        suite,
         mac,
     })
 }
@@ -740,6 +760,7 @@ pub fn verify_approval(
     approval: &Approval,
     proof: &Proof,
     proof_text: &str,
+    current_suite: &str,
     key: Option<&str>,
 ) -> Result<(), String> {
     if approval.toolchain != proof.toolchain
@@ -753,11 +774,16 @@ pub fn verify_approval(
         return Err("approval proof hash mismatch".to_string());
     }
     if let Some(key) = key {
-        let expected = approval_for(proof, proof_text, key, &approval.key_id);
+        if !constant_time_eq(&approval.suite, current_suite) {
+            return Err("approval suite mismatch".to_string());
+        }
+        let expected = approval_for(proof, proof_text, current_suite, key, &approval.key_id);
         let expected = parse_approval(&expected)?;
         if !constant_time_eq(&approval.mac, &expected.mac) {
             return Err("approval MAC mismatch".to_string());
         }
+    } else if !approval.suite.is_empty() && !constant_time_eq(&approval.suite, current_suite) {
+        return Err("approval suite mismatch".to_string());
     }
     Ok(())
 }
@@ -990,5 +1016,45 @@ mod tests {
                 .any(|e| e.contains("evidence test `regression` copies baseline test `old`")),
             "{errors:?}"
         );
+    }
+
+    #[test]
+    fn approval_binds_test_suite() {
+        let problem = bad_problem();
+        let source = "test \"old\" { @@assert 1 == 1, \"ok\"; }\ntest \"regression\" { @@assert 2 + 2 == 4, \"ok\"; }\nfn main() -> int { 1 }";
+        let (program, diagnostics) = analyze_source(source);
+        assert!(!diagnostics.has_errors());
+        let hashes = test_hashes(source, &program.unwrap());
+        let suite = suite_hash(&hashes);
+        let proof = proof_for(&problem, source);
+        let proof_text = "fi-proof-v1\n";
+        let key = "ci-test-key-0123456789abcdef";
+        let approval_text = approval_for(&proof, proof_text, &suite, key, "ci");
+        let approval = parse_approval(&approval_text).unwrap();
+        assert_eq!(approval.suite, suite);
+        assert!(verify_approval(&approval, &proof, proof_text, &suite, Some(key)).is_ok());
+
+        let changed = suite_hash(&[("old".to_string(), "00".to_string())]);
+        let error =
+            verify_approval(&approval, &proof, proof_text, &changed, Some(key)).unwrap_err();
+        assert!(error.contains("suite mismatch"), "{error}");
+        let error = verify_approval(&approval, &proof, proof_text, &changed, None).unwrap_err();
+        assert!(error.contains("suite mismatch"), "{error}");
+    }
+
+    #[test]
+    fn suite_hash_ignores_order_but_not_content() {
+        let a = vec![
+            ("a".to_string(), "11".to_string()),
+            ("b".to_string(), "22".to_string()),
+        ];
+        let mut b = a.clone();
+        b.reverse();
+        assert_eq!(suite_hash(&a), suite_hash(&b));
+        let c = vec![
+            ("a".to_string(), "11".to_string()),
+            ("b".to_string(), "33".to_string()),
+        ];
+        assert_ne!(suite_hash(&a), suite_hash(&c));
     }
 }

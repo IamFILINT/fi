@@ -6,6 +6,12 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+## [0.6.3] - 2027-01-01
+
+### Added
+
+- Enforcement approvals now bind the current test suite: the hidden approval includes a `suite` field with the SHA-256 of all current test definition hashes, and the HMAC covers that field. `fi enforce` rejects an approval whose suite does not match the current tests (`E0707`). Old approval files without a `suite` field still verify in local no-key mode, and fail closed when a key is configured.
+
 ## [0.6.2] - 2027-01-01
 
 ### Added
