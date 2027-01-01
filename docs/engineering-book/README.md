@@ -1,0 +1,66 @@
+# Fi Engineering Book
+
+**Edition:** 2.0 — repository audit baseline  
+**Audit snapshot:** 2027-01-01  
+**Normative language:** English source of truth; Persian explanatory edition may accompany it.  
+**Status:** audit and architecture baseline. Feature-specific implementation chapters become normative only after owner approval.
+
+This book is the single engineering authority for Fi design and implementation. It replaces the previous roadmap-style document. It is written for language owners, reviewers, and coding agents. A coding agent must be able to implement a ready work package without inventing language semantics or architecture.
+
+## Start here
+
+1. Read [authority and method](00-authority-and-method.md).
+2. Read the [repository audit snapshot](01-audit-snapshot.md).
+3. Read the [current Fi language contract](02-fi-current-language.md).
+4. Read the [Fi implementation anatomy](03-fi-implementation-anatomy.md).
+5. Read the [Blood architecture study](04-blood-architecture-study.md).
+6. Read the [comparative gap analysis](05-comparative-gap-analysis.md).
+7. Follow the [agent execution contract](06-agent-execution.md).
+8. Use the [verification and benchmark rules](07-verification-and-benchmarks.md).
+9. Track sequencing in the [engineering work map](08-engineering-work-map.md).
+
+## Authority
+
+This book is the canonical design and implementation reference. It does not automatically promote every current behavior or draft into future language semantics.
+
+- **Observed** means verified in source, tests, or repository metadata at the stated commit.
+- **Current contract** means behavior Fi 0.6.6 documents as present.
+- **Proposal** means a candidate design, not approved.
+- **Accepted** means explicitly approved by the language owner.
+- **Implemented** means code exists and required tests demonstrate it.
+- **Partial** means only a declared subset is supported.
+- **Not implemented** means no implementation evidence was found.
+- **Unknown** means not yet audited sufficiently.
+
+If a statement in this book conflicts with current source or an accepted decision, stop and record the conflict. Never resolve it by guessing.
+
+## Book rules
+
+Every feature chapter must define:
+- exact user-visible syntax and CLI/API behavior;
+- static and runtime semantics;
+- algorithms and ordered execution steps;
+- data structures, fields, invariants and ownership;
+- compiler pipeline placement and module boundaries;
+- exact files and public/private APIs;
+- diagnostics and error behavior;
+- positive, negative, boundary, regression and differential tests;
+- performance and resource budgets;
+- dependencies, forbidden changes and rollback strategy;
+- atomic work packages and acceptance evidence.
+
+A chapter without these elements is not ready for coding agents.
+
+## Current repository facts
+
+The inspected Fi baseline is `IamFILINT/fi` branch `main`, commit `cb1d5e8d010918f84f51b16d7706d92bf71840c5`, documented release 0.6.6.
+
+The inspected Blood baseline is `anomalyco/blood` branch `dev`, commit `bd25adb0432497f75b149fffc51cdf4a0126e939`. Blood describes itself as early pre-alpha and explicitly disclaims pre-1.0 backward compatibility.
+
+These are dated snapshots. Refresh before issuing implementation work.
+
+## What this edition is and is not
+
+This edition records repository evidence, architecture constraints, comparison findings, and the execution protocol. It does **not** pretend that every future feature (ownership, generics, modules, package manager, self-hosting, etc.) already has a fully approved Fi design. Such chapters are authored in sequence and become implementation-ready only after owner decisions are recorded.
+
+There is no separate master prompt. Agents receive the relevant chapter plus a work-package manifest. The book is sufficient as the shared authority; a small task-specific prompt may only point to those materials and may not restate or override them.
