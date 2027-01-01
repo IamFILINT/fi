@@ -4,7 +4,7 @@
 
 Fi is an experimental systems programming language with an explicit, regular design. Its current implementation also explores tools for reliable machine-generated programs.
 
-Current release: `0.6.5`. See [CHANGELOG.md](CHANGELOG.md) for release notes.
+Current release: `0.6.6`. See [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 The usual approach teaches models to write human-oriented languages. Fi takes the
 opposite route: a small, regular, fully explicit language whose rules make the
@@ -38,7 +38,8 @@ common mistakes of language models impossible to express silently.
     must contain an `assert` and must not copy a baseline test. With `FI_ENFORCE_KEY`
     configured, CI writes/verifies a hidden approval that binds the test suite.
     Trusted mode verifies an existing approval and never creates one. `FI_ENFORCE_PREV_KEYS`
-    allows key rotation while old approvals still verify.
+    allows key rotation while old approvals still verify. `fi enforce` appends hash-chained
+    audit events to `.fi/enforce/<stem>.history`; a broken chain fails with `E0708`.
 
 ## How Fi compiles and runs a program
 

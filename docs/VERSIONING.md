@@ -4,7 +4,7 @@
 > diagnostics, formats, CLI behavior, and planned releases. When behavior
 > changes, update this document in the same change.
 >
-> Current release line: **0.6.5** (workspace/package version in `Cargo.toml`).
+> Current release line: **0.6.6** (workspace/package version in `Cargo.toml`).
 > Version model: **SemVer `MAJOR.MINOR.PATCH`**, starting from `0.0.0`.
 > Last updated: 2027-01-01.
 
@@ -89,6 +89,7 @@ we still use SemVer intentionally:
 | 0.6.3 | 2027-01-01 | released | Enforcement approval suite binding: the hidden approval stores the SHA-256 of all current test definition hashes and the HMAC covers it; approval is rejected when the suite does not match (`E0707`). |
 | 0.6.4 | 2027-01-01 | released | Trusted enforcement mode verifies an existing approval and never creates one; a missing approval fails closed (`E0706`). |
 | 0.6.5 | 2027-01-01 | released | Enforcement key rotation: `FI_ENFORCE_PREV_KEYS` lists comma-separated previous keys that approval verification accepts; new approvals still use `FI_ENFORCE_KEY`. |
+| 0.6.6 | 2027-01-01 | released | Enforcement audit ledger: `.fi/enforce/<stem>.history` stores hash-chained `fi-audit-v1` events (`problem`, `rejected`, `verified`); a broken chain fails closed with `E0708`. |
 | 0.7.0 | TBD | planned | Agent containment/protocol, stronger crypto/ops. |
 | 1.0.0 | TBD | target | Stable native/systems-oriented Fi contract after redesign milestones. |
 
@@ -127,6 +128,7 @@ Status: `Implemented`, `Deferred`, `Planned`, `Removed`, `Changed`.
 | Trusted enforcement mode | 0.4.x/0.5.0 main | Implemented | `FI_ENFORCE_TRUSTED`; requires key and an existing valid approval MAC. Since 0.6.4 it does not create the approval file. | `E0706`, `E0707`. |
 | Trusted mode verify-only approval | 0.6.4 | Implemented | Trusted mode reads and verifies an existing approval; a missing approval fails with `E0706` and no file is written. | `E0706`. |
 | Enforcement key rotation | 0.6.5 | Implemented | `FI_ENFORCE_PREV_KEYS` lists comma-separated previous keys; approval verification accepts a MAC from the current key or any previous key. | `E0706`, `E0707`. |
+| Enforcement audit ledger | 0.6.6 | Implemented | `.fi/enforce/<stem>.history` stores append-only hash-chained events; a broken chain fails closed. | `E0708`. |
 | Human-first enforcement surface | 0.5.0 | Implemented on main | Readable `.problem.txt`/`.proof.txt`, hidden `.approval`, `--proof`, removed old attest/receipt CLI. | fail-closed; E07xx retained. |
 | Enforcement baseline test integrity | 0.6.0 | Implemented | Baseline test definitions are SHA-256 hashed in the problem and in the problem id; removed or edited baseline tests fail proof verification. | `E0704`. |
 | Enforcement evidence quality | 0.6.1 | Implemented | A new regression-test evidence entry must contain at least one `assert` statement (including inside blocks); tests with only `check` or no assertion fail proof verification. | `E0704`. |
@@ -255,6 +257,7 @@ from initial compiler/VM release) or `0.2.0*` as noted.
 | Problem format | `fi-problem-v1` | 0.4.0 | Active | Bump on breaking field/semantics. |
 | Proof format | `fi-proof-v1` | 0.4.0 | Active | Bump on breaking field/semantics. |
 | Approval format | `fi-approval-v1` | 0.4.0 | Active | Bump on breaking field/semantics. Since 0.6.3 includes a MAC-protected optional `suite` field; old files without it verify only in local no-key mode. |
+| Audit ledger format | `fi-audit-v1` | 0.6.6 | Active | Hash-chained lines; bump on breaking field/semantics. Missing ledger is accepted; a broken chain fails with `E0708`. |
 | Challenge MAC format | `(removed)` | 0.4.0 | Active | Bump on breaking field/semantics. |
 | Receipt MAC format | `(removed)` | 0.4.0 | Active | Bump on breaking field/semantics. |
 | Toolchain fingerprint | `fi-<version>-<rustc16>-<catalog16>` | 0.4.0 | Active | Any component change invalidates old receipts. |
@@ -271,6 +274,7 @@ from initial compiler/VM release) or `0.2.0*` as noted.
 | Approval suite binding | 0.6.3 | Active | E0707 | Approval stores and MAC-protects a SHA-256 hash of all test definition hashes; reject suite mismatch. |
 | Trusted mode | 0.5.0 main | Active | E0706/E0707 | `FI_ENFORCE_TRUSTED` or key-present approval verification. Since 0.6.4 trusted mode never creates an approval. |
 | Key rotation | 0.6.5 | Active | E0706/E0707 | `FI_ENFORCE_PREV_KEYS` previous keys accepted while verifying approvals; signing uses `FI_ENFORCE_KEY`. |
+| Audit ledger | 0.6.6 | Active | E0708 | `.fi/enforce/<stem>.history` hash-chained events; reject a broken chain. |
 | Human-first proof UX | 0.5.0 | Active on main | E0701-E0707 | Readable problem/proof, hidden approval. |
 | Baseline test integrity | 0.6.0 | Active | E0704 | SHA-256 hashes of baseline test definitions; reject removed or edited tests. |
 | Evidence quality | 0.6.1 | Active | E0704 | New regression-test evidence must contain at least one `assert` statement. |
@@ -291,6 +295,7 @@ are TBD; versions are planning targets.
 | 0.6.3 | Keyed suite signature | approval MAC binds SHA-256 of all current test hashes | `E0707` |
 | 0.6.4 | Trusted verification | trusted mode verifies an existing approval and never creates one | `E0706` |
 | 0.6.5 | Key rotation | `FI_ENFORCE_PREV_KEYS` previous keys accepted during verification | `E0706`/`E0707` |
+| 0.6.6 | Audit ledger | hash-chained `.history` events; reject tampering | `E0708` |
 | 0.7.0 | Agent containment/crypto ops | deny/allow protocol, key rotation/multi-key, policy hooks | explicit auth/policy failure codes |
 | 0.8.0 | Systems compiler expansion | broaden native backend coverage and toolchain support | new native/codegen/runtime diagnostic classes |
 | 0.9.0 | Systems model MVP | ownership/borrow, C ABI MVP, systems stdlib core | memory/FFI safety diagnostics |
