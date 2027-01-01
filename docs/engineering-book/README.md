@@ -58,11 +58,11 @@ A chapter without these elements is not ready for coding agents.
 
 ## Current repository facts
 
-The inspected Fi baseline is `IamFILINT/fi` branch `main`, commit `cb1d5e8d010918f84f51b16d7706d92bf71840c5`, documented release 0.6.6.
+The inspected Fi baseline is `IamFILINT/fi` branch `main`, commit `9b787ff916860bdec5c8cbe72953e9c98e69adc1`, release 0.6.7.
 
-The inspected Blood baseline is `anomalyco/blood` branch `dev`, commit `bd25adb0432497f75b149fffc51cdf4a0126e939`. Blood describes itself as early pre-alpha and explicitly disclaims pre-1.0 backward compatibility.
+The inspected Blood baseline is `anomalyco/blood` branch `dev`, commit `c36ec4587dc838f9a89a657fc2cf1d967a7ba63e`. Blood describes itself as early pre-alpha and explicitly disclaims pre-1.0 backward compatibility.
 
-These are dated snapshots. Refresh before issuing implementation work.
+These are dated snapshots. Fi 0.6.7 adds the first M4 mutable-local slice; Blood's dev branch has also advanced. Refresh both repositories before issuing implementation work.
 
 ## What this edition is and is not
 
