@@ -29,6 +29,10 @@ This book is the single engineering authority for Fi design and implementation. 
 18. Read the [JIT and LLVM backend source audit](17-native-backend-audit.md).
 19. Read the [codegen, CLI and enforcement audit](18-codegen-cli-enforcement-audit.md).
 
+## Agent entry point
+
+Before auditing or changing documentation, give the agent [AGENT-AUDIT-INSTRUCTIONS.md](AGENT-AUDIT-INSTRUCTIONS.md) and require it to read this entire book. The instruction file authorizes an independent audit and documentation corrections only; it does not authorize source implementation.
+
 ## Authority
 
 This book is the canonical design and implementation reference. It does not automatically promote every current behavior or draft into future language semantics.
