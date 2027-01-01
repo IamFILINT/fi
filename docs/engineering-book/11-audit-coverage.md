@@ -11,14 +11,15 @@
 | FI-AUD-002 | Front end | lexer/parser/AST/typeck complete pass | Fi 0.6.6 front-end source pass plus 0.6.7 mutable-local diff/source review; parser progress defect and numeric boundaries in chapter 13; duplicate signature overwrite and return-analysis risk in chapter 14; mutable Binding and assignment rules in chapter 16; tests not executed | partial |
 | FI-AUD-003 | FIBC | every opcode/codec/verifier/consumer | FIBC v3 encoder/decoder and all opcode tags reviewed at 0.6.6 baseline; chapter 12; no complete independent bytecode verifier or fuzz run established | partial |
 | FI-AUD-004 | VM | every opcode, stack, frames, runtime errors | complete fi-vm/src/lib.rs read at Fi 0.6.7 commit 9b787ff; all opcode match arms, frames, stack, arithmetic, tensors, bytes, builtins, FFI/Python worker and embedded tests reviewed; chapter 15 findings; tests not executed | static source pass complete; runtime verification open |
-| FI-AUD-005 | JIT | opcode lowering, ABI, allocation, fallback | manifest, benchmark, selected CI/docs and 0.6.7 mutable-local CI path inspected; full source and differential runtime tests remain | partial |
-| FI-AUD-006 | LLVM | opcode lowering, ABI, layout, link, failure | manifest, CI/docs and 0.6.7 mutable-local AOT path inspected; full source and differential runtime tests remain | partial |
+| FI-AUD-005 | JIT | opcode lowering, ABI, allocation, fallback | complete fi-jit source read at 0.6.7; 85 embedded tests read; chapter 17; no test execution or dynamic differential run | static source pass complete; runtime verification open |
+| FI-AUD-006 | LLVM | opcode lowering, ABI, layout, link, failure | complete fi-llvm source read at 0.6.7; 35 embedded tests read; chapter 17; no test execution or dynamic differential run | static source pass complete; runtime verification open |
 | FI-AUD-007 | CLI | command parsing, exit codes, file I/O | selected command paths inspected | partial |
 | FI-AUD-008 | Enforcement | artifacts, hashes, HMAC, ledger, filesystem safety | plan and selected implementation inspected | partial |
 | FI-AUD-009 | Diagnostics | all codes, spans, catalogue drift | diagnostic structure/catalog sample inspected | partial |
 | FI-AUD-010 | Examples/tests | all fixtures and test coverage | tree and CI workflow inventoried; 0.6.7 ownership example/CI step reviewed; no test execution in this audit | partial |
 | FI-AUD-011 | Docs | all 14 docs and translations consistency | English/Persian README and core docs inspected; full long-document and translation consistency pass remains | partial |
 | FI-AUD-012 | M4 mutable locals | AST/parser/typeck/codegen/CI and boundary semantics | Fi 0.6.7 diff and current source reviewed; chapter 16; tests not executed | static slice audit complete; runtime verification open |
+| FI-AUD-013 | Native backends | JIT/LLVM opcode lowering, ABI, arithmetic and parity | complete JIT and LLVM source files read; 85/35 embedded tests read; chapter 17; no execution | static source pass complete; runtime/differential verification open |
 
 ## Blood
 
