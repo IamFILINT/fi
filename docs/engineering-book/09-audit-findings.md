@@ -115,6 +115,22 @@ Severity:
 
 **Required resolution:** Define a target-independent dimension bound and use checked conversion; add tests for the maximum and one-past-maximum on supported target widths.
 
+### FI-TC-001 — Duplicate declarations overwrite the first signature after emitting an error
+**Severity:** P1  
+**Evidence:** `crates/fi-typeck/src/lib.rs`: `collect_signatures` calls `report_declaration_conflict` and then unconditionally inserts into `self.signatures`. `collect_tools` similarly diagnoses duplicate tool names and then unconditionally inserts into `self.tool_signatures`.
+
+**Impact:** Later duplicate declarations replace the first accepted signature, so calls and body checking can resolve against a declaration that has already been rejected diagnostically. This undermines deterministic name resolution and can create cascaded or misleading type errors.
+
+**Required resolution:** Define the unified namespace rule and make registration atomic: preserve the first accepted symbol and do not overwrite it after a duplicate diagnostic. Regression tests must cover function/function, prompt/function, extern/function, tool/function and record/function conflicts in both declaration orders.
+
+### FI-TC-002 — Definite-return analysis is syntactic and may over-approximate return paths
+**Severity:** P1 pending semantic confirmation  
+**Evidence:** `block_always_returns` uses `any` across statements; `expr_always_returns` propagates a return found in either binary operand, any call argument, or a tensor/record field as if the containing expression always returns.
+
+**Impact:** A return nested in an expression that is not guaranteed to execute can be treated as proving that the enclosing block returns. Whether this becomes a wrong-code defect depends on accepted return semantics and codegen behavior.
+
+**Required resolution:** Build a return-analysis test matrix and compare the checker result with generated control flow. Do not label this sound or unsound until the semantics and backend lowering are checked.
+
 ## 2. Blood findings
 
 ### BLOOD-STATUS-001 — Blood is explicitly pre-alpha
