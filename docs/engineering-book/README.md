@@ -32,7 +32,7 @@ This book is the single engineering authority for Fi design and implementation. 
 This book is the canonical design and implementation reference. It does not automatically promote every current behavior or draft into future language semantics.
 
 - **Observed** means verified in source, tests, or repository metadata at the stated commit.
-- **Current contract** means behavior Fi 0.6.6 documents as present.
+- **Current contract** means behavior Fi 0.6.7 documents as present.
 - **Proposal** means a candidate design, not approved.
 - **Accepted** means explicitly approved by the language owner.
 - **Implemented** means code exists and required tests demonstrate it.
