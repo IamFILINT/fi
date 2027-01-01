@@ -330,6 +330,36 @@ jobs:
           echo "$out"
           echo "$out" | grep -F 'evidence test `regression` copies baseline test `old`'
           rm -rf "$tmp" .fi
+      - name: Enforcement trusted mode requires approval
+        run: |
+          set -euo pipefail
+          key="ci-test-key-0123456789abcdef"
+          tmp="$(mktemp -d)"
+          cat > "$tmp/trusted.fi" <<'FI'
+          test "old" { @@assert 1 == 1, "ok"; }
+          fn main() -> int { "not an int" }
+          FI
+          if cargo run --quiet --release -p fi-cli -- enforce "$tmp/trusted.fi" --json > /dev/null; then
+            echo "expected initial enforcement failure"
+            exit 1
+          fi
+          proof="$tmp/.fi/enforce/trusted.proof.txt"
+          test -f "$proof"
+          cat > "$tmp/trusted.fi" <<'FI'
+          test "old" { @@assert 1 == 1, "ok"; }
+          test "regression" { @@assert 2 + 2 == 4, "ok"; }
+          fn main() -> int { 1 }
+          FI
+          sed -i 's/TODO_new_test_name/regression/g' "$proof"
+          python3 -c "import hashlib,sys; proof,src=sys.argv[1],sys.argv[2]; sh=hashlib.sha256(open(src,'rb').read()).hexdigest(); t=open(proof).read().splitlines(); t=t[:-1] if t and t[-1].startswith('seal\\t') else t; t=[(f'source\\t{sh}' if l.startswith('source\\t') else l) for l in t]; f=[l for l in t if not l.startswith('#')]; s=hashlib.sha256('\\n'.join(f).encode()).hexdigest(); open(proof,'w').write('\\n'.join(t+[f'seal\\t{s}'])+'\\n')" "$proof" "$tmp/trusted.fi"
+          if out="$(FI_ENFORCE_KEY="$key" FI_ENFORCE_TRUSTED=1 cargo run --quiet --release -p fi-cli -- enforce "$tmp/trusted.fi" --json 2>&1)"; then
+            echo "expected trusted mode without approval to fail"
+            exit 1
+          fi
+          echo "$out"
+          echo "$out" | grep -F 'trusted mode requires an existing approval'
+          test ! -f "$tmp/.fi/enforce/trusted.approval"
+          rm -rf "$tmp" .fi
       - name: Optimize prompts
         run: cargo run --quiet --release -p fi-cli -- optimize examples/optimize.fi
       - name: Structured trace

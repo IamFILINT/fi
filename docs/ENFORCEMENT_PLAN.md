@@ -1,6 +1,6 @@
 # Fi Enforcement Plan
 
-> **Status:** Current implementation reference for Fi 0.6.3.
+> **Status:** Current implementation reference for Fi 0.6.4.
 >
 > This document separates the enforcement behavior that exists in the repository
 > from work that remains on the roadmap. Update it alongside enforcement code,
@@ -77,10 +77,12 @@ The JSON interface reports one of these statuses: `problem`, `passed`,
    one test that was not in the problem's baseline test list. That new test
    must contain at least one `assert` statement; a test with only `check` or
    no assertion fails closed with `E0704`.
-7. If key-backed or trusted approval is active, Fi writes or verifies the
-   hidden HMAC approval. The approval includes a SHA-256 hash of all current
-   test definition hashes (`suite`), and the HMAC covers it. An approval with
-   a different suite fails closed with `E0707`.
+7. With `FI_ENFORCE_KEY` configured, Fi writes and verifies the hidden HMAC
+   approval. With trusted mode active, Fi requires an existing approval and
+   verifies it; it never creates one. The approval includes a SHA-256 hash of
+   all current test definition hashes (`suite`), and the HMAC covers it. An
+   approval with a different suite fails closed with `E0707`; a missing
+   approval in trusted mode fails closed with `E0706`.
 8. A successful verification closes the problem and reports `passed`.
 
 ### C. No open problem exists
@@ -94,9 +96,11 @@ to pass before reporting success.
   implementation's minimum length requirement (16 bytes).
 - `FI_ENFORCE_KEY_ID` identifies the key; it defaults to `default`.
 - `FI_ENFORCE_TRUSTED=1|true|yes|required` enables trusted mode, where a key
-  is required and approval is authenticated.
-- With a key configured outside trusted mode, approval is also written or
-  verified using HMAC.
+  is required and an existing approval is authenticated. Trusted mode never
+  writes an approval; a missing approval fails closed with `E0706`. Create
+  the approval first with `FI_ENFORCE_KEY`.
+- With a key configured outside trusted mode, approval is written or verified
+  using HMAC.
 - Local no-key mode is a developer convenience, not a cryptographic trust
   boundary. A matching existing approval may be accepted without a MAC; this
   does not establish authority against a malicious local actor.

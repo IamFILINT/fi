@@ -6,6 +6,13 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+## [0.6.4] - 2027-01-01
+
+### Changed
+
+- Trusted enforcement mode (`FI_ENFORCE_TRUSTED`) now verifies an existing hidden approval and never creates one. If the approval file is missing, `fi enforce` fails closed with `E0706`. Use `FI_ENFORCE_KEY` first to create the approval.
+- CI checks that trusted mode without an approval fails closed and writes no approval file.
+
 ## [0.6.3] - 2027-01-01
 
 ### Added

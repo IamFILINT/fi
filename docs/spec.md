@@ -300,21 +300,25 @@ performs strict analysis, then:
 3. If an open problem exists, it verifies the proof against the problem,
    toolchain fingerprint, current source hash, and all tests. Every baseline
    test must still exist with the same definition hash; removed or edited
-   baseline tests fail closed with `E0704`. Every problem diagnostic must be
-   resolved with `status=fixed` and at least one **new** passing regression
-   test not in the baseline.
-4. With `FI_ENFORCE_KEY` configured (or `FI_ENFORCE_TRUSTED`), Fi writes/verifies
-   a hidden `.approval` MAC. In trusted mode approval is required; in local
-   no-key mode an existing matching approval is accepted without MAC.
+   baseline tests fail closed with `E0704`. Baseline test bodies are also
+   hashed; evidence that copies a baseline body fails closed with `E0704`.
+   Every problem diagnostic must be resolved with `status=fixed` and at least
+   one **new** passing regression test not in the baseline; that test must
+   contain an `assert` statement. The suite of all test hashes is hashed and
+   bound into the approval.
+4. With `FI_ENFORCE_KEY` configured, Fi writes/verifies a hidden `.approval`
+   MAC. With `FI_ENFORCE_TRUSTED` active, Fi requires an existing approval and
+   verifies its MAC; it does not create one. In local no-key mode an existing
+   matching approval is accepted without MAC.
 
 Artifacts:
 
 - `fi-problem-v1` (`.problem.txt`): toolchain, problem id, source hash,
-  baseline tests and their definition hashes, diagnostics, SHA-256 seal.
+  baseline tests and their definition and body hashes, diagnostics, SHA-256 seal.
 - `fi-proof-v1` (`.proof.txt`): toolchain, problem id, source hash,
   `resolution <id> fixed <summary>`, `evidence <id> test <name>`, SHA-256 seal.
 - `fi-approval-v1` (`.approval`, hidden): key id, toolchain, problem, source,
-  proof hash, HMAC-SHA256 MAC. Not a human workflow artifact.
+  proof hash, test-suite hash, HMAC-SHA256 MAC. Not a human workflow artifact.
 
 CLI:
 
