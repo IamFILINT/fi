@@ -36,8 +36,8 @@ This map orders specification and audit work. It does not authorize implementati
 These are research-only and do not change compiler behavior:
 
 - **AUD-FI-001:** inventory all Fi crates, public symbols, cross-crate dependencies and tests.
-- **AUD-FI-002:** trace lexer → parser → AST → type checker → codegen with source spans and diagnostic ownership.
-- **AUD-FI-003:** enumerate every FIBC opcode, encoding, decoder validation, VM semantics and test.
+- **AUD-FI-002:** trace lexer → parser → AST → type checker → codegen with source spans and diagnostic ownership. **In progress:** source-level pass documented in [chapter 13](13-front-end-audit.md); parser non-progress defect and numeric-boundary issues are recorded. Full test and semantic-correspondence review remains open.
+- **AUD-FI-003:** enumerate every FIBC opcode, encoding, decoder validation, VM semantics and test. **In progress:** codec and selected VM boundary review documented in [chapter 12](12-fibc-format-audit.md); verifier and full consumer coverage remain open.
 - **AUD-FI-004:** build opcode-by-backend coverage matrix and identify silent JIT fallback cases.
 - **AUD-FI-005:** audit CLI, enforcement, C ABI and Python bridge trust boundaries.
 - **AUD-BLOOD-001:** inspect full compiler stage dependency graph and canonical owners.
