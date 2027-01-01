@@ -2,11 +2,11 @@
 
 **Class:** architecture description and constraints  
 **Status:** current-state baseline  
-**Baseline:** `IamFILINT/fi@cb1d5e8d010918f84f51b16d7706d92bf71840c5`
+**Baseline:** `IamFILINT/fi@9b787ff916860bdec5c8cbe72953e9c98e69adc1` (0.6.7)
 
 ## 1. Workspace and dependency direction
 
-Fi is a Rust Cargo workspace, edition 2021, minimum Rust 1.75. Workspace crates are versioned 0.6.6. The documented dependency direction is approximately:
+Fi is a Rust Cargo workspace, edition 2021, minimum Rust 1.75. Workspace crates are versioned 0.6.7. The documented dependency direction is approximately:
 
 ```text
 fi-diagnostics
@@ -39,7 +39,7 @@ Current implementation detail: token spans use byte offsets. Lexical identifier 
 
 The AST is a set of Rust structs/enums: Program, Function, RecordDecl, PromptDecl, ToolDecl, ExternBlock, OptimizeDecl, TestDecl, Block, Stmt, Expr, TypeRef, TypeKind and Effect.
 
-Program owns separate vectors for declaration categories. This representation is the shared parser/typechecker/codegen contract. Changing it affects multiple crates.
+Program owns separate vectors for declaration categories. This representation is the shared parser/typechecker/codegen contract. Changing it affects multiple crates. In 0.6.7, Stmt::Let carries a mutable flag and Stmt::Assign represents simple identifier assignment.
 
 ### 2.3 `fi-parser`
 
@@ -65,7 +65,7 @@ The codec sorts function names when encoding. Decode validates magic, version, d
 
 ### 3.2 Code generation
 
-`fi-codegen` lowers AST to stack bytecode. It manages lexical slot scopes, emits instructions, patches jump targets, creates synthetic test/tool function names, and expands prompt calls by substituting expressions. This is not a typed SSA IR and does not currently model ownership, borrow regions, drop elaboration or generic monomorphization.
+`fi-codegen` lowers AST to stack bytecode. It manages lexical slot scopes, emits instructions, patches jump targets, creates synthetic test/tool function names, expands prompt calls by substituting expressions, and lowers mutable-local assignment to the existing Store opcode. This is not a typed SSA IR and does not currently model ownership, borrow regions, drop elaboration or generic monomorphization.
 
 ## 4. Execution paths
 
