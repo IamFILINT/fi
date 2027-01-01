@@ -27,6 +27,7 @@ This book is the single engineering authority for Fi design and implementation. 
 16. Read the [VM runtime audit](15-vm-runtime-audit.md).
 17. Read the [Fi 0.6.7 mutable-local milestone audit](16-fi-067-mutable-locals.md).
 18. Read the [JIT and LLVM backend source audit](17-native-backend-audit.md).
+19. Read the [codegen, CLI and enforcement audit](18-codegen-cli-enforcement-audit.md).
 
 ## Authority
 
