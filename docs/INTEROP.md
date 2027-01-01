@@ -3,7 +3,7 @@
 > Status: **prototype**. This document records the currently implemented C ABI and Python bridge interfaces, while keeping proposed syntax and future binding ideas clearly separate. Fi does not modify upstream Rust or Python source.
 >
 > Related: [VISION.md](VISION.md), [ENFORCEMENT_PLAN.md](ENFORCEMENT_PLAN.md), [VERSIONING.md](VERSIONING.md).
-> Last updated: 2027-01-01 (Fi 0.6.4)
+> Last updated: 2027-01-01 (Fi 0.6.5)
 
 ## 1. Goal
 

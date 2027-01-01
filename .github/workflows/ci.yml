@@ -360,6 +360,49 @@ jobs:
           echo "$out" | grep -F 'trusted mode requires an existing approval'
           test ! -f "$tmp/.fi/enforce/trusted.approval"
           rm -rf "$tmp" .fi
+      - name: Enforcement key rotation
+        run: |
+          set -euo pipefail
+          old_key="old-ci-key-0123456789abcdef"
+          new_key="new-ci-key-0123456789abcdef"
+          tmp="$(mktemp -d)"
+          cat > "$tmp/rotation.fi" <<'FI'
+          test "old" { @@assert 1 == 1, "ok"; }
+          fn main() -> int { "not an int" }
+          FI
+          if cargo run --quiet --release -p fi-cli -- enforce "$tmp/rotation.fi" --json > /dev/null; then
+            echo "expected initial enforcement failure"
+            exit 1
+          fi
+          problem="$tmp/.fi/enforce/rotation.problem.txt"
+          proof="$tmp/.fi/enforce/rotation.proof.txt"
+          approval="$tmp/.fi/enforce/rotation.approval"
+          test -f "$problem"
+          test -f "$proof"
+          cat > "$tmp/rotation.fi" <<'FI'
+          test "old" { @@assert 1 == 1, "ok"; }
+          test "regression" { @@assert 2 + 2 == 4, "ok"; }
+          fn main() -> int { 1 }
+          FI
+          sed -i 's/TODO_new_test_name/regression/g' "$proof"
+          python3 -c "import hashlib,sys; proof,src=sys.argv[1],sys.argv[2]; sh=hashlib.sha256(open(src,'rb').read()).hexdigest(); t=open(proof).read().splitlines(); t=t[:-1] if t and t[-1].startswith('seal\\t') else t; t=[(f'source\\t{sh}' if l.startswith('source\\t') else l) for l in t]; f=[l for l in t if not l.startswith('#')]; s=hashlib.sha256('\\n'.join(f).encode()).hexdigest(); open(proof,'w').write('\\n'.join(t+[f'seal\\t{s}'])+'\\n')" "$proof" "$tmp/rotation.fi"
+          cp "$problem" "$tmp/rotation.problem.bak"
+          out="$(FI_ENFORCE_KEY="$old_key" cargo run --quiet --release -p fi-cli -- enforce "$tmp/rotation.fi" --json)" || { echo "FAILED:$?"; echo "$out"; exit 1; }
+          echo "$out"
+          case "$out" in *'"status":"passed"'*|*'"status": "passed"'*) ;; *) echo "unexpected json: $out"; exit 1;; esac
+          test -f "$approval"
+          cp "$tmp/rotation.problem.bak" "$problem"
+          if out="$(FI_ENFORCE_KEY="$new_key" FI_ENFORCE_TRUSTED=1 cargo run --quiet --release -p fi-cli -- enforce "$tmp/rotation.fi" --json 2>&1)"; then
+            echo "expected rotated key without previous key to fail"
+            exit 1
+          fi
+          echo "$out"
+          echo "$out" | grep -F 'approval MAC mismatch'
+          out="$(FI_ENFORCE_KEY="$new_key" FI_ENFORCE_PREV_KEYS="$old_key" FI_ENFORCE_TRUSTED=1 cargo run --quiet --release -p fi-cli -- enforce "$tmp/rotation.fi" --json)" || { echo "FAILED:$?"; echo "$out"; exit 1; }
+          echo "$out"
+          case "$out" in *'"status":"passed"'*|*'"status": "passed"'*) ;; *) echo "unexpected json: $out"; exit 1;; esac
+          test ! -f "$problem"
+          rm -rf "$tmp" .fi
       - name: Optimize prompts
         run: cargo run --quiet --release -p fi-cli -- optimize examples/optimize.fi
       - name: Structured trace

@@ -1,6 +1,6 @@
 # Fi Enforcement Plan
 
-> **Status:** Current implementation reference for Fi 0.6.4.
+> **Status:** Current implementation reference for Fi 0.6.5.
 >
 > This document separates the enforcement behavior that exists in the repository
 > from work that remains on the roadmap. Update it alongside enforcement code,
@@ -95,6 +95,10 @@ to pass before reporting success.
 - `FI_ENFORCE_KEY` supplies the HMAC key. A configured key must meet the
   implementation's minimum length requirement (16 bytes).
 - `FI_ENFORCE_KEY_ID` identifies the key; it defaults to `default`.
+- `FI_ENFORCE_PREV_KEYS` is a comma-separated list of previous keys (each at
+  least 16 bytes). Approval verification accepts a MAC made with
+  `FI_ENFORCE_KEY` or any previous key; new approvals are signed with
+  `FI_ENFORCE_KEY`. A short previous key fails closed with `E0706`.
 - `FI_ENFORCE_TRUSTED=1|true|yes|required` enables trusted mode, where a key
   is required and an existing approval is authenticated. Trusted mode never
   writes an approval; a missing approval fails closed with `E0706`. Create
@@ -138,7 +142,8 @@ the system has already solved the broader problem of agent containment.
 | Human-readable problem and proof | Implemented | Improve diagnostics and repair ergonomics. |
 | Source/toolchain/problem binding | Implemented | Add compatibility and migration tests. |
 | New passing regression-test evidence | Implemented, name-based | Strengthen evidence quality and binding. Baseline test definitions are hash-bound since 0.6.0; new evidence must contain `assert` since 0.6.1 and cannot copy a baseline body since 0.6.2. |
-| HMAC-backed approval | Implemented | Document key rotation and CI/fork policy. |
+| HMAC-backed approval | Implemented | Key rotation via `FI_ENFORCE_PREV_KEYS` since 0.6.5; document CI/fork policy. |
+| Key rotation | Implemented (0.6.5) | Previous keys accepted during approval verification; signing uses the current key. |
 | Baseline test integrity | Implemented (0.6.0) | Keep regression checks; body hashes since 0.6.2. |
 | Keyed suite signature | Implemented (0.6.3) | Approval MAC covers the suite hash of all current test definitions. |
 | Evidence quality checks | Partial (0.6.2) | New evidence must contain at least one `assert` statement and cannot copy a baseline test body. Rejecting unrelated tests is not implemented. |

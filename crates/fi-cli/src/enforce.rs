@@ -11,6 +11,7 @@ pub const APPROVAL_FORMAT: &str = "fi-approval-v1";
 pub const ENFORCE_DIR: &str = ".fi/enforce";
 pub const KEY_ENV: &str = "FI_ENFORCE_KEY";
 pub const KEY_ID_ENV: &str = "FI_ENFORCE_KEY_ID";
+pub const PREV_KEYS_ENV: &str = "FI_ENFORCE_PREV_KEYS";
 pub const DEFAULT_KEY_ID: &str = "default";
 pub const KEY_MIN_BYTES: usize = 16;
 
@@ -762,6 +763,7 @@ pub fn verify_approval(
     proof_text: &str,
     current_suite: &str,
     key: Option<&str>,
+    previous_keys: &[String],
 ) -> Result<(), String> {
     if approval.toolchain != proof.toolchain
         || approval.problem != proof.problem
@@ -777,9 +779,22 @@ pub fn verify_approval(
         if !constant_time_eq(&approval.suite, current_suite) {
             return Err("approval suite mismatch".to_string());
         }
-        let expected = approval_for(proof, proof_text, current_suite, key, &approval.key_id);
-        let expected = parse_approval(&expected)?;
-        if !constant_time_eq(&approval.mac, &expected.mac) {
+        let mut mac_ok = false;
+        for candidate in std::iter::once(key).chain(previous_keys.iter().map(String::as_str)) {
+            let expected = approval_for(
+                proof,
+                proof_text,
+                current_suite,
+                candidate,
+                &approval.key_id,
+            );
+            let expected = parse_approval(&expected)?;
+            if constant_time_eq(&approval.mac, &expected.mac) {
+                mac_ok = true;
+                break;
+            }
+        }
+        if !mac_ok {
             return Err("approval MAC mismatch".to_string());
         }
     } else if !approval.suite.is_empty() && !constant_time_eq(&approval.suite, current_suite) {
@@ -1032,14 +1047,43 @@ mod tests {
         let approval_text = approval_for(&proof, proof_text, &suite, key, "ci");
         let approval = parse_approval(&approval_text).unwrap();
         assert_eq!(approval.suite, suite);
-        assert!(verify_approval(&approval, &proof, proof_text, &suite, Some(key)).is_ok());
+        assert!(verify_approval(&approval, &proof, proof_text, &suite, Some(key), &[]).is_ok());
 
         let changed = suite_hash(&[("old".to_string(), "00".to_string())]);
         let error =
-            verify_approval(&approval, &proof, proof_text, &changed, Some(key)).unwrap_err();
+            verify_approval(&approval, &proof, proof_text, &changed, Some(key), &[]).unwrap_err();
         assert!(error.contains("suite mismatch"), "{error}");
-        let error = verify_approval(&approval, &proof, proof_text, &changed, None).unwrap_err();
+        let error =
+            verify_approval(&approval, &proof, proof_text, &changed, None, &[]).unwrap_err();
         assert!(error.contains("suite mismatch"), "{error}");
+    }
+
+    #[test]
+    fn approval_accepts_previous_key() {
+        let problem = bad_problem();
+        let source = "test \"old\" { @@assert 1 == 1, \"ok\"; }\ntest \"regression\" { @@assert 2 + 2 == 4, \"ok\"; }\nfn main() -> int { 1 }";
+        let (program, diagnostics) = analyze_source(source);
+        assert!(!diagnostics.has_errors());
+        let hashes = test_hashes(source, &program.unwrap());
+        let suite = suite_hash(&hashes);
+        let proof = proof_for(&problem, source);
+        let proof_text = "fi-proof-v1\n";
+        let old_key = "old-ci-key-0123456789abcdef";
+        let new_key = "new-ci-key-0123456789abcdef";
+        let approval_text = approval_for(&proof, proof_text, &suite, old_key, "ci");
+        let approval = parse_approval(&approval_text).unwrap();
+        let error =
+            verify_approval(&approval, &proof, proof_text, &suite, Some(new_key), &[]).unwrap_err();
+        assert!(error.contains("MAC mismatch"), "{error}");
+        assert!(verify_approval(
+            &approval,
+            &proof,
+            proof_text,
+            &suite,
+            Some(new_key),
+            &[old_key.to_string()]
+        )
+        .is_ok());
     }
 
     #[test]
