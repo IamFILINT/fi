@@ -2,7 +2,7 @@
 
 **Languages:** [English](README.md) · [Русский](README.ru.md) · [中文](README.zh.md) · [فارسی](README.fa.md) · [العربية](README.ar.md)
 
-Fi is an experimental programming language built for machine-generated code.
+Fi is an experimental systems programming language with an explicit, regular design. Its current implementation also explores tools for reliable machine-generated programs.
 
 Current release: `0.5.8`. See [CHANGELOG.md](CHANGELOG.md) for release notes.
 
@@ -10,7 +10,7 @@ The usual approach teaches models to write human-oriented languages. Fi takes th
 opposite route: a small, regular, fully explicit language whose rules make the
 common mistakes of language models impossible to express silently.
 
-## Design rules
+## Design principles
 
 1. **No implicit conversions.** `int` and `float` never mix without a cast.
 2. **No null, no partial functions.** Every value is total; errors are values.
@@ -36,12 +36,22 @@ common mistakes of language models impossible to express silently.
     the compiler revalidates the repaired source and toolchain. With `FI_ENFORCE_KEY`
     configured, CI writes/verifies a hidden approval.
 
-## Pipeline
+## How Fi compiles and runs a program
 
+Fi has one shared front end and three execution paths:
+
+```text
+Fi source -> lexer -> parser -> type checker -> typed bytecode (FIBC)
+                                                   /      |      \
+                                                  VM   Cranelift  LLVM
+                                               default    JIT     AOT
 ```
-source -> lexer -> parser -> AST -> type/effect/shape check -> typed IR -> bytecode ─┬─→ VM (default)
-                                                                                └─→ Cranelift JIT (--jit, integer/bool/float/string/record/bytes)
-```
+
+- **VM (default):** runs Fi bytecode and currently supports the broadest set of language features.
+- **Cranelift JIT:** compiles supported code to machine code while the program runs. Use `fi run --jit` or `fi exec --jit`. Unsupported operations fall back to the VM.
+- **LLVM AOT:** compiles supported code ahead of time into a native executable. Use `fi build --backend llvm`. Building requires LLVM 14 development files and a C compiler for linking.
+
+The three paths do not yet support exactly the same features. Some JIT operations are currently Unix-only; agent, prompt, and tensor features still use the VM path.
 
 ## Quick start
 
