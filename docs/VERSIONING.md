@@ -6,7 +6,7 @@
 >
 > Current release line: **0.5.8** (workspace/package version in `Cargo.toml`).
 > Version model: **SemVer `MAJOR.MINOR.PATCH`**, starting from `0.0.0`.
-> Last updated: 2026-12-31.
+> Last updated: 2027-01-01.
 
 ## 1. Versioning Policy
 
@@ -269,7 +269,7 @@ are TBD; versions are planning targets.
 | 0.5.0 | Human-first enforcement | `--proof` UX, readable problem/proof files, hidden CI approval, migration policy | stable error-code mapping/aliases; no silent downgrade |
 | 0.6.0 | Evidence/ledger | stronger evidence binding, audit ledger, verifier extensibility design | new/extended enforcement diagnostics, versioned schemas |
 | 0.7.0 | Agent containment/crypto ops | deny/allow protocol, key rotation/multi-key, policy hooks | explicit auth/policy failure codes |
-| 0.8.0 | Native compiler MVP | native backend for small libs/CLI subset | new native/codegen/runtime diagnostic classes |
+| 0.8.0 | Systems compiler expansion | broaden native backend coverage and toolchain support | new native/codegen/runtime diagnostic classes |
 | 0.9.0 | Systems model MVP | ownership/borrow, C ABI MVP, systems stdlib core | memory/FFI safety diagnostics |
 | 1.0.0 | Stable contract | stable syntax/spec/diagnostic/format contracts for v1 scope | compatibility/deprecation policy enforced |
 
