@@ -4,7 +4,7 @@
 >
 > Related: [ENFORCEMENT_PLAN.md](ENFORCEMENT_PLAN.md) is the source of truth for the **current enforcement subsystem** (As-Is implementation and roadmap). [VERSIONING.md](VERSIONING.md) maps every feature/diagnostic/format to versions from `0.0.0` onward. Future enforcement changes must align with this vision.
 >
-> Last updated: 2026-12-01
+> Last updated: 2026-12-31
 
 ## 1. North Star
 
@@ -148,13 +148,14 @@ Fi keeps agent strengths, but they are **not** the primary language identity.
   - or optional language extensions.
 - Any agent feature that enters core syntax must be small, explicit, and deterministic.
 
-## 9. Migration Path from Current Fi
+## 9. Current Implementation and Migration Path
 
-Current Fi (v0.4.0) is an experimental VM/compiler with agent-first syntax. This vision is a major redesign.
+Current Fi (v0.5.8) is an experimental compiler and language with a bytecode VM, a Cranelift JIT path, and an LLVM AOT path. Several agent-oriented features are already implemented. This vision describes the longer-term systems-language direction, not the current feature set.
 
 - Keep: explicitness, no implicit conversion, no null, machine-readable diagnostics, fail-closed enforcement.
-- Re-evaluate: VM-first execution, agent keywords in core syntax, current `.fi` syntax.
-- Add: native backend, ownership/borrow, C ABI, systems stdlib, package/build model.
+- Re-evaluate: the long-term role of the VM, agent-related syntax in the core language, and the current `.fi` syntax.
+- In progress or partly implemented: native compilation through Cranelift JIT and LLVM AOT, C ABI interop, and Python interop.
+- Still to design and implement: a complete ownership/borrow model, a systems standard library, and a mature package/build workflow.
 
 ## 10. Decisions Made (Owner)
 

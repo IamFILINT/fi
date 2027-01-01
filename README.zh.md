@@ -2,35 +2,44 @@
 
 **语言：** [English](README.md) · [Русский](README.ru.md) · [中文](README.zh.md) · [فارسی](README.fa.md) · [العربية](README.ar.md)
 
-Fi 是一种为机器生成代码而构建的实验性编程语言。
+Fi 是一门实验性的系统编程语言，设计强调清晰、明确和可预测。当前版本也在探索如何更可靠地检查机器生成的程序。
 
-当前版本：`0.5.8`。发布说明见 [CHANGELOG.md](CHANGELOG.md)。
+**当前版本：`0.5.8`。** 版本变化请参阅 [CHANGELOG.md](CHANGELOG.md)。
 
-通常的做法是教模型写人类导向的语言。Fi 走相反的路：一种小巧、规则、完全显式的语言，其规则使得语言模型常见的错误无法被静默表达。
+## Fi 想解决什么问题？
 
-## 设计规则
+Fi 希望让程序行为更容易理解、检查和复现。
 
-1. **无隐式转换。** `int` 和 `float` 永不混合，除非显式转换。
-2. **无 null，无部分函数。** 每个值都是全的；错误是值。
-3. **类型化效果。** I/O 和模型调用必须在函数上声明。
-4. **形状检查的张量。** 张量维度参与类型检查。
-5. **确定性 host API。** 模型调用可复现；agent 轨迹显式。
-6. **机器可读诊断。** 每个错误都有稳定的 `E####` 代码、源码范围和建议修复。
-7. **验证式生成。** `assert`、`check` 和 `ask` 约束将模型输出保持在声明的边界内。
-8. **源码级测试。** `test` 块和 `fi test` 使生成的程序可自验证。
-9. **类型化结构化输出。** `record`、`schema` 和 `ask_as` 使模型结果成为具名记录而非未检查的字符串。
-10. **可组合的提示词。** 纯 `prompt` 声明和可追踪的 `chain` 块使提示词工作流显式且可复现。
-11. **基于指标的优化。** `optimize` 块用源码级测试指标为提示词候选打分。
-12. **类型化工具调用。** `tool`、`tools(...)` 和 `ask_tool(...)` 使 agent 的工具使用确定性、纯函数化且返回类型检查。
-13. **Fail-closed enforcement。** `fi enforce` 将诊断转为可读问题，要求通过回归测试，并且只有在编译器重新验证修复后的源码和 toolchain 后才接受密封的证明。配置 `FI_ENFORCE_KEY` 时，CI 写入/验证隐藏的批准。
+- 不进行隐式数值转换；`int` 和 `float` 之间的转换必须明确写出。
+- 语言中没有 `null`；缺失值和错误需要通过明确的类型和值来表达。
+- I/O 和模型调用等副作用必须在函数声明中说明。
+- Tensor 的维度会参与类型检查。
+- 每个错误都有稳定的错误代码、源码位置和修复建议。
+- 可以直接在源码中编写测试，并使用 `fi test` 运行。
+- `record` 和 `schema` 用于定义带类型的结构化数据。
+- Prompt 工作流和工具调用都有明确、可检查的声明。
+- `fi enforce` 可以要求先修复错误、通过回归测试并验证修复证明，才接受修复结果。
 
-## 流水线
+以上是当前已经实现的功能。Fi 的长期系统编程目标见 [docs/VISION.md](docs/VISION.md)，请不要把规划中的目标当成已经完成的功能。
 
+## Fi 如何编译和运行程序？
+
+Fi 使用同一套前端处理源代码，之后可以通过三种路径执行：
+
+```text
+Fi 源代码 -> lexer -> parser -> type checker -> bytecode (FIBC)
+                                                   /      |      \\
+                                                  VM   Cranelift   LLVM
+                                                 默认     JIT      AOT
 ```
-source -> lexer -> parser -> AST -> type/effect/shape check -> typed IR -> bytecode ─┬─→ VM (默认)
-                                                                                └─→ Cranelift JIT (--jit, integer/bool/float/string/record/bytes)
-```
 
+- **VM（默认）：** 执行 Fi 字节码，目前支持的语言功能最广。
+- **Cranelift JIT：** 在运行时把受支持的代码编译成机器码。使用 `fi run --jit` 或 `fi exec --jit`；不支持的操作会交给 VM。
+- **LLVM AOT：** 在运行前编译受支持的代码，并生成原生可执行文件。使用 `fi build --backend llvm`。构建需要 LLVM 14 开发文件和用于链接的 C 编译器。
+
+三条路径目前支持的功能并不完全相同。部分 JIT 操作仅支持 Unix；agent、prompt 和 tensor 功能仍通过 VM 执行。
+
+## 快速开始
 ## 快速开始
 
 ```fi
