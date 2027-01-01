@@ -127,7 +127,9 @@ Other notable test-heavy areas include `std/` (718 files, 316 test files) and `p
 - Fi VM source was read in full at the refreshed branch. Chapter 15 records the static audit and newly confirmed semantic/robustness findings. The source test module was read but no test command was run.
 - Blood dev advanced to c36ec4587dc838f9a89a657fc2cf1d967a7ba63e. The recursive tree now contains 9,481 blobs, 312 documentation/text files and 8,403 selected source/config files under the inventory suffix filter. This is inventory, not a complete source review.
 
-- JIT and LLVM source files were fully read at the refreshed 0.6.7 source commit. Chapter 17 records the backend matrix and semantic mismatches; source-test counts are not test-pass evidence.\n\n## 8. Evidence and limitations
+- JIT and LLVM source files were fully read at the refreshed 0.6.7 source commit. Chapter 17 records the backend matrix and semantic mismatches; source-test counts are not test-pass evidence.
+
+## 8. Evidence and limitations
 
 - Fi's CI runs formatting, Clippy with warnings denied, workspace tests, release build, version check, end-to-end examples, C/Python interop checks, source tests, standalone build, LLVM AOT checks and other targeted cases. Read the current workflow before relying on this summary.
 - Blood's AGENTS.md directs contributors to the skill, style and invariants docs; its compiler workflow requires focused tests, area check/lint, development compiler build and finish gates. Blood's exact local commands depend on its installed toolchain and environment.
