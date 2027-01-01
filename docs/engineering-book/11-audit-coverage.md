@@ -13,13 +13,14 @@
 | FI-AUD-004 | VM | every opcode, stack, frames, runtime errors | complete fi-vm/src/lib.rs read at Fi 0.6.7 commit 9b787ff; all opcode match arms, frames, stack, arithmetic, tensors, bytes, builtins, FFI/Python worker and embedded tests reviewed; chapter 15 findings; tests not executed | static source pass complete; runtime verification open |
 | FI-AUD-005 | JIT | opcode lowering, ABI, allocation, fallback | complete fi-jit source read at 0.6.7; 85 embedded tests read; chapter 17; no test execution or dynamic differential run | static source pass complete; runtime verification open |
 | FI-AUD-006 | LLVM | opcode lowering, ABI, layout, link, failure | complete fi-llvm source read at 0.6.7; 35 embedded tests read; chapter 17; no test execution or dynamic differential run | static source pass complete; runtime verification open |
-| FI-AUD-007 | CLI | command parsing, exit codes, file I/O | selected command paths inspected | partial |
-| FI-AUD-008 | Enforcement | artifacts, hashes, HMAC, ledger, filesystem safety | plan and selected implementation inspected | partial |
-| FI-AUD-009 | Diagnostics | all codes, spans, catalogue drift | diagnostic structure/catalog sample inspected | partial |
+| FI-AUD-007 | CLI | command parsing, exit codes, file I/O | complete fi-cli/src/lib.rs read; 14 embedded tests read; chapter 18; no test execution | static source pass complete; runtime verification open |
+| FI-AUD-008 | Enforcement | artifacts, hashes, HMAC, ledger, filesystem safety | complete fi-cli/src/enforce.rs read; 8 embedded tests read; chapter 18; no security audit/test execution | static source pass complete; security verification open |
+| FI-AUD-009 | Diagnostics | all codes, spans, catalogue drift | complete diagnostics and SHA/HMAC source read; catalogue test and 6 crypto tests read; chapter 18; not executed or independently audited | static source pass complete; verification open |
 | FI-AUD-010 | Examples/tests | all fixtures and test coverage | tree and CI workflow inventoried; 0.6.7 ownership example/CI step reviewed; no test execution in this audit | partial |
 | FI-AUD-011 | Docs | all 14 docs and translations consistency | English/Persian README and core docs inspected; full long-document and translation consistency pass remains | partial |
 | FI-AUD-012 | M4 mutable locals | AST/parser/typeck/codegen/CI and boundary semantics | Fi 0.6.7 diff and current source reviewed; chapter 16; tests not executed | static slice audit complete; runtime verification open |
 | FI-AUD-013 | Native backends | JIT/LLVM opcode lowering, ABI, arithmetic and parity | complete JIT and LLVM source files read; 85/35 embedded tests read; chapter 17; no execution | static source pass complete; runtime/differential verification open |
+| FI-AUD-014 | Codegen/IR/CLI/enforcement/diagnostics | lowering, wire boundary, CLI dispatch, approval and diagnostics | complete codegen, IR, CLI, enforcement, diagnostics and SHA/HMAC files read; chapters 12 and 18; tests not executed | static source pass complete; runtime/security verification open |
 
 ## Blood
 
