@@ -1,15 +1,15 @@
 # 01 — Repository-wide audit snapshot
 
 **Class:** evidence register  
-**Status:** initial verified inventory; subsystem deep audits are tracked below  
+**Status:** refreshed repository inventory; subsystem deep audits are tracked below  
 **Date:** 2027-01-01
 
 ## 1. Exact repository snapshots
 
 | Project | Ref | Commit/tree SHA | Declared state |
 |---|---|---|---|
-| Fi | `IamFILINT/fi@main` | `cb1d5e8d010918f84f51b16d7706d92bf71840c5` | 0.6.6 |
-| Blood | `anomalyco/blood@dev` | `bd25adb0432497f75b149fffc51cdf4a0126e939` | early pre-alpha |
+| Fi | `IamFILINT/fi@main` | `9b787ff916860bdec5c8cbe72953e9c98e69adc1` | 0.6.7 |
+| Blood | `anomalyco/blood@dev` | `c36ec4587dc838f9a89a657fc2cf1d967a7ba63e` | early pre-alpha |
 
 ## 2. Inventory counts
 
@@ -17,9 +17,9 @@ Counts below are from GitHub's recursive tree at the exact SHAs above. "Docs" me
 
 | Metric | Fi | Blood |
 |---|---:|---:|
-| All tree blobs | 61 | 9,479 |
+| All tree blobs | 62 | 9,481 |
 | Documentation/text files | 14 | 312 |
-| Selected source/config files | 31 | 8,387 |
+| Selected source/config files | 31 | 8,403 |
 | Language implementation | Rust workspace | Self-hosting Blood compiler |
 | Test concentration | Rust crate tests, CI, examples | Large in-tree compiler and std test suites |
 
@@ -109,9 +109,9 @@ Other notable test-heavy areas include `std/` (718 files, 316 test files) and `p
 
 | Area | Inventory | Docs read | Core source inspected | Tests inspected | Status |
 |---|---|---|---|---|---|
-| Fi current language | yes | yes, current spec | lexer/parser/typeck/AST samples | CI and examples | partial deep audit |
-| Fi bytecode and VM | yes | yes | IR, codec, codegen and VM entry paths | CI coverage sample | partial deep audit |
-| Fi JIT and LLVM | yes | yes | crate manifests and backend entry/source samples | CI matrix sample | partial deep audit |
+| Fi current language | yes | yes, current spec 0.6.7 | lexer/parser/typeck/AST; mutable-local change diff and example | embedded tests/CI configured; not executed | partial deep audit |
+| Fi bytecode and VM | yes | yes | complete fi-vm source file, IR codec and codegen paths | embedded VM tests read; not executed | full static VM pass; dynamic verification open |
+| Fi JIT and LLVM | yes | yes | manifests and selected backend source/CI evidence | test inventory/CI config | partial deep audit |
 | Fi enforcement | yes | yes | CLI/enforcement source sample | CI and changelog | partial deep audit |
 | Blood syntax | yes | guide and syntax README | AST/parser architecture sample | tree and test counts | partial deep audit |
 | Blood ownership | yes | normative spec and guide | CFG, ownership flow/check/plan, diagnostics samples | test counts and named examples | partial deep audit |
@@ -121,7 +121,13 @@ Other notable test-heavy areas include `std/` (718 files, 316 test files) and `p
 | Blood package ecosystem | yes | package guide and README | not full package-by-package source audit | package tree | inventory/docs-led |
 | Blood tools/apps/UI/crypto/TLS | yes | selected docs | not fully audited | not fully audited | inventory only |
 
-## 7. Evidence and limitations
+## 7. Refreshed 0.6.7 / Blood dev observations
+
+- Fi main advanced three commits beyond the 0.6.6 audit baseline and is now 0.6.7. The merge adds mutable local bindings, simple assignment statements, type-checker mutability metadata, Store-based lowering, a dedicated example and a CI step covering VM/JIT/LLVM AOT plus immutable-assignment rejection.
+- Fi VM source was read in full at the refreshed branch. Chapter 15 records the static audit and newly confirmed semantic/robustness findings. The source test module was read but no test command was run.
+- Blood dev advanced to c36ec4587dc838f9a89a657fc2cf1d967a7ba63e. The recursive tree now contains 9,481 blobs, 312 documentation/text files and 8,403 selected source/config files under the inventory suffix filter. This is inventory, not a complete source review.
+
+## 8. Evidence and limitations
 
 - Fi's CI runs formatting, Clippy with warnings denied, workspace tests, release build, version check, end-to-end examples, C/Python interop checks, source tests, standalone build, LLVM AOT checks and other targeted cases. Read the current workflow before relying on this summary.
 - Blood's AGENTS.md directs contributors to the skill, style and invariants docs; its compiler workflow requires focused tests, area check/lint, development compiler build and finish gates. Blood's exact local commands depend on its installed toolchain and environment.
@@ -129,7 +135,7 @@ Other notable test-heavy areas include `std/` (718 files, 316 test files) and `p
 - The Blood benchmark README and WASM docs describe methodology; their published figures are not comparable to Fi's Fibonacci microbenchmark.
 - The snapshot may change immediately after this date. All implementation packages must pin a refreshed baseline.
 
-## 8. Audit closure criteria
+## 9. Audit closure criteria
 
 This audit is closed only when every relevant directory has:
 - a current owner and dependency map;
