@@ -347,9 +347,12 @@ pub fn run_cli() -> u8 {
                         format!("{} is required in trusted mode", enforce::KEY_ENV),
                     );
                 };
-                let text = enforce::approval_for(&proof, &proof_text, &suite_hash, key, &key_id);
-                if let Err(e) = enforce::write_approval(&approval_path, &text) {
-                    return enforcement_failure(json, "E0706", e);
+                if !approval_path.exists() {
+                    return enforcement_failure(
+                        json,
+                        "E0706",
+                        "trusted mode requires an existing approval; run with FI_ENFORCE_KEY to create it",
+                    );
                 }
                 match enforce::read_approval(&approval_path).and_then(|a| {
                     enforce::verify_approval(&a, &proof, &proof_text, &suite_hash, Some(key))
