@@ -167,6 +167,24 @@ Severity:
 
 **Required resolution:** preserve the explicit trusted-code boundary and require OS-level isolation for hostile code.
 
+### FI-CG-001 — Slot allocation can saturate and alias
+**Severity:** P1  
+**Evidence:** codegen uses a u16 slot counter and saturating_add. No explicit front-end limit for simultaneously allocated slots was found. After u16::MAX, further allocation returns the same slot. Chapter 18.
+
+**Required resolution:** checked limit and source diagnostic.
+
+### FI-CG-002 — Call argument count narrows to u16
+**Severity:** P1  
+**Evidence:** codegen casts args.len() to u16 for Op::Call without a checked bound. Chapter 18.
+
+**Required resolution:** reject excess arguments before encoding.
+
+### FI-CLI-001 — JIT fallback reporting is unreachable in the run path
+**Severity:** P1  
+**Evidence:** the JIT attempt is gated by !trace, but compilation failure is reported only if trace. Unsupported programs skip JIT and run VM without a notice. Chapter 18.
+
+**Required resolution:** expose actual backend selection and test fallback paths.
+
 ### FI-BE-001 — LLVM AOT integer division lacks VM/JIT failure guards
 **Severity:** P1  
 **Evidence:** VM returns R0005 for division by zero and R0014 for i64::MIN / -1. JIT emits explicit guards. LLVM AOT lowers integer division/remainder directly to signed LLVM division/remainder without equivalent checks. Chapter 17.
