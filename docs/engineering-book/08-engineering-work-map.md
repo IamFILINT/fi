@@ -42,6 +42,7 @@ These are research-only and do not change compiler behavior:
 - **AUD-FI-005:** audit CLI, enforcement, C ABI and Python bridge trust boundaries.
 - **AUD-FI-006:** complete static VM source audit, record runtime semantic gaps and bytecode-verifier requirements. **Static pass complete:** see [chapter 15](15-vm-runtime-audit.md); test execution, fuzzing and dynamic backend comparisons remain open.
 - **AUD-FI-007:** audit the Fi 0.6.7 mutable-local M4 slice across AST/parser/type checker/codegen/CI. **Static slice pass complete:** see [chapter 16](16-fi-067-mutable-locals.md); runtime verification remains open.
+- **AUD-FI-008:** read the complete JIT and LLVM source files, compare opcode coverage and identify semantic drift. **Static source pass complete:** see [chapter 17](17-native-backend-audit.md); test execution and dynamic differential verification remain open.
 - **AUD-BLOOD-001:** inspect full compiler stage dependency graph and canonical owners.
 - **AUD-BLOOD-002:** inspect ownership flow/plan/live/check algorithms and all relevant tests.
 - **AUD-BLOOD-003:** inspect BIR/prover structural, domain and ownership verification.
