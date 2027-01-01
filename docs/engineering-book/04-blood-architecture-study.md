@@ -1,10 +1,12 @@
 # 04 — Blood architecture study
 
 **Class:** comparative technical reference  
-**Baseline:** `anomalyco/blood@bd25adb0432497f75b149fffc51cdf4a0126e939`  
-**Status:** deep study of compiler architecture, ownership, BIR verification, build workflow and selected runtime/ecosystem contracts; not a claim that all 312 docs and 8,387 selected source/config files have been individually reviewed.
+**Refreshed tree baseline:** `anomalyco/blood@c36ec4587dc838f9a89a657fc2cf1d967a7ba63e` (dev). Detailed source observations were initially gathered against the earlier baseline and remain subject to revalidation where Blood files changed.  
+**Status:** deep study of compiler architecture, ownership, BIR verification, build workflow and selected runtime/ecosystem contracts; not a claim that all 312 docs and 8,403 selected source/config files have been individually reviewed.
 
 ## 1. Project status and scope
+
+The recursive tree was refreshed at c36ec4587dc838f9a89a657fc2cf1d967a7ba63e: 9,481 blobs, 312 documentation/text files and 8,403 files matching the selected source/config suffix filter. This is a refreshed inventory, not evidence that every file was read. The architecture study remains selective; the open areas are listed in the audit coverage ledger.
 
 Blood describes itself as a general-purpose systems language compiling to native code and WebAssembly. Its README explicitly says it is early pre-alpha and will change substantially, with no backward compatibility before 1.0.
 
