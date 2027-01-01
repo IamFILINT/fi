@@ -5,17 +5,19 @@
 
 ## 1. Product identity
 
-Fi 0.6.6 is a compact experimental language with a VM-centered execution model, deterministic agent/prompt/tool operations, tensor support, typed effects, source tests and enforcement. Blood is a broad general-purpose systems language with a self-hosting compiler, ownership, services, concurrency, native/WASM targets, packages and extensive tooling.
+Fi 0.6.7 begins the M4 ownership roadmap with mutable local bindings and simple assignment. This is a small language feature, not an ownership or memory-safety system. Chapter 16 contains the source-level audit.
+
+Fi 0.6.7 is a compact experimental language with a VM-centered execution model, deterministic agent/prompt/tool operations, tensor support, typed effects, source tests and enforcement. Blood is a broad general-purpose systems language with a self-hosting compiler, ownership, services, concurrency, native/WASM targets, packages and extensive tooling.
 
 The target is not to clone Blood's codebase. The target is to decide which systems-language capabilities Fi needs, then design them consistently with Fi's identity and preserve the existing agent/enforcement work.
 
 ## 2. Capability matrix
 
-| Capability | Fi 0.6.6 evidence | Blood evidence | Fi status |
+| Capability | Fi 0.6.7 evidence | Blood evidence | Fi status |
 |---|---|---|---|
 | Lexer/parser/AST | present, Rust crates | canonical self-hosted syntax subsystem | implemented, small surface |
 | Static typing | primitives, records, tensors, effects, selected inference | generics, traits, richer type checking | partial |
-| Ownership/borrowing | no full static model | inferred-origin place/loan analysis | not implemented |
+| Ownership/borrowing | mutable local bindings only (0.6.7); no references/borrow checker | inferred-origin place/loan analysis | first binding-mutability slice implemented; ownership/borrowing not implemented |
 | CFG | no canonical semantic CFG documented | explicit CFG used by own/lower | not implemented as equivalent subsystem |
 | Typed SSA/BIR | FIBC stack bytecode | typed BIR with CFG/SSA/proof metadata | not implemented |
 | Proof verification | no general IR prover | layered structural/domain/ownership verifier | not implemented |
