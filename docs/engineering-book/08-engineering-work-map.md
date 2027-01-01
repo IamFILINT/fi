@@ -1,0 +1,112 @@
+# 08 — Engineering work map
+
+**Class:** planning and dependency map  
+**Status:** proposed order; not a release promise.
+
+This map orders specification and audit work. It does not authorize implementation of features whose design decisions remain open.
+
+## 1. Workstreams
+
+| ID | Workstream | Main outcome | Must precede |
+|---|---|---|---|
+| AUD-01 | Fi baseline deep audit | source/API/test/backend inventory | all code packages |
+| AUD-02 | Blood systems audit | validated reference patterns and limits | design proposals |
+| SPEC-01 | Syntax decision | accepted grammar and compatibility path | parser work |
+| SPEC-02 | Type system decision | accepted type rules and inference limits | type checker expansion |
+| SPEC-03 | IR decision | canonical CFG/IR/backend contract | compiler architecture work |
+| SPEC-04 | Ownership decision | complete memory and borrow semantics | ownership implementation |
+| SPEC-05 | Error/effect decision | failure/effect/capability semantics | runtime/FFI/concurrency |
+| SPEC-06 | Runtime memory decision | allocation, drop, string/buffer and region rules | native memory work |
+| SPEC-07 | Backend decision | target layout and support/fallback policy | backend expansion |
+| SPEC-08 | Module/package decision | module graph and package resolution | ecosystem work |
+| SPEC-09 | Concurrency decision | tasks, cancellation, sharing and failure | concurrency implementation |
+| IMPL-01 | Compiler correctness | diagnostics, IR validation and deterministic behavior | systems feature waves |
+| IMPL-02 | IR/CFG foundation | accepted canonical intermediate representation | ownership/prover |
+| IMPL-03 | Ownership foundation | place/loan/dataflow implementation | safe native runtime |
+| IMPL-04 | Type-system expansion | generics/enums/traits/patterns as accepted | language completeness |
+| IMPL-05 | Runtime and backends | memory model and backend parity | portability |
+| IMPL-06 | Standard library | tiered core library | ecosystem |
+| IMPL-07 | Modules and packages | reproducible project builds | third-party ecosystem |
+| IMPL-08 | Tooling | LSP/debugger/profiler/formatter | developer adoption |
+| IMPL-09 | Concurrency | structured concurrency and sync | parallel workloads |
+| IMPL-10 | Self-hosting | compiler built with Fi | bootstrap/release maturity |
+
+## 2. Immediate audit packages
+
+These are research-only and do not change compiler behavior:
+
+- **AUD-FI-001:** inventory all Fi crates, public symbols, cross-crate dependencies and tests.
+- **AUD-FI-002:** trace lexer → parser → AST → type checker → codegen with source spans and diagnostic ownership.
+- **AUD-FI-003:** enumerate every FIBC opcode, encoding, decoder validation, VM semantics and test.
+- **AUD-FI-004:** build opcode-by-backend coverage matrix and identify silent JIT fallback cases.
+- **AUD-FI-005:** audit CLI, enforcement, C ABI and Python bridge trust boundaries.
+- **AUD-BLOOD-001:** inspect full compiler stage dependency graph and canonical owners.
+- **AUD-BLOOD-002:** inspect ownership flow/plan/live/check algorithms and all relevant tests.
+- **AUD-BLOOD-003:** inspect BIR/prover structural, domain and ownership verification.
+- **AUD-BLOOD-004:** inspect codegen layout, ABI, LLVM/native/WASM lowering and targets.
+- **AUD-BLOOD-005:** inspect query/store, package capability policy, runtime memory and concurrency.
+- **AUD-BLOOD-006:** inspect tools, diagnostics, LSP, lint/rewrite and release/CI governance.
+
+Each audit package must return path-level evidence and unknowns. These packages may run in parallel only where read-only.
+
+## 3. Design dependency graph
+
+```text
+Current baseline audit
+       |
+       +--> Syntax decision ----------------------> Parser/formatter
+       |
+       +--> Type system decision -----------------> Type checker
+       |
+       +--> IR decision --> CFG/typed IR ----------> Verifier
+       |                         |                    |
+       |                         +--> Ownership ------+
+       |                         |                    |
+       |                         +--> Optimization ---+
+       |
+       +--> Memory model --> Runtime/layout/drop --> VM/JIT/LLVM/WASM
+       |
+       +--> Effects/errors --> FFI/host/concurrency
+       |
+       +--> Module/package --> build graph/lockfile
+       |
+       +--> Standard library/tooling/self-hosting
+```
+
+The graph is conceptual. Exact dependencies must be refined in each accepted chapter.
+
+## 4. Implementation wave gates
+
+### Gate A — baseline truth
+No undocumented assumption about current code, tests or backend support remains.
+
+### Gate B — semantic decisions
+All language-visible decisions are accepted and versioned.
+
+### Gate C — architecture contract
+IR, module owners, data structures, APIs and trust boundaries are fixed.
+
+### Gate D — implementation packages
+Each package has algorithm, exact files, test matrix, resource budget and stop conditions.
+
+### Gate E — parallel implementation
+File ownership is disjoint; shared interfaces are already merged.
+
+### Gate F — integration
+Focused tests, full relevant tests, lint/format, differential tests and scope review pass.
+
+### Gate G — release
+Compatibility, migration, docs, changelog, target matrix and release notes are complete.
+
+## 5. Do not start these yet
+
+Until their respective decisions are accepted, agents must not:
+- replace brace syntax with indentation syntax;
+- add raw pointers or borrow syntax;
+- add generics/traits/enums by copying Blood syntax;
+- replace FIBC or introduce a second IR;
+- add an ownership checker;
+- change the VM/JIT fallback policy;
+- implement real model providers inside core language/runtime;
+- introduce package manager or self-hosting architecture;
+- claim full backend parity or production-grade memory safety.
