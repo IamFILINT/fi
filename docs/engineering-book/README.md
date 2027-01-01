@@ -22,6 +22,7 @@ This book is the single engineering authority for Fi design and implementation. 
 11. Use the [feature chapter template](10-feature-chapter-template.md) for every new specification.
 12. Track deep-audit closure in the [audit coverage ledger](11-audit-coverage.md).
 13. Read the [FIBC v3 codec and VM boundary audit](12-fibc-format-audit.md).
+14. Read the [front-end source audit](13-front-end-audit.md).
 
 ## Authority
 
