@@ -95,7 +95,7 @@ Its agent instructions require reading the skill and architecture invariants bef
 
 ### 3.3 Blood documentation set located
 
-The inspected tree contained 31 Markdown documentation files in the selected root/docs paths, including:
+The inspected tree contained **302 Markdown-family files across the entire Blood repository**. The core root/docs subset examined for this first pass contains 31 files, including:
 - root: `README.md`, `AGENTS.md`, `CONTRIBUTING.md`;
 - core docs: `docs/README.md`, `blood-defaults.md`, `compiler-workflow.md`, `invariants.md`, `releasing.md`, `style.md`, `targets.md`, `windows-bootstrap.md`;
 - ownership spec: `docs/features/ownership-spec.md`;
