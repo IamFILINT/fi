@@ -167,6 +167,30 @@ Severity:
 
 **Required resolution:** preserve the explicit trusted-code boundary and require OS-level isolation for hostile code.
 
+### FI-BE-001 — LLVM AOT integer division lacks VM/JIT failure guards
+**Severity:** P1  
+**Evidence:** VM returns R0005 for division by zero and R0014 for i64::MIN / -1. JIT emits explicit guards. LLVM AOT lowers integer division/remainder directly to signed LLVM division/remainder without equivalent checks. Chapter 17.
+
+**Required resolution:** align failure behavior and add boundary differential tests.
+
+### FI-BE-002 — LLVM AOT float division/remainder by zero diverges
+**Severity:** P1  
+**Evidence:** VM and JIT reject a zero float divisor; LLVM AOT emits fdiv/frem without an equivalent zero guard. Chapter 17.
+
+**Required resolution:** approve a float-zero contract and implement it identically across backends.
+
+### FI-BE-003 — NaN <= and >= are true across current backends
+**Severity:** P1  
+**Evidence:** VM maps unordered partial_cmp to Equal; JIT and LLVM invert ordered >/< comparisons. This makes <= and >= true for NaN. Chapter 17.
+
+**Required resolution:** approve IEEE-754 comparison behavior and add shared backend tests.
+
+### FI-BE-004 — JIT and LLVM have intentionally different opcode subsets
+**Severity:** OBS  
+**Evidence:** JIT excludes unit constants, Trace, CallPy and tensors; LLVM supports unit constants and treats Trace as a no-op, but does not lower CallPy or tensors. Chapter 17.
+
+**Required resolution:** keep an explicit support matrix and test actual backend execution/fallback.
+
 ### FI-M4-001 — 0.6.7 adds mutable locals only
 **Severity:** OBS  
 **Evidence:** main commit 9b787ff adds let mut, simple identifier assignment, a mutable flag in the AST/type-checker binding, Store-based codegen, an ownership example and CI checks. References, raw pointers and borrow checking remain planned.
