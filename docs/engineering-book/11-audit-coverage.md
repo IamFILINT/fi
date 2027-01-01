@@ -9,8 +9,8 @@
 |---|---|---|---|---|
 | FI-AUD-001 | Workspace | manifests, dependency graph, public APIs | all 11 Cargo manifests inventoried | partial |
 | FI-AUD-002 | Front end | lexer/parser/AST/typeck complete pass | core entry structures inspected; full files/tests not all read | partial |
-| FI-AUD-003 | FIBC | every opcode/codec/verifier/consumer | IR definitions and codec entry inspected | partial |
-| FI-AUD-004 | VM | every opcode, stack, frames, runtime errors | entry path and selected sections inspected | partial |
+| FI-AUD-003 | FIBC | every opcode/codec/verifier/consumer | FIBC v3 encoder/decoder, all opcode tags, Reader/Writer, codec tests and selected VM consumer paths reviewed at `cb1d5e8`; detailed findings in chapter 12; verifier and fuzzing remain unaudited | partial |
+| FI-AUD-004 | VM | every opcode, stack, frames, runtime errors | frame entry, slot access, call/jump handling, instruction limit and selected tensor/index paths reviewed at `cb1d5e8`; full opcode and test audit remains | partial |
 | FI-AUD-005 | JIT | opcode lowering, ABI, allocation, fallback | manifest, benchmark and selected CI/docs inspected | partial |
 | FI-AUD-006 | LLVM | opcode lowering, ABI, layout, link, failure | manifest and CI/docs inspected; full source not read | partial |
 | FI-AUD-007 | CLI | command parsing, exit codes, file I/O | selected command paths inspected | partial |
