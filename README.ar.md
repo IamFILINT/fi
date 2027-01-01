@@ -4,7 +4,7 @@
 
 Fi لغة برمجة تجريبية مبنية للكود المُولَّد آلياً.
 
-الإصدار الحالي: `0.5.8`. ملاحظات الإصدار في [CHANGELOG.md](CHANGELOG.md).
+الإصدار الحالي: `0.5.9`. ملاحظات الإصدار في [CHANGELOG.md](CHANGELOG.md).
 
 النهج المعتاد يُعلّم النماذج كتابة لغات موجهة للبشر. Fi يسلك الطريق المعاكس:
 لغة صغيرة، منتظمة، صريحة تماماً، قواعدها تجعل من المستحيل التعبير بصمت عن
@@ -106,8 +106,8 @@ Fi يُنفّذ bytecode افتراضياً عبر VM مكدس (`fi-vm`). Cranel
 - record structural equality (`==`/`!=`) تُترجم JIT على Unix (حقل بحقل على
   حقول int/float/string/records متداخلة).
 - record literals (`Name { field: expr }`) و field access (`record.field`) تُترجم
-  JIT؛ مقارنة record تعود إلى VM (الذي يقارن records بنيوياً).
-- `main` الذي يُرجع record يعود إلى VM حتى لا يطبع CLI pointer خاماً للـ record.
+  JIT؛ مقارنة record تُترجم JIT.
+- `main` الذي يُرجع record يُترجم JIT ولا يطبع شيئاً، مثل VM و LLVM AOT.
 - `assert` و `check` و indexing للـ bytes (`b[i]`) و slicing للـ bytes (`b[start..end]`)
   تُترجم JIT على Unix؛ فشل `assert` يُبلغ `R0009` وindexing خارج الحدود يُبلغ `R0016`
   مثل VM.

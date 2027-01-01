@@ -4,7 +4,7 @@
 
 Fi is an experimental programming language built for machine-generated code.
 
-Current release: `0.5.8`. See [CHANGELOG.md](CHANGELOG.md) for release notes.
+Current release: `0.5.9`. See [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 The usual approach teaches models to write human-oriented languages. Fi takes the
 opposite route: a small, regular, fully explicit language whose rules make the
@@ -100,7 +100,7 @@ Fi runs bytecode via a stack VM (`fi-vm`) by default. A Cranelift JIT (`fi-jit`)
 - String literals, string concatenation (`+`), and string equality (`==`/`!=`) are JIT-compiled on Unix; string operations fall back to the VM on non-Unix platforms.
 - Record structural equality (`==`/`!=`) is JIT-compiled on Unix (field-by-field over int/float/string/nested record fields).
 - Record literals (`Name { field: expr }`) and field access (`record.field`) are JIT-compiled, including nested records; record equality is JIT-compiled.
-- `main` returning a record falls back to the VM, so the CLI does not print a raw record pointer.
+- `main` returning a record is JIT-compiled and prints nothing, matching the VM and LLVM AOT.
 - `assert`, `check`, bytes indexing (`b[i]`), and bytes slicing (`b[start..end]`) are JIT-compiled on Unix; `assert` failures report `R0009` and out-of-bounds indexing reports `R0016`, matching the VM.
 - Bytes literals, concatenation (`+`), equality (`==`/`!=`), lexicographic ordering (`<`, `<=`, `>`, `>=`), `bytes_len`, `str_to_bytes`, and `bytes_to_str` are JIT-compiled on Unix; bytes operations fall back to the VM on non-Unix platforms.
 - Direct function calls are JIT-compiled; recursion works.
@@ -130,7 +130,7 @@ An LLVM AOT backend (`fi-llvm`) provides ahead-of-time native builds:
 | `fi-codegen` | AST to bytecode |
 | `fi-vm` | register-free stack VM and host builtins |
 | `fi-jit` | Cranelift JIT fast path for integer/bool/float/string/record/bytes programs |
-| `fi-llvm` | LLVM AOT native backend for integer/bool/float/string/bytes/unit programs |
+| `fi-llvm` | LLVM AOT native backend for integer/bool/float/string/bytes/unit/record programs |
 | `fi-cli` | `fi check / test / enforce / optimize / run / build / explain` |
 
 See [docs/VISION.md](docs/VISION.md) for the language/product north-star vision,

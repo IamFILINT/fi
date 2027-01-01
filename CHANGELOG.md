@@ -6,6 +6,12 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+## [0.5.9] - 2027-01-01
+
+### Changed
+
+- `fi run --jit` and `fi exec --jit` now run a record-returning `main` on the JIT and print nothing, matching the VM and LLVM AOT. The 0.5.5 VM fallback for this case is removed.
+
 ## [0.5.8] - 2026-12-31
 
 ### Added
