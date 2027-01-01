@@ -1,6 +1,6 @@
 # Fi Enforcement Plan
 
-> **Status:** Current implementation reference for Fi 0.5.8.
+> **Status:** Current implementation reference for Fi 0.5.9.
 >
 > This document separates the enforcement behavior that exists in the repository
 > from work that remains on the roadmap. Update it alongside enforcement code,

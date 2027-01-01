@@ -503,7 +503,7 @@ pub fn run_cli() -> u8 {
             let Ok(source) = fs::read_to_string(&path) else {
                 return fail(format!("cannot read `{}`", path));
             };
-            let (program, syntax_program, diagnostics) = analyze(&source);
+            let (program, _syntax_program, diagnostics) = analyze(&source);
             report(&diagnostics, &source, &path);
             if !diagnostics.is_empty() {
                 return 1;
@@ -511,31 +511,21 @@ pub fn run_cli() -> u8 {
             let Some(program) = program else {
                 return 1;
             };
-            let syntax_program = syntax_program.unwrap();
-            let main_returns_record = syntax_program
-                .functions
-                .iter()
-                .find(|f| f.name.name == "main")
-                .map(|f| matches!(f.ret.kind, fi_syntax::TypeKind::Named(_)))
-                .unwrap_or(false);
-            if jit_flag
-                && !trace
-                && !trace_jsonl
-                && !stream
-                && is_jittable(&program)
-                && !main_returns_record
-            {
+            if jit_flag && !trace && !trace_jsonl && !stream && is_jittable(&program) {
                 let jit_options = JitOptions {
                     allow_ffi: args.iter().any(|arg| arg == "--allow-ffi"),
                     ffi_allowed_libs: flag_values(&args, "--allow-ffi-lib"),
                 };
                 match Jit::compile_with_options(&program, &jit_options) {
-                    Ok(mut engine) if !engine.main_returns_record() => {
-                        let result = engine.run_main_value();
-                        println!("{}", result);
+                    Ok(mut engine) => {
+                        if engine.main_returns_record() {
+                            engine.run_main();
+                        } else {
+                            let result = engine.run_main_value();
+                            println!("{}", result);
+                        }
                         return 0;
                     }
-                    Ok(_) => {}
                     Err(e) => {
                         if trace {
                             eprintln!("fi: jit fallback: {}", e);
@@ -758,12 +748,15 @@ pub fn run_cli() -> u8 {
                     ffi_allowed_libs: flag_values(&args, "--allow-ffi-lib"),
                 };
                 match Jit::compile_with_options(&program, &jit_options) {
-                    Ok(mut engine) if !engine.main_returns_record() => {
-                        let result = engine.run_main_value();
-                        println!("{}", result);
+                    Ok(mut engine) => {
+                        if engine.main_returns_record() {
+                            engine.run_main();
+                        } else {
+                            let result = engine.run_main_value();
+                            println!("{}", result);
+                        }
                         return 0;
                     }
-                    Ok(_) => {}
                     Err(e) => {
                         if trace {
                             eprintln!("fi: jit fallback: {}", e);

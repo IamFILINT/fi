@@ -321,11 +321,15 @@ jobs:
           echo "print=$print_out"
           expected_print=$'42\ntrue\nfalse\n1.5\n4.0\nhi\nbytes[2]{61 62}\n0'
           if [ "$print_out" != "$expected_print" ]; then echo "unexpected jit print output"; exit 1; fi
-          # main returning a record falls back to VM so no raw pointer is printed
+          # record-returning main runs on the JIT and prints nothing
           printf 'record Point { x: int }\nfn main() -> Point { Point { x: 42 } }\n' > "$tmp/record_main.fi"
           record_out="$(cargo run --quiet --release -p fi-cli -- run --jit "$tmp/record_main.fi")"
           echo "record_main=$record_out"
           if [ -n "$record_out" ]; then echo "unexpected record-main jit output"; exit 1; fi
+          cargo run --quiet --release -p fi-cli -- build -o "$tmp/record_main.fib" "$tmp/record_main.fi"
+          record_exec_out="$(cargo run --quiet --release -p fi-cli -- exec --jit "$tmp/record_main.fib")"
+          echo "record_main_exec=$record_exec_out"
+          if [ -n "$record_exec_out" ]; then echo "unexpected record-main jit exec output"; exit 1; fi
           rm -rf "$tmp"
       - name: JIT benchmark smoke
         run: |

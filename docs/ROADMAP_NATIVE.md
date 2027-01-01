@@ -1,6 +1,6 @@
 # Fi Native Compiler Roadmap
 
-> Current implementation status aligned to Fi 0.5.8 (2027-01-01). This roadmap describes implemented backend slices and the remaining work; it is not a claim of full backend parity.
+> Current implementation status aligned to Fi 0.5.9 (2027-01-01). This roadmap describes implemented backend slices and the remaining work; it is not a claim of full backend parity.
 
 ## Current state: VM, Cranelift JIT, and LLVM AOT
 
@@ -28,10 +28,10 @@ Fi has a shared front end and three execution/build paths. The VM (`fi-vm`) is t
 - Float remainder (`%`) compiles natively via libm `fmod` on Unix, matching VM semantics (zero-divisor trap, sign of dividend); falls back to VM on non-Unix or if libm is unavailable.
 - String concatenation (`+`) and equality (`==`/`!=`) compile natively via `malloc`-allocated `{len, data}` structs on Unix; fall back to VM on non-Unix.
 - Record structural equality (`==`/`!=`) compiles natively by comparing fields one-by-one on Unix (int/float/string/nested record fields).
-- `main` returning a record compiles natively on Unix (malloc-allocated pointer returned), but `fi run/exec --jit` fall back to the VM for it so the CLI does not print a raw pointer (0.5.5).
+- `main` returning a record compiles natively on Unix (malloc-allocated pointer returned); `fi run/exec --jit` run it on the JIT and print nothing (0.5.9), like the VM and LLVM AOT.
 - Bytes literals (`b"..."`), concatenation (`+`), equality (`==`/`!=`), lexicographic ordering (`<`, `<=`, `>`, `>=`), `bytes_len`, `str_to_bytes`, and `bytes_to_str` compile natively on Unix, sharing the `{len, data}` struct layout with strings; fall back to VM on non-Unix.
 - Automatic fallback: `fi run --jit` tries JIT; on unsupported or compilation error, falls back to VM.
-- CI step validates JIT matches VM on arithmetic, if/else, bool and/or, neg/mul, Div/Mod, float arithmetic, calls, string literals/concat/equality, record equality, bytes literals/concat/equality/ordering/`bytes_len`/conversions/index/slice, `assert`/`check`, record-main VM fallback, and bytecode exec round-trip.
+- CI step validates JIT matches VM on arithmetic, if/else, bool and/or, neg/mul, Div/Mod, float arithmetic, calls, string literals/concat/equality, record equality, bytes literals/concat/equality/ordering/`bytes_len`/conversions/index/slice, `assert`/`check`, record-returning `main` (run and exec), and bytecode exec round-trip.
 - Benchmark example (`cargo run --release -p fi-jit --example bench`) compares VM and JIT on recursive integer and float `fib`; CI smoke-runs it.
 
 **Exit criteria:** `fi run --jit` flag works with automatic VM fallback; JIT tests pass in CI.
@@ -40,7 +40,7 @@ Fi has a shared front end and three execution/build paths. The VM (`fi-vm`) is t
 
 - `fi build --backend llvm` produces native object files / executables via LLVM.
 - First slice (`fi-llvm`, Inkwell on LLVM 14): integer/bool/float/string/bytes/unit arithmetic and concatenation, comparisons and bytes ordering, bytes indexing/slicing, control flow, direct calls, `print`, the `str_to_bytes`/`bytes_to_str`/`bytes_len` builtins, `assert`, and `check` trace output compile to a native executable through LLVM object emission plus the system linker. CI builds and runs `examples/hello.fi` natively.
-- Records: record literals (`Name { field: expr, ... }`), field access (`record.field`), nested record fields, structural equality (`==`/`!=`), and records as function parameters/returns are supported across VM, Cranelift JIT, and LLVM AOT. LLVM AOT types field values for every supported operation, and a record-returning `main` prints nothing (CLI `--jit` falls back to the VM so it does not print a raw pointer).
+- Records: record literals (`Name { field: expr, ... }`), field access (`record.field`), nested record fields, structural equality (`==`/`!=`), and records as function parameters/returns are supported across VM, Cranelift JIT, and LLVM AOT. LLVM AOT types field values for every supported operation, and a record-returning `main` prints nothing in the VM, JIT, and LLVM AOT paths.
 - Supports the documented primitive and record operations and a subset of function/control-flow operations. This is not full language parity: agent/prompt operations and tensor execution are not part of the current LLVM AOT slice.
 - Extern C calls are supported across the VM, Cranelift JIT, and LLVM AOT backends: `int`/`float`/`bool`/`unit` results and `int`/`float`/`bool` parameters use the same ABI, and `fi run`/`fi exec`/`fi build --backend llvm` honor `--allow-ffi` and `--allow-ffi-lib` gating.
 - CI validates VM, JIT, and AOT extern C execution against a Rust cdylib fixture, including deny-by-default and library allowlist failures.
