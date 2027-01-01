@@ -6,6 +6,41 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+## [0.5.8] - 2026-12-31
+
+### Added
+
+- LLVM AOT (`fi-llvm`) now tracks record schemas and field types. Record field access returns the real field type, so string/float/bool fields work in `print`, arithmetic, and comparisons.
+- LLVM AOT now compiles structural record equality (`==`/`!=`) field-by-field, including nested record fields and string/float/bool/int fields.
+- LLVM AOT now passes and returns records as `i64` bits consistently (previously record parameters used a pointer signature).
+
+### Fixed
+
+- A native LLVM executable whose `main` returns a record no longer prints the raw pointer value. It runs `main` and prints nothing, like the VM.
+
+## [0.5.7] - 2026-12-31
+
+### Added
+
+- Cranelift JIT (`fi-jit`) now compiles `print` on Unix for `int`, `float`, `bool`, `str`, and `bytes` arguments. Output formatting matches the VM (`bytes[2]{61 62}`, `4.0`, `true`/`false`). The JIT now tracks `bool` separately from `int` in its type inference so boolean arguments print as `true`/`false`.
+
+## [0.5.6] - 2026-12-31
+
+### Added
+
+- Nested records: a record field may now use another declared record as its type (including forward references). Recursive record types (direct or mutual) are rejected with `E0309`. VM, Cranelift JIT, and record display support nested record values.
+- Cranelift JIT (`fi-jit`) now compiles structural equality (`==`/`!=`) for records with nested record fields, comparing each nested record field-by-field.
+
+## [0.5.5] - 2026-12-31
+
+### Added
+
+- Cranelift JIT (`fi-jit`) now compiles `assert`, `check`, bytes indexing (`b[i]`), and bytes slicing (`b[start..end]`) natively on Unix. `assert` failures report `R0009` and print the message; out-of-bounds indexing reports `R0016`, matching the VM.
+
+### Changed
+
+- `fi run --jit` and `fi exec --jit` fall back to the VM when `main` returns a record. Previously the JIT returned a malloc pointer and the CLI printed it as an integer. (0.5.4's "VM fallback removed" is reversed.)
+
 ## [0.5.4] - 2026-12-12
 
 ### Added

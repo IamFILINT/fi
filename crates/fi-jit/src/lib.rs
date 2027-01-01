@@ -220,10 +220,147 @@ extern "C" fn jit_bytes_cmp(a: *const FiStr, b: *const FiStr) -> i64 {
     }
 }
 
+static ASSERT_MSGS: std::sync::OnceLock<std::sync::Mutex<Vec<&'static [u8]>>> =
+    std::sync::OnceLock::new();
+
+fn assert_message_index(message: &str) -> i64 {
+    let registry = ASSERT_MSGS.get_or_init(|| std::sync::Mutex::new(Vec::new()));
+    let mut guard = registry.lock().expect("assert message registry");
+    let bytes = message.as_bytes();
+    if let Some(pos) = guard.iter().position(|m| *m == bytes) {
+        return pos as i64;
+    }
+    let leaked: &'static [u8] = Box::leak(bytes.to_vec().into_boxed_slice());
+    guard.push(leaked);
+    (guard.len() - 1) as i64
+}
+
+fn jit_runtime_fail(code: &str, message: &str) -> ! {
+    eprintln!("error[{}]: {}", code, message);
+    std::process::exit(1);
+}
+
+fn assert_failure_message(condition: i64, message_index: i64) -> Option<String> {
+    if condition != 0 {
+        return None;
+    }
+    let registry = ASSERT_MSGS.get_or_init(|| std::sync::Mutex::new(Vec::new()));
+    let guard = registry.lock().expect("assert message registry");
+    Some(
+        guard
+            .get(message_index as usize)
+            .map(|bytes| String::from_utf8_lossy(bytes).into_owned())
+            .unwrap_or_else(|| "assertion failed".to_string()),
+    )
+}
+
+extern "C" fn jit_assert(condition: i64, message_index: i64) {
+    if let Some(message) = assert_failure_message(condition, message_index) {
+        jit_runtime_fail("R0009", &message);
+    }
+}
+
+fn bytes_index_value(bytes: &[u8], index: i64) -> Option<u8> {
+    if index < 0 || index >= bytes.len() as i64 {
+        None
+    } else {
+        Some(bytes[index as usize])
+    }
+}
+
+extern "C" fn jit_bytes_index(bytes: *const FiStr, index: i64) -> i64 {
+    unsafe {
+        let bytes = &*bytes;
+        let slice = if bytes.len > 0 {
+            std::slice::from_raw_parts(bytes.data, bytes.len as usize)
+        } else {
+            &[]
+        };
+        match bytes_index_value(slice, index) {
+            Some(value) => i64::from(value),
+            None => jit_runtime_fail("R0016", "index out of bounds"),
+        }
+    }
+}
+
+fn slice_bounds(len: i64, start: i64, end: i64) -> (usize, usize) {
+    let start_idx = start.clamp(0, len);
+    let end_idx = end.clamp(0, len);
+    let slice_len = if end_idx > start_idx {
+        end_idx - start_idx
+    } else {
+        0
+    };
+    (start_idx as usize, slice_len as usize)
+}
+
+extern "C" fn jit_bytes_slice(bytes: *const FiStr, start: i64, end: i64) -> *mut FiStr {
+    unsafe {
+        let bytes = &*bytes;
+        let (start_idx, len) = slice_bounds(bytes.len, start, end);
+        let data = if len > 0 {
+            bytes.data.add(start_idx)
+        } else {
+            std::ptr::null()
+        };
+        alloc_str(data, len as i64)
+    }
+}
+
+fn format_float(value: f64) -> String {
+    if value.fract() == 0.0 {
+        format!("{:.1}", value)
+    } else {
+        value.to_string()
+    }
+}
+
+fn format_bytes(bytes: &[u8]) -> String {
+    format!(
+        "bytes[{}]{{{}}}",
+        bytes.len(),
+        bytes
+            .iter()
+            .map(|byte| format!("{:02x}", byte))
+            .collect::<Vec<_>>()
+            .join(" ")
+    )
+}
+
+unsafe fn fi_str_bytes<'a>(s: *const FiStr) -> &'a [u8] {
+    let s = &*s;
+    if s.len > 0 {
+        std::slice::from_raw_parts(s.data, s.len as usize)
+    } else {
+        &[]
+    }
+}
+
+extern "C" fn jit_print_int(value: i64) {
+    println!("{}", value);
+}
+
+extern "C" fn jit_print_float(bits: i64) {
+    println!("{}", format_float(f64::from_bits(bits as u64)));
+}
+
+extern "C" fn jit_print_bool(value: i64) {
+    println!("{}", value != 0);
+}
+
+extern "C" fn jit_print_str(s: *const FiStr) {
+    println!("{}", String::from_utf8_lossy(unsafe { fi_str_bytes(s) }));
+}
+
+extern "C" fn jit_print_bytes(s: *const FiStr) {
+    println!("{}", format_bytes(unsafe { fi_str_bytes(s) }));
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Ty {
     Unknown,
     Int,
+    Bool,
     Float,
     Str,
     Bytes,
@@ -358,6 +495,10 @@ fn is_op_supported(op: &Op) -> bool {
             | Op::MakeRecord { .. }
             | Op::GetField(_)
             | Op::Ret
+            | Op::Assert { .. }
+            | Op::Check { .. }
+            | Op::Index
+            | Op::Slice
     )
 }
 
@@ -386,6 +527,10 @@ fn stack_pops(op: &Op) -> usize {
         Op::Call { argc, .. } => *argc as usize,
         Op::CallExtern { args, .. } => args.len(),
         Op::Ret => 1,
+        Op::Assert { .. } => 1,
+        Op::Check { .. } => 1,
+        Op::Index => 2,
+        Op::Slice => 3,
         _ => 0,
     }
 }
@@ -411,6 +556,10 @@ fn stack_pushes(op: &Op) -> usize {
         Op::MakeRecord { .. } | Op::GetField(_) => 1,
         Op::Jump(_) | Op::JumpIfFalse(_) | Op::Ret => 0,
         Op::Call { .. } | Op::CallExtern { .. } => 1,
+        Op::Assert { .. } => 0,
+        Op::Check { .. } => 0,
+        Op::Index => 1,
+        Op::Slice => 1,
         _ => 0,
     }
 }
@@ -474,6 +623,10 @@ fn merge_ty(a: Ty, b: Ty) -> Result<Ty, JitError> {
     match (a, b) {
         (Ty::Unknown, other) | (other, Ty::Unknown) => Ok(other),
         (Ty::Int, Ty::Int) => Ok(Ty::Int),
+        (Ty::Bool, Ty::Bool) => Ok(Ty::Bool),
+        (Ty::Bool, _) | (_, Ty::Bool) => Err(JitError::UnsupportedOp(
+            "mixed bool and non-bool types".to_string(),
+        )),
         (Ty::Float, Ty::Float) => Ok(Ty::Float),
         (Ty::Str, Ty::Str) => Ok(Ty::Str),
         (Ty::Bytes, Ty::Bytes) => Ok(Ty::Bytes),
@@ -504,6 +657,7 @@ struct FuncTypes {
     str_ops: BTreeSet<usize>,
     bytes_ops: BTreeSet<usize>,
     record_eq_ops: BTreeMap<usize, u32>,
+    print_ops: BTreeMap<usize, Ty>,
 }
 
 struct SimResult {
@@ -516,6 +670,7 @@ struct SimResult {
 struct TypeInfo {
     funcs: BTreeMap<String, FuncTypes>,
     main_float: bool,
+    main_record: bool,
     record_access: BTreeMap<String, BTreeMap<usize, (u32, usize)>>,
     record_fields: Vec<Vec<Ty>>,
 }
@@ -564,6 +719,7 @@ fn simulate_function(
     let mut str_ops = base.str_ops.clone();
     let mut bytes_ops = base.bytes_ops.clone();
     let mut record_eq_ops: BTreeMap<usize, u32> = base.record_eq_ops.clone();
+    let mut print_ops: BTreeMap<usize, Ty> = base.print_ops.clone();
     let mut callee_params: BTreeMap<String, Vec<Ty>> = BTreeMap::new();
     let mut record_field_updates: BTreeMap<u32, Vec<Ty>> = BTreeMap::new();
     let mut record_access: BTreeMap<usize, (u32, usize)> = BTreeMap::new();
@@ -607,7 +763,8 @@ fn simulate_function(
             }
 
             match op {
-                Op::Push(IrValue::Int(_)) | Op::Push(IrValue::Bool(_)) => stack.push(Ty::Int),
+                Op::Push(IrValue::Int(_)) => stack.push(Ty::Int),
+                Op::Push(IrValue::Bool(_)) => stack.push(Ty::Bool),
                 Op::Push(IrValue::Float(_)) => stack.push(Ty::Float),
                 Op::Push(IrValue::Str(_)) => stack.push(Ty::Str),
                 Op::Push(IrValue::Bytes(_)) => stack.push(Ty::Bytes),
@@ -678,15 +835,15 @@ fn simulate_function(
                 }
                 Op::Not => {
                     let t = stack.pop().ok_or(JitError::StackUnderflow(ip))?;
-                    merge_ty(t, Ty::Int)?;
-                    stack.push(Ty::Int);
+                    merge_ty(t, Ty::Bool)?;
+                    stack.push(Ty::Bool);
                 }
                 Op::And | Op::Or => {
                     let rhs = stack.pop().ok_or(JitError::StackUnderflow(ip))?;
                     let lhs = stack.pop().ok_or(JitError::StackUnderflow(ip))?;
-                    merge_ty(lhs, Ty::Int)?;
-                    merge_ty(rhs, Ty::Int)?;
-                    stack.push(Ty::Int);
+                    merge_ty(lhs, Ty::Bool)?;
+                    merge_ty(rhs, Ty::Bool)?;
+                    stack.push(Ty::Bool);
                 }
                 Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge => {
                     let rhs = stack.pop().ok_or(JitError::StackUnderflow(ip))?;
@@ -695,7 +852,7 @@ fn simulate_function(
                     if let Ty::Record(idx) = merged {
                         if matches!(op, Op::Eq | Op::Ne) {
                             record_eq_ops.insert(ip, idx);
-                            stack.push(Ty::Int);
+                            stack.push(Ty::Bool);
                             continue;
                         } else {
                             return Err(JitError::UnsupportedOp(
@@ -718,7 +875,7 @@ fn simulate_function(
                             changed = true;
                         }
                     }
-                    stack.push(Ty::Int);
+                    stack.push(Ty::Bool);
                 }
                 Op::Jump(target) => {
                     merge_into(&mut entry, *target, &stack, &mut changed)?;
@@ -726,7 +883,7 @@ fn simulate_function(
                 }
                 Op::JumpIfFalse(target) => {
                     let cond = stack.pop().ok_or(JitError::StackUnderflow(ip))?;
-                    merge_ty(cond, Ty::Int)?;
+                    merge_ty(cond, Ty::Bool)?;
                     merge_into(&mut entry, *target, &stack, &mut changed)?;
                 }
                 Op::Call { name, argc } => {
@@ -735,7 +892,27 @@ fn simulate_function(
                         args.push(stack.pop().ok_or(JitError::StackUnderflow(ip))?);
                     }
                     args.reverse();
-                    if name == "bytes_len" && *argc == 1 {
+                    if name == "print" {
+                        if *argc != 1 {
+                            return Err(JitError::UnsupportedOp(
+                                "print expects 1 argument".to_string(),
+                            ));
+                        }
+                        let arg_ty = args[0];
+                        if !matches!(
+                            arg_ty,
+                            Ty::Int | Ty::Bool | Ty::Float | Ty::Str | Ty::Bytes | Ty::Unknown
+                        ) {
+                            return Err(JitError::UnsupportedOp(format!(
+                                "print of {:?} not supported in JIT",
+                                arg_ty
+                            )));
+                        }
+                        if print_ops.insert(ip, arg_ty) != Some(arg_ty) {
+                            changed = true;
+                        }
+                        stack.push(Ty::Int);
+                    } else if name == "bytes_len" && *argc == 1 {
                         merge_ty(args[0], Ty::Bytes)?;
                         stack.push(Ty::Int);
                     } else if name == "str_to_bytes" && *argc == 1 {
@@ -831,6 +1008,7 @@ fn simulate_function(
                     for (t, arg_ty) in args.iter().zip(arg_tys) {
                         let expected = match arg_ty {
                             fi_ir::ExternType::Float => Ty::Float,
+                            fi_ir::ExternType::Bool => Ty::Bool,
                             _ => Ty::Int,
                         };
                         let merged = merge_ty(*t, expected)?;
@@ -840,8 +1018,33 @@ fn simulate_function(
                     }
                     stack.push(match ret {
                         fi_ir::ExternType::Float => Ty::Float,
+                        fi_ir::ExternType::Bool => Ty::Bool,
                         _ => Ty::Int,
                     });
+                }
+                Op::Assert { .. } => {
+                    let cond = stack.pop().ok_or(JitError::StackUnderflow(ip))?;
+                    merge_ty(cond, Ty::Bool)?;
+                }
+                Op::Check { .. } => {
+                    let cond = stack.pop().ok_or(JitError::StackUnderflow(ip))?;
+                    merge_ty(cond, Ty::Bool)?;
+                }
+                Op::Index => {
+                    let index = stack.pop().ok_or(JitError::StackUnderflow(ip))?;
+                    let bytes = stack.pop().ok_or(JitError::StackUnderflow(ip))?;
+                    merge_ty(index, Ty::Int)?;
+                    merge_ty(bytes, Ty::Bytes)?;
+                    stack.push(Ty::Int);
+                }
+                Op::Slice => {
+                    let end = stack.pop().ok_or(JitError::StackUnderflow(ip))?;
+                    let start = stack.pop().ok_or(JitError::StackUnderflow(ip))?;
+                    let bytes = stack.pop().ok_or(JitError::StackUnderflow(ip))?;
+                    merge_ty(start, Ty::Int)?;
+                    merge_ty(end, Ty::Int)?;
+                    merge_ty(bytes, Ty::Bytes)?;
+                    stack.push(Ty::Bytes);
                 }
                 Op::Ret => {
                     let t = stack.pop().ok_or(JitError::StackUnderflow(ip))?;
@@ -878,6 +1081,7 @@ fn simulate_function(
             str_ops,
             bytes_ops,
             record_eq_ops,
+            print_ops,
         },
         callee_params,
         record_fields: record_field_updates,
@@ -905,6 +1109,7 @@ fn infer_types(program: &Program) -> Result<TypeInfo, JitError> {
                 str_ops: BTreeSet::new(),
                 bytes_ops: BTreeSet::new(),
                 record_eq_ops: BTreeMap::new(),
+                print_ops: BTreeMap::new(),
             },
         );
     }
@@ -968,6 +1173,7 @@ fn infer_types(program: &Program) -> Result<TypeInfo, JitError> {
     }
 
     let main_float = matches!(infos.get("main"), Some(info) if info.ret == Ty::Float);
+    let main_record = matches!(infos.get("main"), Some(info) if matches!(info.ret, Ty::Record(_)));
 
     let mut funcs: BTreeMap<String, FuncTypes> = BTreeMap::new();
     for (name, mut info) in infos {
@@ -985,6 +1191,7 @@ fn infer_types(program: &Program) -> Result<TypeInfo, JitError> {
     Ok(TypeInfo {
         funcs,
         main_float,
+        main_record,
         record_access: all_record_access,
         record_fields,
     })
@@ -997,6 +1204,14 @@ struct StrRefs {
     constant: Option<FuncRef>,
     bytes_const: Option<FuncRef>,
     bytes_cmp: Option<FuncRef>,
+    assert: Option<FuncRef>,
+    bytes_index: Option<FuncRef>,
+    bytes_slice: Option<FuncRef>,
+    print_int: Option<FuncRef>,
+    print_float: Option<FuncRef>,
+    print_bool: Option<FuncRef>,
+    print_str: Option<FuncRef>,
+    print_bytes: Option<FuncRef>,
 }
 
 struct Translator<'a> {
@@ -1013,6 +1228,7 @@ struct Translator<'a> {
     bytes_ops: BTreeSet<usize>,
     record_access: BTreeMap<usize, (u32, usize)>,
     record_eq_ops: BTreeMap<usize, u32>,
+    print_ops: BTreeMap<usize, Ty>,
     record_fields: Vec<Vec<Ty>>,
     var_map: BTreeMap<u16, Variable>,
     stack_vars: Vec<Variable>,
@@ -1038,6 +1254,7 @@ impl<'a> Translator<'a> {
         bytes_ops: BTreeSet<usize>,
         record_access: BTreeMap<usize, (u32, usize)>,
         record_eq_ops: BTreeMap<usize, u32>,
+        print_ops: BTreeMap<usize, Ty>,
         record_fields: Vec<Vec<Ty>>,
     ) -> Self {
         Self {
@@ -1054,6 +1271,7 @@ impl<'a> Translator<'a> {
             bytes_ops,
             record_access,
             record_eq_ops,
+            print_ops,
             record_fields,
             var_map: BTreeMap::new(),
             stack_vars: Vec::new(),
@@ -1286,7 +1504,13 @@ impl<'a> Translator<'a> {
                 }
                 Op::And => self.int_binop(|b, a, c| b.ins().band(a, c))?,
                 Op::Or => self.int_binop(|b, a, c| b.ins().bor(a, c))?,
-                Op::Call { name, argc } => self.compile_call(name, *argc)?,
+                Op::Call { name, argc } => {
+                    if name == "print" {
+                        self.compile_print(*argc)?;
+                    } else {
+                        self.compile_call(name, *argc)?;
+                    }
+                }
                 Op::MakeRecord { name: _, fields } => {
                     let malloc_ref = self.malloc_ref.ok_or_else(|| {
                         JitError::UnsupportedOp("malloc not available".to_string())
@@ -1330,6 +1554,39 @@ impl<'a> Translator<'a> {
                     ret,
                     ..
                 } => self.compile_call_extern(symbol, arg_tys, ret)?,
+                Op::Assert { message } => {
+                    let cond = self.pop_stack()?;
+                    let index = assert_message_index(message);
+                    let index_val = self.builder.ins().iconst(types::I64, index);
+                    let fref = self.str_refs.assert.ok_or_else(|| {
+                        JitError::UnsupportedOp("assert not supported".to_string())
+                    })?;
+                    self.builder.ins().call(fref, &[cond, index_val]);
+                }
+                Op::Check { .. } => {
+                    self.pop_stack()?;
+                }
+                Op::Index => {
+                    let index = self.pop_stack()?;
+                    let bytes = self.pop_stack()?;
+                    let fref = self.str_refs.bytes_index.ok_or_else(|| {
+                        JitError::UnsupportedOp("bytes index not supported".to_string())
+                    })?;
+                    let call = self.builder.ins().call(fref, &[bytes, index]);
+                    let val = self.builder.inst_results(call)[0];
+                    self.push_stack(val)?;
+                }
+                Op::Slice => {
+                    let end = self.pop_stack()?;
+                    let start = self.pop_stack()?;
+                    let bytes = self.pop_stack()?;
+                    let fref = self.str_refs.bytes_slice.ok_or_else(|| {
+                        JitError::UnsupportedOp("bytes slice not supported".to_string())
+                    })?;
+                    let call = self.builder.ins().call(fref, &[bytes, start, end]);
+                    let val = self.builder.inst_results(call)[0];
+                    self.push_stack(val)?;
+                }
                 Op::Jump(target) => {
                     let block = self.get_block(*target);
                     self.builder.ins().jump(block, &[]);
@@ -1568,14 +1825,38 @@ impl<'a> Translator<'a> {
             .get(&self.current_ip)
             .copied()
             .ok_or_else(|| JitError::UnsupportedOp("missing record comparison info".to_string()))?;
+
+        let rhs = self.pop_stack()?;
+        let lhs = self.pop_stack()?;
+
+        let mut active = BTreeSet::new();
+        let mut result = self.record_eq_fields(lhs, rhs, record_idx, &mut active)?;
+
+        if negate {
+            let zero = self.builder.ins().icmp_imm_s(IntCC::Equal, result, 0);
+            result = self.builder.ins().uextend(types::I64, zero);
+        }
+
+        self.push_stack(result)
+    }
+
+    fn record_eq_fields(
+        &mut self,
+        lhs: Value,
+        rhs: Value,
+        record_idx: u32,
+        active: &mut BTreeSet<u32>,
+    ) -> Result<Value, JitError> {
+        if !active.insert(record_idx) {
+            return Err(JitError::UnsupportedOp(
+                "recursive record comparison not supported".to_string(),
+            ));
+        }
         let fields = self
             .record_fields
             .get(record_idx as usize)
             .cloned()
             .ok_or_else(|| JitError::UnsupportedOp("unknown record type".to_string()))?;
-
-        let rhs = self.pop_stack()?;
-        let lhs = self.pop_stack()?;
 
         let mut result = self.builder.ins().iconst(types::I64, 1);
 
@@ -1597,17 +1878,18 @@ impl<'a> Translator<'a> {
                     let cmp = self.builder.ins().fcmp(FloatCC::Equal, l, r);
                     self.builder.ins().uextend(types::I64, cmp)
                 }
-                Ty::Str => {
+                Ty::Str | Ty::Bytes => {
                     let eq_ref = self.str_refs.eq.ok_or_else(|| {
                         JitError::UnsupportedOp("string equality not supported".to_string())
                     })?;
                     let call = self.builder.ins().call(eq_ref, &[lhs_val, rhs_val]);
                     self.builder.inst_results(call)[0]
                 }
-                Ty::Int => {
+                Ty::Int | Ty::Bool => {
                     let cmp = self.builder.ins().icmp(IntCC::Equal, lhs_val, rhs_val);
                     self.builder.ins().uextend(types::I64, cmp)
                 }
+                Ty::Record(nested) => self.record_eq_fields(lhs_val, rhs_val, *nested, active)?,
                 _ => {
                     return Err(JitError::UnsupportedOp(format!(
                         "record field type {:?} not comparable in JIT",
@@ -1618,12 +1900,39 @@ impl<'a> Translator<'a> {
             result = self.builder.ins().band(result, field_eq_i64);
         }
 
-        if negate {
-            let zero = self.builder.ins().icmp_imm_s(IntCC::Equal, result, 0);
-            result = self.builder.ins().uextend(types::I64, zero);
-        }
+        active.remove(&record_idx);
+        Ok(result)
+    }
 
-        self.push_stack(result)
+    fn compile_print(&mut self, argc: u16) -> Result<(), JitError> {
+        if argc != 1 {
+            return Err(JitError::UnsupportedOp(
+                "print expects 1 argument".to_string(),
+            ));
+        }
+        let ty = self
+            .print_ops
+            .get(&self.current_ip)
+            .copied()
+            .ok_or_else(|| JitError::UnsupportedOp("missing print type info".to_string()))?;
+        let fref = match ty {
+            Ty::Int => self.str_refs.print_int,
+            Ty::Bool => self.str_refs.print_bool,
+            Ty::Float => self.str_refs.print_float,
+            Ty::Str => self.str_refs.print_str,
+            Ty::Bytes => self.str_refs.print_bytes,
+            _ => {
+                return Err(JitError::UnsupportedOp(format!(
+                    "print of {:?} not supported in JIT",
+                    ty
+                )))
+            }
+        }
+        .ok_or_else(|| JitError::UnsupportedOp("print helper not available".to_string()))?;
+        let arg = self.pop_stack()?;
+        self.builder.ins().call(fref, &[arg]);
+        let unit = self.builder.ins().iconst(types::I64, 0);
+        self.push_stack(unit)
     }
 
     fn compile_call(&mut self, name: &str, argc: u16) -> Result<(), JitError> {
@@ -1732,6 +2041,7 @@ pub struct Jit {
     module: JITModule,
     main_id: cranelift_module::FuncId,
     main_float: bool,
+    main_record: bool,
     #[cfg(unix)]
     _ffi_libs: Vec<ffi::Library>,
 }
@@ -1940,6 +2250,14 @@ impl Jit {
         jit_builder.symbol("jit_str_const".to_string(), jit_str_const as *const u8);
         jit_builder.symbol("jit_bytes_const".to_string(), jit_bytes_const as *const u8);
         jit_builder.symbol("jit_bytes_cmp".to_string(), jit_bytes_cmp as *const u8);
+        jit_builder.symbol("jit_assert".to_string(), jit_assert as *const u8);
+        jit_builder.symbol("jit_bytes_index".to_string(), jit_bytes_index as *const u8);
+        jit_builder.symbol("jit_bytes_slice".to_string(), jit_bytes_slice as *const u8);
+        jit_builder.symbol("jit_print_int".to_string(), jit_print_int as *const u8);
+        jit_builder.symbol("jit_print_float".to_string(), jit_print_float as *const u8);
+        jit_builder.symbol("jit_print_bool".to_string(), jit_print_bool as *const u8);
+        jit_builder.symbol("jit_print_str".to_string(), jit_print_str as *const u8);
+        jit_builder.symbol("jit_print_bytes".to_string(), jit_print_bytes as *const u8);
         let mut module = JITModule::new(jit_builder);
 
         let main_func = program
@@ -2090,6 +2408,56 @@ impl Jit {
             None
         };
 
+        let assert_id = {
+            let mut sig = module.make_signature();
+            sig.params.push(AbiParam::new(types::I64));
+            sig.params.push(AbiParam::new(types::I64));
+            module.declare_function("jit_assert", Linkage::Import, &sig)?
+        };
+
+        let bytes_index_id = {
+            let mut sig = module.make_signature();
+            sig.params.push(AbiParam::new(types::I64));
+            sig.params.push(AbiParam::new(types::I64));
+            sig.returns.push(AbiParam::new(types::I64));
+            module.declare_function("jit_bytes_index", Linkage::Import, &sig)?
+        };
+
+        let bytes_slice_id = {
+            let mut sig = module.make_signature();
+            sig.params.push(AbiParam::new(types::I64));
+            sig.params.push(AbiParam::new(types::I64));
+            sig.params.push(AbiParam::new(types::I64));
+            sig.returns.push(AbiParam::new(types::I64));
+            module.declare_function("jit_bytes_slice", Linkage::Import, &sig)?
+        };
+
+        let print_int_id = {
+            let mut sig = module.make_signature();
+            sig.params.push(AbiParam::new(types::I64));
+            module.declare_function("jit_print_int", Linkage::Import, &sig)?
+        };
+        let print_float_id = {
+            let mut sig = module.make_signature();
+            sig.params.push(AbiParam::new(types::I64));
+            module.declare_function("jit_print_float", Linkage::Import, &sig)?
+        };
+        let print_bool_id = {
+            let mut sig = module.make_signature();
+            sig.params.push(AbiParam::new(types::I64));
+            module.declare_function("jit_print_bool", Linkage::Import, &sig)?
+        };
+        let print_str_id = {
+            let mut sig = module.make_signature();
+            sig.params.push(AbiParam::new(types::I64));
+            module.declare_function("jit_print_str", Linkage::Import, &sig)?
+        };
+        let print_bytes_id = {
+            let mut sig = module.make_signature();
+            sig.params.push(AbiParam::new(types::I64));
+            module.declare_function("jit_print_bytes", Linkage::Import, &sig)?
+        };
+
         let frontend_config = module.target_config();
         for (name, func) in &program.functions {
             let argc = *arities.get(name).unwrap_or(&0);
@@ -2145,6 +2513,10 @@ impl Jit {
                 Some(info) => info.record_eq_ops.clone(),
                 None => BTreeMap::new(),
             };
+            let print_ops = match type_info.funcs.get(name) {
+                Some(info) => info.print_ops.clone(),
+                None => BTreeMap::new(),
+            };
 
             let fmod_ref = match fmod_id {
                 Some(id)
@@ -2184,6 +2556,14 @@ impl Jit {
                 Some(id) => Some(module.declare_func_in_func(id, &mut ctx.func)),
                 None => None,
             };
+            let assert_ref = Some(module.declare_func_in_func(assert_id, &mut ctx.func));
+            let bytes_index_ref = Some(module.declare_func_in_func(bytes_index_id, &mut ctx.func));
+            let bytes_slice_ref = Some(module.declare_func_in_func(bytes_slice_id, &mut ctx.func));
+            let print_int_ref = Some(module.declare_func_in_func(print_int_id, &mut ctx.func));
+            let print_float_ref = Some(module.declare_func_in_func(print_float_id, &mut ctx.func));
+            let print_bool_ref = Some(module.declare_func_in_func(print_bool_id, &mut ctx.func));
+            let print_str_ref = Some(module.declare_func_in_func(print_str_id, &mut ctx.func));
+            let print_bytes_ref = Some(module.declare_func_in_func(print_bytes_id, &mut ctx.func));
 
             let record_access = type_info
                 .record_access
@@ -2197,6 +2577,14 @@ impl Jit {
                 constant: str_const_ref,
                 bytes_const: bytes_const_ref,
                 bytes_cmp: bytes_cmp_ref,
+                assert: assert_ref,
+                bytes_index: bytes_index_ref,
+                bytes_slice: bytes_slice_ref,
+                print_int: print_int_ref,
+                print_float: print_float_ref,
+                print_bool: print_bool_ref,
+                print_str: print_str_ref,
+                print_bytes: print_bytes_ref,
             };
             let mut translator = Translator::new(
                 FunctionBuilder::new(&mut ctx.func, &mut func_ctx),
@@ -2212,6 +2600,7 @@ impl Jit {
                 bytes_ops,
                 record_access,
                 record_eq_ops,
+                print_ops,
                 type_info.record_fields.clone(),
             );
             translator.translate(&func.code)?;
@@ -2228,6 +2617,7 @@ impl Jit {
             module,
             main_id,
             main_float: type_info.main_float,
+            main_record: type_info.main_record,
             #[cfg(unix)]
             _ffi_libs: ffi_libs,
         })
@@ -2235,6 +2625,10 @@ impl Jit {
 
     pub fn main_returns_float(&self) -> bool {
         self.main_float
+    }
+
+    pub fn main_returns_record(&self) -> bool {
+        self.main_record
     }
 
     pub fn run_main(&mut self) -> i64 {
@@ -2975,5 +3369,266 @@ mod tests {
         let mut jit = Jit::compile(&program).unwrap();
         assert_eq!(jit.run_main(), 1);
         assert_eq!(jit.run_main(), run_vm(source));
+    }
+
+    #[test]
+    fn jit_assert_passes() {
+        let source = "fn main() -> int { assert 1 < 2, \"must hold\"; 7 }";
+        let program = compile_source(source);
+        assert!(is_jittable(&program));
+        let mut jit = Jit::compile(&program).unwrap();
+        assert_eq!(jit.run_main(), 7);
+        assert_eq!(jit.run_main(), run_vm(source));
+    }
+
+    #[test]
+    fn jit_check_falls_through() {
+        let source = "fn main() -> int { check 1 > 2, \"soft failure\"; 5 }";
+        let program = compile_source(source);
+        assert!(is_jittable(&program));
+        let mut jit = Jit::compile(&program).unwrap();
+        assert_eq!(jit.run_main(), 5);
+        assert_eq!(jit.run_main(), run_vm(source));
+    }
+
+    #[test]
+    fn jit_bytes_index() {
+        let source = r#"fn main() -> int { let b: bytes = b"abc"; b[1] }"#;
+        let program = compile_source(source);
+        assert!(is_jittable(&program));
+        let mut jit = Jit::compile(&program).unwrap();
+        assert_eq!(jit.run_main(), 98);
+        assert_eq!(jit.run_main(), run_vm(source));
+    }
+
+    #[test]
+    fn jit_bytes_index_computed() {
+        let source = r#"fn main() -> int { let b: bytes = b"fi!"; b[bytes_len(b) - 1] }"#;
+        let program = compile_source(source);
+        assert!(is_jittable(&program));
+        let mut jit = Jit::compile(&program).unwrap();
+        assert_eq!(jit.run_main(), 33);
+        assert_eq!(jit.run_main(), run_vm(source));
+    }
+
+    #[test]
+    fn jit_bytes_index_after_concat() {
+        let source = r#"fn main() -> int { let b: bytes = b"ab" + b"cd"; b[2] }"#;
+        let program = compile_source(source);
+        assert!(is_jittable(&program));
+        let mut jit = Jit::compile(&program).unwrap();
+        assert_eq!(jit.run_main(), 99);
+        assert_eq!(jit.run_main(), run_vm(source));
+    }
+
+    #[test]
+    fn jit_bytes_slice_eq() {
+        let source = r#"fn main() -> int { let b: bytes = b"abcdef"; let s: bytes = b[1..4]; if s == b"bcd" { bytes_len(s) } else { -1 } }"#;
+        let program = compile_source(source);
+        assert!(is_jittable(&program));
+        let mut jit = Jit::compile(&program).unwrap();
+        assert_eq!(jit.run_main(), 3);
+        assert_eq!(jit.run_main(), run_vm(source));
+    }
+
+    #[test]
+    fn jit_bytes_slice_clamped() {
+        let source = r#"fn main() -> int { let b: bytes = b"abc"; if b[-5..100] == b"abc" { 1 } else { 0 } }"#;
+        let program = compile_source(source);
+        assert!(is_jittable(&program));
+        let mut jit = Jit::compile(&program).unwrap();
+        assert_eq!(jit.run_main(), 1);
+        assert_eq!(jit.run_main(), run_vm(source));
+    }
+
+    #[test]
+    fn jit_bytes_slice_empty() {
+        let source =
+            r#"fn main() -> int { let b: bytes = b"abc"; if b[2..2] == b"" { 1 } else { 0 } }"#;
+        let program = compile_source(source);
+        assert!(is_jittable(&program));
+        let mut jit = Jit::compile(&program).unwrap();
+        assert_eq!(jit.run_main(), 1);
+        assert_eq!(jit.run_main(), run_vm(source));
+    }
+
+    #[test]
+    fn jit_bytes_slice_reversed_is_empty() {
+        let source =
+            r#"fn main() -> int { let b: bytes = b"abc"; if b[4..1] == b"" { 1 } else { 0 } }"#;
+        let program = compile_source(source);
+        assert!(is_jittable(&program));
+        let mut jit = Jit::compile(&program).unwrap();
+        assert_eq!(jit.run_main(), 1);
+        assert_eq!(jit.run_main(), run_vm(source));
+    }
+
+    #[test]
+    fn jit_bytes_slice_then_index() {
+        let source =
+            r#"fn main() -> int { let b: bytes = b"abcdef"; let s: bytes = b[1..4]; s[1] }"#;
+        let program = compile_source(source);
+        assert!(is_jittable(&program));
+        let mut jit = Jit::compile(&program).unwrap();
+        assert_eq!(jit.run_main(), 99);
+        assert_eq!(jit.run_main(), run_vm(source));
+    }
+
+    #[test]
+    fn jit_bytes_slice_after_concat() {
+        let source = r#"fn main() -> int { let b: bytes = b"ab" + b"cd"; let s: bytes = b[1..3]; if s == b"bc" { 1 } else { 0 } }"#;
+        let program = compile_source(source);
+        assert!(is_jittable(&program));
+        let mut jit = Jit::compile(&program).unwrap();
+        assert_eq!(jit.run_main(), 1);
+        assert_eq!(jit.run_main(), run_vm(source));
+    }
+
+    #[test]
+    fn jit_nested_record_field_access() {
+        let source = "record Inner { x: int, y: int } record Outer { inner: Inner, z: int } fn main() -> int { let o: Outer = Outer { inner: Inner { x: 1, y: 2 }, z: 3 }; o.inner.x + o.inner.y + o.z }";
+        let program = compile_source(source);
+        assert!(is_jittable(&program));
+        let mut jit = Jit::compile(&program).unwrap();
+        assert_eq!(jit.run_main(), 6);
+        assert_eq!(jit.run_main(), run_vm(source));
+    }
+
+    #[test]
+    fn jit_nested_record_equality_equal() {
+        let source = "record Inner { x: int, y: int } record Outer { inner: Inner, z: int } fn main() -> int { let a: Outer = Outer { inner: Inner { x: 1, y: 2 }, z: 3 }; let b: Outer = Outer { inner: Inner { x: 1, y: 2 }, z: 3 }; if a == b { 1 } else { 0 } }";
+        let program = compile_source(source);
+        assert!(is_jittable(&program));
+        let mut jit = Jit::compile(&program).unwrap();
+        assert_eq!(jit.run_main(), 1);
+        assert_eq!(jit.run_main(), run_vm(source));
+    }
+
+    #[test]
+    fn jit_nested_record_equality_different_inner_field() {
+        let source = "record Inner { x: int, y: int } record Outer { inner: Inner, z: int } fn main() -> int { let a: Outer = Outer { inner: Inner { x: 1, y: 2 }, z: 3 }; let b: Outer = Outer { inner: Inner { x: 1, y: 9 }, z: 3 }; if a == b { 1 } else { 0 } }";
+        let program = compile_source(source);
+        assert!(is_jittable(&program));
+        let mut jit = Jit::compile(&program).unwrap();
+        assert_eq!(jit.run_main(), 0);
+        assert_eq!(jit.run_main(), run_vm(source));
+    }
+
+    #[test]
+    fn jit_nested_record_inequality() {
+        let source = "record Inner { label: str, score: float } record Outer { inner: Inner, id: int } fn main() -> int { let a: Outer = Outer { inner: Inner { label: \"fi\", score: 1.5 }, id: 7 }; let b: Outer = Outer { inner: Inner { label: \"fi\", score: 2.5 }, id: 7 }; if a != b { 1 } else { 0 } }";
+        let program = compile_source(source);
+        assert!(is_jittable(&program));
+        let mut jit = Jit::compile(&program).unwrap();
+        assert_eq!(jit.run_main(), 1);
+        assert_eq!(jit.run_main(), run_vm(source));
+    }
+
+    #[test]
+    fn jit_nested_record_cross_fn() {
+        let source = "record Inner { x: int } record Outer { inner: Inner, y: int } fn same(a: Outer, b: Outer) -> bool { a == b } fn main() -> int { let a: Outer = Outer { inner: Inner { x: 5 }, y: 6 }; let b: Outer = Outer { inner: Inner { x: 5 }, y: 6 }; if same(a, b) { 1 } else { 0 } }";
+        let program = compile_source(source);
+        assert!(is_jittable(&program));
+        let mut jit = Jit::compile(&program).unwrap();
+        assert_eq!(jit.run_main(), 1);
+        assert_eq!(jit.run_main(), run_vm(source));
+    }
+
+    #[test]
+    fn jit_record_main_detected() {
+        let source = "record Point { x: int } fn main() -> Point { Point { x: 42 } }";
+        let program = compile_source(source);
+        assert!(is_jittable(&program));
+        let jit = Jit::compile(&program).unwrap();
+        assert!(jit.main_returns_record());
+        let scalar = compile_source("fn main() -> int { 1 }");
+        let jit = Jit::compile(&scalar).unwrap();
+        assert!(!jit.main_returns_record());
+    }
+
+    #[test]
+    fn jit_print_int() {
+        let source = "fn main() -> int effects io { print(42); 9 }";
+        let program = compile_source(source);
+        assert!(is_jittable(&program));
+        let mut jit = Jit::compile(&program).unwrap();
+        assert_eq!(jit.run_main(), 9);
+        assert_eq!(jit.run_main(), run_vm(source));
+    }
+
+    #[test]
+    fn jit_print_bool() {
+        let source = "fn main() -> int effects io { print(true); print(1 > 2); let flag: bool = 1 < 2; print(flag); 9 }";
+        let program = compile_source(source);
+        assert!(is_jittable(&program));
+        let mut jit = Jit::compile(&program).unwrap();
+        assert_eq!(jit.run_main(), 9);
+        assert_eq!(jit.run_main(), run_vm(source));
+    }
+
+    #[test]
+    fn jit_print_float() {
+        let source = "fn main() -> int effects io { print(1.5); print(4.0); 9 }";
+        let program = compile_source(source);
+        assert!(is_jittable(&program));
+        let mut jit = Jit::compile(&program).unwrap();
+        assert_eq!(jit.run_main(), 9);
+        assert_eq!(jit.run_main(), run_vm(source));
+    }
+
+    #[test]
+    fn jit_print_str_and_bytes() {
+        let source =
+            r#"fn main() -> int effects io { print("hi"); print("a" + "b"); print(b"ab"); 9 }"#;
+        let program = compile_source(source);
+        assert!(is_jittable(&program));
+        let mut jit = Jit::compile(&program).unwrap();
+        assert_eq!(jit.run_main(), 9);
+        assert_eq!(jit.run_main(), run_vm(source));
+    }
+
+    #[test]
+    fn jit_print_bool_param() {
+        let source = "fn show(flag: bool) -> int effects io { print(flag); 1 } fn main() -> int effects io { show(false) }";
+        let program = compile_source(source);
+        assert!(is_jittable(&program));
+        let mut jit = Jit::compile(&program).unwrap();
+        assert_eq!(jit.run_main(), 1);
+        assert_eq!(jit.run_main(), run_vm(source));
+    }
+
+    #[test]
+    fn jit_print_format_helpers() {
+        assert_eq!(format_float(4.0), "4.0");
+        assert_eq!(format_float(1.5), "1.5");
+        assert_eq!(format_bytes(b"ab"), "bytes[2]{61 62}");
+        assert_eq!(format_bytes(&[]), "bytes[0]{}");
+        assert_eq!(format_bytes(&[0, 255]), "bytes[2]{00 ff}");
+    }
+
+    #[test]
+    fn jit_assert_failure_message_returns_message() {
+        let index = assert_message_index("boom");
+        assert_eq!(assert_failure_message(1, index), None);
+        assert_eq!(assert_failure_message(0, index), Some("boom".to_string()));
+        assert_eq!(assert_message_index("boom"), index);
+    }
+
+    #[test]
+    fn jit_bytes_index_bounds_check() {
+        assert_eq!(bytes_index_value(b"abc", 0), Some(b'a'));
+        assert_eq!(bytes_index_value(b"abc", 2), Some(b'c'));
+        assert_eq!(bytes_index_value(b"abc", -1), None);
+        assert_eq!(bytes_index_value(b"abc", 3), None);
+        assert_eq!(bytes_index_value(b"", 0), None);
+    }
+
+    #[test]
+    fn jit_slice_bounds_clamp() {
+        assert_eq!(slice_bounds(3, -5, 100), (0, 3));
+        assert_eq!(slice_bounds(6, 1, 4), (1, 3));
+        assert_eq!(slice_bounds(3, 4, 1), (3, 0));
+        assert_eq!(slice_bounds(3, 2, 2), (2, 0));
+        assert_eq!(slice_bounds(3, -1, -2), (0, 0));
     }
 }

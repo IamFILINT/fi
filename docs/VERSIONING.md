@@ -4,9 +4,9 @@
 > diagnostics, formats, CLI behavior, and planned releases. When behavior
 > changes, update this document in the same change.
 >
-> Current release line: **0.5.4** (workspace/package version in `Cargo.toml`).
+> Current release line: **0.5.8** (workspace/package version in `Cargo.toml`).
 > Version model: **SemVer `MAJOR.MINOR.PATCH`**, starting from `0.0.0`.
-> Last updated: 2026-12-09.
+> Last updated: 2026-12-31.
 
 ## 1. Versioning Policy
 
@@ -78,6 +78,10 @@ we still use SemVer intentionally:
 | 0.5.2 | 2026-12-09 | released | JIT record equality: structural `==`/`!=` comparison on Unix (Int/Float/Str fields). |
 | 0.5.3 | 2026-12-09 | released | JIT bytes support: literals, `+` concat, `==`/`!=`, ordering, `bytes_len`, `str_to_bytes`, `bytes_to_str` on Unix. |
 | 0.5.4 | 2026-12-12 | released | JIT `main` returning record: record is malloc-allocated and returned as pointer on Unix; VM fallback removed. |
+| 0.5.5 | 2026-12-31 | released | JIT `assert`, `check`, bytes index, bytes slice on Unix (`R0009`/`R0016` fail-closed); record-returning `main` falls back to VM so no raw pointer is printed. |
+| 0.5.6 | 2026-12-31 | released | Nested record fields (forward references allowed, recursive record types rejected with `E0309`); JIT nested record equality. |
+| 0.5.7 | 2026-12-31 | released | JIT `print` on Unix for int/float/bool/str/bytes with VM-matching output; JIT type inference tracks `bool` separately from `int`. |
+| 0.5.8 | 2026-12-31 | released | LLVM AOT record completeness: typed field access, structural record equality (including nested records), records as parameters/returns, and record-returning `main` prints nothing. |
 | 0.6.0 | TBD | planned | Evidence/verifier strengthening, audit ledger. |
 | 0.7.0 | TBD | planned | Agent containment/protocol, stronger crypto/ops. |
 | 1.0.0 | TBD | target | Stable native/systems-oriented Fi contract after redesign milestones. |
@@ -122,9 +126,13 @@ Status: `Implemented`, `Deferred`, `Planned`, `Removed`, `Changed`.
 | Rust interop without upstream modification | 0.7.0+ | In progress | Phase B MVP on main: `extern "C"` declarations, scalar `dlopen/dlsym` calls, `ffi` effect, `--allow-ffi` capability gate, CI cdylib e2e. No upstream source modification. | `E0801`,`E0802`,`R0101`,`R0102`,`R0103`. |
 | Python interop without upstream modification | 0.8.0+ | Prototype on main | `extern "Python"` scalar module calls (incl. `str`) via persistent subprocess bridge; `py` effect, `--allow-py`, `--allow-py-module` (parent modules cover submodules); no upstream source changes. | `E0801`,`E0802`,`R0101`,`R0102`,`R0103`. |
 | JIT string support | 0.5.1 | Implemented | `fi-jit` compiles string literals, `+` concat, `==`/`!=` on Unix; VM fallback elsewhere. | none new. |
-| JIT record equality | 0.5.2 | Implemented | `fi-jit` compiles record `==`/`!=` field-by-field on Unix (Int/Float/Str); VM fallback for nested records. | none new. |
+| JIT record equality | 0.5.2 | Implemented | `fi-jit` compiles record `==`/`!=` field-by-field on Unix (Int/Float/Str), including nested record fields since 0.5.6. | none new. |
+| Nested record fields | 0.5.6 | Implemented | Record fields may have another declared record as their type (declaration order does not matter); recursive record types fail with `E0309`. | `E0308`, `E0309`. |
+| JIT print | 0.5.7 | Implemented | `fi-jit` compiles `print` on Unix for int/float/bool/str/bytes; output formatting matches the VM. | none new. |
+| LLVM AOT records | 0.5.8 | Implemented | `fi-llvm` types record fields for every supported operation, compiles record equality (including nested records), and handles record parameters/returns and record `main`. | none new. |
 | JIT bytes support | 0.5.3 | Implemented | `fi-jit` compiles bytes literals, `+` concat, `==`/`!=`, ordering, `bytes_len`, `str_to_bytes`, `bytes_to_str` on Unix. | none new. |
-| JIT main returning record | 0.5.4 | Implemented | `fi-jit` compiles `main` returning a record natively on Unix (malloc-allocated pointer); VM fallback removed. | none new. |
+| JIT main returning record | 0.5.4 | Changed in 0.5.5 | `fi-jit` compiles `main` returning a record natively on Unix (malloc-allocated pointer); 0.5.5 makes `fi run/exec --jit` fall back to the VM so the CLI does not print the raw pointer. | none new. |
+| JIT assert/check/bytes index/bytes slice | 0.5.5 | Implemented | `fi-jit` compiles `assert`, `check`, `b[i]`, and `b[start..end]` on Unix; `R0009` on failed assert, `R0016` on out-of-bounds index. | `R0009`/`R0016`. |
 
 ### 3.2 CLI Features
 

@@ -4,7 +4,7 @@
 
 Fi is an experimental programming language built for machine-generated code.
 
-Current release: `0.5.4`. See [CHANGELOG.md](CHANGELOG.md) for release notes.
+Current release: `0.5.8`. See [CHANGELOG.md](CHANGELOG.md) for release notes.
 
 The usual approach teaches models to write human-oriented languages. Fi takes the
 opposite route: a small, regular, fully explicit language whose rules make the
@@ -95,14 +95,16 @@ cargo run -p fi-cli -- --version
 Fi runs bytecode via a stack VM (`fi-vm`) by default. A Cranelift JIT (`fi-jit`) provides a fast path:
 
 - `fi run --jit` / `fi exec --jit` attempt JIT compilation.
-- If the program uses unsupported operations (agents, prompts, tensors, nested record comparison) or compilation fails, execution automatically falls back to the VM.
+- If the program uses unsupported operations (agents, prompts, tensors) or compilation fails, execution automatically falls back to the VM.
 - JIT supports integer, bool, and float arithmetic/comparisons, including float `%` via libm `fmod` on Unix. Float remainder falls back to the VM on non-Unix platforms or if libm is unavailable.
 - String literals, string concatenation (`+`), and string equality (`==`/`!=`) are JIT-compiled on Unix; string operations fall back to the VM on non-Unix platforms.
-- Record structural equality (`==`/`!=`) is JIT-compiled on Unix (field-by-field over int/float/string fields); nested record comparison falls back to the VM.
-- Record literals (`Name { field: expr }`) and field access (`record.field`) are JIT-compiled; record comparison falls back to the VM (which compares records structurally).
-- `main` returning a record is JIT-compiled on Unix (malloc-allocated pointer returned); previously fell back to VM.
+- Record structural equality (`==`/`!=`) is JIT-compiled on Unix (field-by-field over int/float/string/nested record fields).
+- Record literals (`Name { field: expr }`) and field access (`record.field`) are JIT-compiled, including nested records; record equality is JIT-compiled.
+- `main` returning a record falls back to the VM, so the CLI does not print a raw record pointer.
+- `assert`, `check`, bytes indexing (`b[i]`), and bytes slicing (`b[start..end]`) are JIT-compiled on Unix; `assert` failures report `R0009` and out-of-bounds indexing reports `R0016`, matching the VM.
 - Bytes literals, concatenation (`+`), equality (`==`/`!=`), lexicographic ordering (`<`, `<=`, `>`, `>=`), `bytes_len`, `str_to_bytes`, and `bytes_to_str` are JIT-compiled on Unix; bytes operations fall back to the VM on non-Unix platforms.
 - Direct function calls are JIT-compiled; recursion works.
+- `print` is JIT-compiled on Unix for `int`, `float`, `bool`, `str`, and `bytes` arguments, using the same output formatting as the VM.
 - Extern C calls are JIT-compiled on Unix for `int`/`float`/`bool`/`unit` results and `int`/`float`/`bool` parameters when `--allow-ffi` (and optionally `--allow-ffi-lib`) is supplied.
 - Benchmark the JIT vs VM with `cargo run --release -p fi-jit --example bench -- [n]` (default `n=30`; CI uses `22` for speed).
 
@@ -112,7 +114,7 @@ An LLVM AOT backend (`fi-llvm`) provides ahead-of-time native builds:
 
 - `fi build --backend llvm -o hello examples/hello.fi` emits an LLVM object and links it into a native executable with the system C compiler.
 - The first slice supports integer/bool arithmetic, comparisons, control flow, direct calls, and `print(int)`.
-- Integer, bool, float, string, bytes, unit, and record values are supported (including string/bytes concatenation, equality, bytes ordering, bytes indexing/slicing, printing, unit returns, `str_to_bytes`/`bytes_to_str`/`bytes_len`, `assert`, `check` trace output, and record literals with field access); other runtime features remain on the VM/JIT paths until later LLVM slices.
+- Integer, bool, float, string, bytes, unit, and record values are supported (including string/bytes concatenation, equality, bytes ordering, bytes indexing/slicing, printing, unit returns, `str_to_bytes`/`bytes_to_str`/`bytes_len`, `assert`, `check` trace output, record literals with field access, typed field values in any supported operation, structural record equality (`==`/`!=`) including nested records, records passed to and returned from functions, and record-returning `main` (no return value is printed)); other runtime features remain on the VM/JIT paths until later LLVM slices.
 - Building requires LLVM 14 development files (`LLVM_SYS_140_PREFIX`) and a C compiler for linking.
 
 ## Layout

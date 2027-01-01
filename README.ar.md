@@ -4,7 +4,7 @@
 
 Fi لغة برمجة تجريبية مبنية للكود المُولَّد آلياً.
 
-الإصدار الحالي: `0.5.4`. ملاحظات الإصدار في [CHANGELOG.md](CHANGELOG.md).
+الإصدار الحالي: `0.5.8`. ملاحظات الإصدار في [CHANGELOG.md](CHANGELOG.md).
 
 النهج المعتاد يُعلّم النماذج كتابة لغات موجهة للبشر. Fi يسلك الطريق المعاكس:
 لغة صغيرة، منتظمة، صريحة تماماً، قواعدها تجعل من المستحيل التعبير بصمت عن
@@ -96,23 +96,26 @@ Fi يُنفّذ bytecode افتراضياً عبر VM مكدس (`fi-vm`). Cranel
 يوفر مساراً سريعاً:
 
 - `fi run --jit` / `fi exec --jit` يحاولان JIT compile.
-- إذا استخدم البرنامج عمليات غير مدعومة (agents، prompts، tensors، مقارنة
-  records متداخلة) أو فشل compile، يعود التنفيذ تلقائياً إلى VM.
+- إذا استخدم البرنامج عمليات غير مدعومة (agents، prompts، tensors) أو فشل
+  compile، يعود التنفيذ تلقائياً إلى VM.
 - JIT يدعم حساب/مقارنة integers و bool و float، بما في ذلك float `%` عبر libm
   `fmod` على Unix. باقي float يعود إلى VM على منصات غير Unix أو إذا كان libm
   غير متاح.
 - string literals، string concatenation (`+`) و string equality (`==`/`!=`) تُترجم
   JIT على Unix؛ عمليات string تعود إلى VM على منصات غير Unix.
 - record structural equality (`==`/`!=`) تُترجم JIT على Unix (حقل بحقل على
-  حقول int/float/string)؛ مقارنة record متداخلة تعود إلى VM.
+  حقول int/float/string/records متداخلة).
 - record literals (`Name { field: expr }`) و field access (`record.field`) تُترجم
   JIT؛ مقارنة record تعود إلى VM (الذي يقارن records بنيوياً).
-- `main` الذي يُرجع record يُترجم JIT على Unix (يُرجع pointer مخصص بـ malloc)؛
-  سابقاً كان يعود إلى VM.
+- `main` الذي يُرجع record يعود إلى VM حتى لا يطبع CLI pointer خاماً للـ record.
+- `assert` و `check` و indexing للـ bytes (`b[i]`) و slicing للـ bytes (`b[start..end]`)
+  تُترجم JIT على Unix؛ فشل `assert` يُبلغ `R0009` وindexing خارج الحدود يُبلغ `R0016`
+  مثل VM.
 - bytes literals، concatenation (`+`)، equality (`==`/`!=`)، lexical ordering
   (`<`, `<=`, `>`, `>=`)، `bytes_len`، `str_to_bytes` و `bytes_to_str` تُترجم
   JIT على Unix؛ عمليات bytes تعود إلى VM على منصات غير Unix.
 - direct function calls تُترجم JIT؛ recursion يعمل.
+- `print` يُترجم JIT على Unix لمعاملات `int` و `float` و `bool` و `str` و `bytes` بنفس تنسيق إخراج VM.
 - Extern C calls تُترجم JIT على Unix لنتائج `int`/`float`/`bool`/`unit` ومعاملات
   `int`/`float`/`bool` عندما يُعطى `--allow-ffi` (و اختيارياً
   `--allow-ffi-lib`).
@@ -131,8 +134,11 @@ backend LLVM AOT (`fi-llvm`) يوفر builds native ahead-of-time:
 - values من integer، bool، float، string، bytes، unit و record مدعومة (بما في ذلك
   string/bytes concatenation، equality، bytes ordering، bytes indexing/slicing،
   printing، unit returns، `str_to_bytes`/`bytes_to_str`/`bytes_len`، `assert`،
-  `check` trace output، و record literals مع field access)؛ بقية runtime features
-  تبقى على مسارات VM/JIT حتى شرائح LLVM لاحقة.
+  `check` trace output، و record literals مع field access، وقيم الحقول المكتوبة
+  في أي عملية مدعومة، وتساوي record البنيوي (`==`/`!=`) بما في ذلك records
+  المتداخلة، وتمرير records وإرجاعها من الدوال، و`main` الذي يعيد record (لا
+  تُطبع قيمته))؛ بقية runtime features تبقى على مسارات VM/JIT حتى شرائح LLVM
+  لاحقة.
 - البناء يتطلب ملفات تطوير LLVM 14 (`LLVM_SYS_140_PREFIX`) و C compiler للربط.
 
 ## هيكل

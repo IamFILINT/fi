@@ -266,16 +266,57 @@ impl<'a> TypeChecker<'a> {
 
     fn collect_records(&mut self) {
         let records = self.program.records.clone();
+        // Pass 1: register all record names so fields can refer to records
+        // declared later in the file.
         for record in &records {
             let name = record.name.name.clone();
+            if is_builtin(&name) {
+                self.diagnostics.push(
+                    Diagnostic::error(
+                        "E0307",
+                        format!("`{}` is a builtin and cannot be redeclared", name),
+                    )
+                    .label(record.name.span, "choose a different record name"),
+                );
+            } else {
+                match self.records.entry(name.clone()) {
+                    std::collections::hash_map::Entry::Occupied(_) => {
+                        self.diagnostics.push(
+                            Diagnostic::error("E0307", format!("duplicate record `{}`", name))
+                                .label(record.name.span, "this name is already declared"),
+                        );
+                    }
+                    std::collections::hash_map::Entry::Vacant(slot) => {
+                        slot.insert(RecordInfo { fields: Vec::new() });
+                    }
+                }
+            }
+        }
+        // Pass 2: resolve field types.
+        for record in &records {
+            let name = record.name.name.clone();
+            if !self.records.contains_key(&name) {
+                continue;
+            }
             let mut fields = Vec::new();
             let mut field_names = HashSet::new();
             for field in &record.fields {
                 let ty = self.convert_type(&field.ty);
-                if !matches!(&ty, Ty::Int | Ty::Float | Ty::Bool | Ty::Str) {
+                if ty != Ty::Error
+                    && !matches!(
+                        &ty,
+                        Ty::Int | Ty::Float | Ty::Bool | Ty::Str | Ty::Record(_)
+                    )
+                {
                     self.diagnostics.push(
-                        Diagnostic::error("E0309", "record fields must be primitive")
-                            .label(field.ty.span, "use int, float, bool, or str"),
+                        Diagnostic::error(
+                            "E0309",
+                            "record fields must be primitive or record types",
+                        )
+                        .label(
+                            field.ty.span,
+                            "use int, float, bool, str, or a declared record",
+                        ),
                     );
                 }
                 if !field_names.insert(field.name.name.clone()) {
@@ -289,22 +330,57 @@ impl<'a> TypeChecker<'a> {
                 }
                 fields.push((field.name.name.clone(), ty));
             }
-            if is_builtin(&name) {
-                self.diagnostics.push(
-                    Diagnostic::error(
-                        "E0307",
-                        format!("`{}` is a builtin and cannot be redeclared", name),
-                    )
-                    .label(record.name.span, "choose a different record name"),
-                );
-            } else if self.records.contains_key(&name) {
-                self.diagnostics.push(
-                    Diagnostic::error("E0307", format!("duplicate record `{}`", name))
-                        .label(record.name.span, "this name is already declared"),
-                );
+            if let Some(info) = self.records.get_mut(&name) {
+                info.fields = fields;
             }
-            self.records.insert(name, RecordInfo { fields });
         }
+        // Pass 3: reject recursive record types.
+        let names: Vec<String> = self.records.keys().cloned().collect();
+        let mut state: HashMap<String, u8> = HashMap::new();
+        let mut reported: HashSet<String> = HashSet::new();
+        for name in names {
+            self.detect_record_cycle(&name, &mut state, &mut reported);
+        }
+    }
+
+    fn detect_record_cycle(
+        &mut self,
+        name: &str,
+        state: &mut HashMap<String, u8>,
+        reported: &mut HashSet<String>,
+    ) {
+        match state.get(name).copied().unwrap_or(0) {
+            1 | 2 => return,
+            _ => {}
+        }
+        state.insert(name.to_string(), 1);
+        let deps: Vec<String> = self
+            .records
+            .get(name)
+            .map(|info| {
+                info.fields
+                    .iter()
+                    .filter_map(|(_, ty)| match ty {
+                        Ty::Record(dep) => Some(dep.clone()),
+                        _ => None,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        for dep in deps {
+            match state.get(&dep).copied().unwrap_or(0) {
+                1 => {
+                    if reported.insert(dep.clone()) {
+                        self.diagnostics.push(Diagnostic::error(
+                            "E0309",
+                            format!("recursive record type `{}` is not allowed", dep),
+                        ));
+                    }
+                }
+                _ => self.detect_record_cycle(&dep, state, reported),
+            }
+        }
+        state.insert(name.to_string(), 2);
     }
 
     fn collect_signatures(&mut self) {
@@ -1745,6 +1821,46 @@ fn main() -> int effects ffi { echo("x") }
             "record Person { name: str, age: int, } fn run() -> str { let p: Person = Person { name: \"femi\", age: 3 }; p.name }",
         );
         assert!(!errors.has_errors(), "{}", errors.render_all("", "t.fi"));
+    }
+
+    #[test]
+    fn accepts_nested_record_fields() {
+        let errors = check_source(
+            "record Inner { x: int, } record Outer { inner: Inner, y: int, } fn run() -> int { let o: Outer = Outer { inner: Inner { x: 1 }, y: 2 }; o.inner.x + o.y }",
+        );
+        assert!(!errors.has_errors(), "{}", errors.render_all("", "t.fi"));
+    }
+
+    #[test]
+    fn accepts_forward_record_field_reference() {
+        let errors = check_source(
+            "record Outer { inner: Inner, } record Inner { x: int, } fn run() -> int { let o: Outer = Outer { inner: Inner { x: 1 } }; o.inner.x }",
+        );
+        assert!(!errors.has_errors(), "{}", errors.render_all("", "t.fi"));
+    }
+
+    #[test]
+    fn rejects_recursive_record_field() {
+        let errors = check_source("record Node { next: Node, }");
+        assert!(errors.render_all("", "t.fi").contains("E0309"));
+    }
+
+    #[test]
+    fn rejects_mutually_recursive_records() {
+        let errors = check_source("record A { b: B, } record B { a: A, }");
+        assert!(errors.render_all("", "t.fi").contains("E0309"));
+    }
+
+    #[test]
+    fn rejects_unknown_record_field_type() {
+        let errors = check_source("record Outer { inner: Ghost, }");
+        assert!(errors.render_all("", "t.fi").contains("E0308"));
+    }
+
+    #[test]
+    fn rejects_bytes_record_field() {
+        let errors = check_source("record Blob { data: bytes, }");
+        assert!(errors.render_all("", "t.fi").contains("E0309"));
     }
 
     #[test]

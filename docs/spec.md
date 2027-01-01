@@ -82,7 +82,9 @@ Constraints are checked after stop-phrase truncation. Invalid constraints fail w
 
 ## Records and typed outputs
 
-Records are nominal top-level declarations with primitive fields:
+Records are nominal top-level declarations with primitive fields. A field can also
+use another declared record as its type, so records can nest. Record types cannot
+be recursive (directly or through other records):
 
 ```
 record Person {

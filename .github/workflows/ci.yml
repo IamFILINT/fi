@@ -145,6 +145,39 @@ jobs:
           if [ $rc -eq 0 ]; then echo "expected AOT deny-by-default failure"; exit 1; fi
           echo "$denied" | grep "R0103"
           echo "LLVM AOT extern C ABI verified"
+      - name: LLVM AOT records
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          cat > "$tmp/records.fi" <<'EOF'
+          record Inner { x: int, label: str, }
+          record Outer { inner: Inner, id: int, }
+          fn main() -> int effects io {
+              let a: Outer = Outer { inner: Inner { x: 1, label: "fi" }, id: 7 };
+              let b: Outer = Outer { inner: Inner { x: 1, label: "fi" }, id: 7 };
+              let c: Outer = Outer { inner: Inner { x: 2, label: "fi" }, id: 7 };
+              let equal: int = if a == b { 1 } else { 0 };
+              let different: int = if a == c { 1 } else { 0 };
+              print(a.inner.label);
+              print(a.inner.x);
+              print(equal);
+              print(different);
+              equal * 10 + different
+          }
+          EOF
+          cargo run --quiet --release -p fi-cli -- build --backend llvm -o "$RUNNER_TEMP/fi_aot_records" "$tmp/records.fi"
+          output="$("$RUNNER_TEMP/fi_aot_records")"
+          echo "$output"
+          expected=$'fi\n1\n1\n0\n10'
+          if [ "$output" != "$expected" ]; then echo "unexpected AOT records output: $output"; exit 1; fi
+          cat > "$tmp/record_main.fi" <<'EOF'
+          record Point { x: int, y: int, }
+          fn main() -> Point { Point { x: 1, y: 2 } }
+          EOF
+          cargo run --quiet --release -p fi-cli -- build --backend llvm -o "$RUNNER_TEMP/fi_aot_record_main" "$tmp/record_main.fi"
+          main_out="$("$RUNNER_TEMP/fi_aot_record_main")"
+          if [ -n "$main_out" ]; then echo "unexpected AOT record-main output: $main_out"; exit 1; fi
+          echo "LLVM AOT records verified"
       - name: Check all examples
         run: |
           set -euo pipefail
@@ -260,6 +293,39 @@ jobs:
           exec_out="$(cargo run --quiet --release -p fi-cli -- exec "$tmp/jit.fib" --jit)"
           echo "exec=$exec_out"
           if [ "$exec_out" != "20" ]; then echo "unexpected exec jit result"; exit 1; fi
+          # Assert/Check/bytes index/bytes slice now JIT-compiled
+          printf 'fn main() -> int { assert 1 < 2, "boom"; 42 }\n' > "$tmp/assert.fi"
+          assert_out="$(cargo run --quiet --release -p fi-cli -- run --jit "$tmp/assert.fi")"
+          echo "assert=$assert_out"
+          if [ "$assert_out" != "42" ]; then echo "unexpected assert jit result"; exit 1; fi
+          printf 'fn main() -> int { assert 1 > 2, "boom"; 0 }\n' > "$tmp/assert_fail.fi"
+          if assert_fail_out="$(cargo run --quiet --release -p fi-cli -- run --jit "$tmp/assert_fail.fi" 2>&1)"; then
+            echo "expected jit assert failure"; exit 1
+          fi
+          echo "$assert_fail_out" | grep "R0009"
+          printf 'fn main() -> int { let b: bytes = b"abc"; b[1] }\n' > "$tmp/index.fi"
+          index_out="$(cargo run --quiet --release -p fi-cli -- run --jit "$tmp/index.fi")"
+          echo "index=$index_out"
+          if [ "$index_out" != "98" ]; then echo "unexpected bytes index jit result"; exit 1; fi
+          printf 'fn main() -> int { let b: bytes = b"abc"; b[9] }\n' > "$tmp/index_oob.fi"
+          if index_oob_out="$(cargo run --quiet --release -p fi-cli -- run --jit "$tmp/index_oob.fi" 2>&1)"; then
+            echo "expected jit bytes index failure"; exit 1
+          fi
+          echo "$index_oob_out" | grep "R0016"
+          printf 'fn main() -> int { let b: bytes = b"abcdef"; let s: bytes = b[1..4]; if s == b"bcd" { bytes_len(s) } else { -1 } }\n' > "$tmp/slice.fi"
+          slice_out="$(cargo run --quiet --release -p fi-cli -- run --jit "$tmp/slice.fi")"
+          echo "slice=$slice_out"
+          if [ "$slice_out" != "3" ]; then echo "unexpected bytes slice jit result"; exit 1; fi
+          printf 'fn main() -> int effects io { print(42); print(true); print(false); print(1.5); print(4.0); print("hi"); print(b"ab"); 0 }\n' > "$tmp/print.fi"
+          print_out="$(cargo run --quiet --release -p fi-cli -- run --jit "$tmp/print.fi")"
+          echo "print=$print_out"
+          expected_print=$'42\ntrue\nfalse\n1.5\n4.0\nhi\nbytes[2]{61 62}\n0'
+          if [ "$print_out" != "$expected_print" ]; then echo "unexpected jit print output"; exit 1; fi
+          # main returning a record falls back to VM so no raw pointer is printed
+          printf 'record Point { x: int }\nfn main() -> Point { Point { x: 42 } }\n' > "$tmp/record_main.fi"
+          record_out="$(cargo run --quiet --release -p fi-cli -- run --jit "$tmp/record_main.fi")"
+          echo "record_main=$record_out"
+          if [ -n "$record_out" ]; then echo "unexpected record-main jit output"; exit 1; fi
           rm -rf "$tmp"
       - name: JIT benchmark smoke
         run: |
