@@ -22,7 +22,10 @@ This book is the single engineering authority for Fi design and implementation. 
 11. Use the [feature chapter template](10-feature-chapter-template.md) for every new specification.
 12. Track deep-audit closure in the [audit coverage ledger](11-audit-coverage.md).
 13. Read the [FIBC v3 codec and VM boundary audit](12-fibc-format-audit.md).
-14. Read the [front-end source audit](13-front-end-audit.md).\n15. Read the [type-checker audit](14-type-checker-audit.md).
+14. Read the [front-end source audit](13-front-end-audit.md).
+15. Read the [type-checker audit](14-type-checker-audit.md).
+16. Read the [VM runtime audit](15-vm-runtime-audit.md).
+17. Read the [Fi 0.6.7 mutable-local milestone audit](16-fi-067-mutable-locals.md).
 
 ## Authority
 
