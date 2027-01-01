@@ -109,7 +109,7 @@ Other notable test-heavy areas include `std/` (718 files, 316 test files) and `p
 
 | Area | Inventory | Docs read | Core source inspected | Tests inspected | Status |
 |---|---|---|---|---|---|
-| Fi current language | yes | yes, current spec 0.6.7 | lexer/parser/typeck/AST; mutable-local change diff and example | embedded tests/CI configured; not executed | partial deep audit |
+| Fi current language | yes | yes, current spec 0.6.7 | lexer/parser/typeck/AST, mutable-local change, codegen and CLI path | embedded tests/CI configured; not executed | broad static source pass; full test/semantic closure open |
 | Fi bytecode and VM | yes | yes | complete fi-vm source file, IR codec and codegen paths | embedded VM tests read; not executed | full static VM pass; dynamic verification open |
 | Fi JIT and LLVM | yes | yes | complete fi-jit and fi-llvm source files (3,635 and 3,433 lines), opcode support predicates, translation, type/stack analysis, runtime helpers and embedded tests | 85 JIT and 35 AOT tests read; not executed | full static source pass; runtime/differential verification open |
 | Fi enforcement | yes | yes | CLI/enforcement source sample | CI and changelog | partial deep audit |
@@ -129,7 +129,7 @@ Other notable test-heavy areas include `std/` (718 files, 316 test files) and `p
 
 - JIT and LLVM source files were fully read at the refreshed 0.6.7 source commit. Chapter 17 records the backend matrix and semantic mismatches; source-test counts are not test-pass evidence.
 
-## 8. Evidence and limitations
+- Codegen, FIBC IR, diagnostics, SHA/HMAC, CLI orchestration and enforcement source files were fully read. Chapters 12 and 18 record the remaining codec and trust-boundary risks.\n\n## 8. Evidence and limitations
 
 - Fi's CI runs formatting, Clippy with warnings denied, workspace tests, release build, version check, end-to-end examples, C/Python interop checks, source tests, standalone build, LLVM AOT checks and other targeted cases. Read the current workflow before relying on this summary.
 - Blood's AGENTS.md directs contributors to the skill, style and invariants docs; its compiler workflow requires focused tests, area check/lint, development compiler build and finish gates. Blood's exact local commands depend on its installed toolchain and environment.
