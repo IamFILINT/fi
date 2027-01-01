@@ -190,12 +190,25 @@ pub fn run_cli() -> u8 {
                 Ok(k) => k,
                 Err(e) => return enforcement_failure(json, "E0706", e),
             };
+            let audit_path = enforce::audit_path(&path);
+            if let Err(e) = enforce::read_audit(&audit_path) {
+                return enforcement_failure(json, "E0708", e);
+            }
 
             if !diagnostics.is_empty() {
                 report(&diagnostics, &source, &path);
                 let problem = enforce::problem_from(&source, program.as_ref(), &diagnostics);
                 if let Err(e) = enforce::write_problem(&problem_path, &problem) {
                     return enforcement_failure(json, "E0701", e);
+                }
+                if let Err(e) = enforce::append_audit(
+                    &audit_path,
+                    "problem",
+                    &problem.id,
+                    &enforce::hash_source(&source),
+                    "-",
+                ) {
+                    return enforcement_failure(json, "E0708", e);
                 }
                 if !proof_path.exists() {
                     let template = enforce::proof_template(&problem);
@@ -321,6 +334,15 @@ pub fn run_cli() -> u8 {
                 &test_assertions,
             );
             if !errors.is_empty() {
+                if let Err(e) = enforce::append_audit(
+                    &audit_path,
+                    "rejected",
+                    &problem.id,
+                    &enforce::hash_source(&source),
+                    &suite_hash,
+                ) {
+                    return enforcement_failure(json, "E0708", e);
+                }
                 if json {
                     let json_errors = errors
                         .iter()
@@ -428,6 +450,15 @@ pub fn run_cli() -> u8 {
                 return 1;
             }
 
+            if let Err(e) = enforce::append_audit(
+                &audit_path,
+                "verified",
+                &problem.id,
+                &enforce::hash_source(&source),
+                &suite_hash,
+            ) {
+                return enforcement_failure(json, "E0708", e);
+            }
             if let Err(e) = enforce::remove_problem(&problem_path) {
                 eprintln!(
                     "fi: warning: could not remove problem `{}`: {e}",

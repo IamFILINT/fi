@@ -6,6 +6,13 @@ Semantic Versioning.
 
 ## [Unreleased]
 
+## [0.6.6] - 2027-01-01
+
+### Added
+
+- Enforcement audit ledger: `fi enforce` appends hash-chained events to `.fi/enforce/<stem>.history` (`fi-audit-v1`). Events are `problem` when a problem is written, `rejected` when proof verification fails, and `verified` when the problem closes. Each entry stores sequence number, event, problem id, source hash, suite hash, previous hash, and its own SHA-256 hash. A broken chain fails closed with `E0708`.
+- CI checks that the ledger is written, that `verified` is recorded, and that tampering with an entry fails with `E0708`.
+
 ## [0.6.5] - 2027-01-01
 
 ### Added

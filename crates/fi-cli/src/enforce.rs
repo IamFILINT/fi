@@ -8,6 +8,7 @@ use fi_syntax::{Block, Expr, Program, Stmt};
 pub const PROBLEM_FORMAT: &str = "fi-problem-v1";
 pub const PROOF_FORMAT: &str = "fi-proof-v1";
 pub const APPROVAL_FORMAT: &str = "fi-approval-v1";
+pub const AUDIT_FORMAT: &str = "fi-audit-v1";
 pub const ENFORCE_DIR: &str = ".fi/enforce";
 pub const KEY_ENV: &str = "FI_ENFORCE_KEY";
 pub const KEY_ID_ENV: &str = "FI_ENFORCE_KEY_ID";
@@ -166,6 +167,10 @@ pub fn proof_path(source_path: &str) -> PathBuf {
 
 pub fn approval_path(source_path: &str) -> PathBuf {
     stem_path(source_path, ".approval")
+}
+
+pub fn audit_path(source_path: &str) -> PathBuf {
+    stem_path(source_path, ".history")
 }
 
 pub fn problem_from(
@@ -803,6 +808,131 @@ pub fn verify_approval(
     Ok(())
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AuditEntry {
+    pub seq: u64,
+    pub event: String,
+    pub problem: String,
+    pub source: String,
+    pub suite: String,
+    pub prev: String,
+    pub hash: String,
+}
+
+pub fn audit_hash(
+    seq: u64,
+    event: &str,
+    problem: &str,
+    source: &str,
+    suite: &str,
+    prev: &str,
+) -> String {
+    sha256_hex(format!("{seq}\t{event}\t{problem}\t{source}\t{suite}\t{prev}").as_bytes())
+}
+
+pub fn read_audit(path: &Path) -> Result<Vec<AuditEntry>, String> {
+    if !path.exists() {
+        return Ok(Vec::new());
+    }
+    let text =
+        fs::read_to_string(path).map_err(|e| format!("cannot read `{}`: {e}", path.display()))?;
+    let mut lines = text.lines();
+    if lines.next() != Some(AUDIT_FORMAT) {
+        return Err("not a fi audit ledger".to_string());
+    }
+    let mut entries: Vec<AuditEntry> = Vec::new();
+    for line in lines {
+        if line.is_empty() {
+            continue;
+        }
+        let fields = line.split('\t').collect::<Vec<_>>();
+        if fields.len() != 7 {
+            return Err(format!(
+                "invalid audit entry at entry {}",
+                entries.len() + 1
+            ));
+        }
+        let seq = fields[0]
+            .parse::<u64>()
+            .map_err(|_| format!("invalid audit sequence at entry {}", entries.len() + 1))?;
+        let entry = AuditEntry {
+            seq,
+            event: fields[1].to_string(),
+            problem: fields[2].to_string(),
+            source: fields[3].to_string(),
+            suite: fields[4].to_string(),
+            prev: fields[5].to_string(),
+            hash: fields[6].to_string(),
+        };
+        let expected_seq = entries.len() as u64 + 1;
+        let expected_prev = entries
+            .last()
+            .map(|e| e.hash.clone())
+            .unwrap_or_else(|| "0".repeat(64));
+        if entry.seq != expected_seq || entry.prev != expected_prev {
+            return Err(format!(
+                "audit ledger chain mismatch at entry {expected_seq}"
+            ));
+        }
+        let expected_hash = audit_hash(
+            entry.seq,
+            &entry.event,
+            &entry.problem,
+            &entry.source,
+            &entry.suite,
+            &entry.prev,
+        );
+        if !constant_time_eq(&entry.hash, &expected_hash) {
+            return Err(format!(
+                "audit ledger chain mismatch at entry {expected_seq}"
+            ));
+        }
+        entries.push(entry);
+    }
+    Ok(entries)
+}
+
+pub fn append_audit(
+    path: &Path,
+    event: &str,
+    problem: &str,
+    source: &str,
+    suite: &str,
+) -> Result<(), String> {
+    if event.is_empty()
+        || event.contains(['\t', '\n', '\r'])
+        || problem.contains(['\t', '\n', '\r'])
+        || source.contains(['\t', '\n', '\r'])
+        || suite.contains(['\t', '\n', '\r'])
+    {
+        return Err("audit entry contains an invalid character".to_string());
+    }
+    let entries = read_audit(path)?;
+    let (seq, prev) = entries
+        .last()
+        .map(|e| (e.seq + 1, e.hash.clone()))
+        .unwrap_or_else(|| (1, "0".repeat(64)));
+    let hash = audit_hash(seq, event, problem, source, suite, &prev);
+    let line = format!("{seq}\t{event}\t{problem}\t{source}\t{suite}\t{prev}\t{hash}\n");
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)
+            .map_err(|e| format!("cannot create `{}`: {e}", parent.display()))?;
+    }
+    let needs_header = fs::metadata(path).map(|m| m.len() == 0).unwrap_or(true);
+    let mut file = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+        .map_err(|e| format!("cannot write `{}`: {e}", path.display()))?;
+    use std::io::Write;
+    if needs_header {
+        writeln!(file, "{AUDIT_FORMAT}")
+            .map_err(|e| format!("cannot write `{}`: {e}", path.display()))?;
+    }
+    write!(file, "{line}").map_err(|e| format!("cannot write `{}`: {e}", path.display()))?;
+    Ok(())
+}
+
 pub fn write_approval(path: &Path, text: &str) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)
@@ -1084,6 +1214,25 @@ mod tests {
             &[old_key.to_string()]
         )
         .is_ok());
+    }
+
+    #[test]
+    fn audit_ledger_is_hash_chained() {
+        let dir = std::env::temp_dir().join(format!("fi-audit-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let path = dir.join("sample.history");
+        append_audit(&path, "problem", "abc", "111", "-").unwrap();
+        append_audit(&path, "verified", "abc", "222", "333").unwrap();
+        let entries = read_audit(&path).unwrap();
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].seq, 1);
+        assert_eq!(entries[1].prev, entries[0].hash);
+        let text = fs::read_to_string(&path).unwrap();
+        let tampered = text.replacen("\tverified\t", "\trejected\t", 1);
+        fs::write(&path, tampered).unwrap();
+        let error = read_audit(&path).unwrap_err();
+        assert!(error.contains("audit ledger"), "{error}");
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

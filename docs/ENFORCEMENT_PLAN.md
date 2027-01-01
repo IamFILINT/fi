@@ -1,6 +1,6 @@
 # Fi Enforcement Plan
 
-> **Status:** Current implementation reference for Fi 0.6.5.
+> **Status:** Current implementation reference for Fi 0.6.6.
 >
 > This document separates the enforcement behavior that exists in the repository
 > from work that remains on the roadmap. Update it alongside enforcement code,
@@ -30,6 +30,7 @@ and repository permissions are still needed for an external authority boundary.
 | Problem | `fi-problem-v1` | `.fi/enforce/<stem>.problem.txt` | Records the source hash, toolchain fingerprint, baseline tests and their SHA-256 definition and body hashes, and diagnostics. |
 | Proof | `fi-proof-v1` | `.fi/enforce/<stem>.proof.txt` | Records a resolution for each problem diagnostic and names regression tests as evidence. |
 | Approval | `fi-approval-v1` | Hidden `.fi/enforce/<stem>.approval` | Stores the approval MAC and the suite hash of all current test definitions when key-backed or trusted enforcement is used. |
+| Audit ledger | `fi-audit-v1` | `.fi/enforce/<stem>.history` | Append-only hash-chained events: `problem`, `rejected`, and `verified`, with problem id, source hash, and suite hash. |
 
 Problem and proof files are human-readable text with SHA-256 integrity seals.
 The hidden approval uses HMAC-SHA256. The approval is not a user-authored
@@ -83,7 +84,11 @@ The JSON interface reports one of these statuses: `problem`, `passed`,
    all current test definition hashes (`suite`), and the HMAC covers it. An
    approval with a different suite fails closed with `E0707`; a missing
    approval in trusted mode fails closed with `E0706`.
-8. A successful verification closes the problem and reports `passed`.
+8. Fi appends `verified` to `.fi/enforce/<stem>.history`, then closes the
+   problem and reports `passed`. Earlier steps append `problem` when a problem
+   is written and `rejected` when proof verification fails.
+9. Before any other work, Fi validates the audit hash chain. A broken chain
+   fails closed with `E0708`.
 
 ### C. No open problem exists
 
@@ -124,7 +129,9 @@ The enforcement mechanism is useful but should not be overstated:
    recorded, so removal, edits, and copied bodies are detected. Since 0.6.3,
    the key-backed approval MAC also covers a SHA-256 hash of every current test
    definition, so a changed test suite invalidates the approval.
-4. There is no append-only audit ledger.
+4. The audit ledger is hash-chained but not signed. It detects edits and
+   truncation after the last check, but a local actor can delete the whole file.
+   Trusted CI must retain the file or a copy.
 5. The current proof verifier is centered on Fi's own source-level test runner;
    a general external-verifier interface is not implemented.
 6. Local no-key mode is not a security boundary.
@@ -148,7 +155,7 @@ the system has already solved the broader problem of agent containment.
 | Keyed suite signature | Implemented (0.6.3) | Approval MAC covers the suite hash of all current test definitions. |
 | Evidence quality checks | Partial (0.6.2) | New evidence must contain at least one `assert` statement and cannot copy a baseline test body. Rejecting unrelated tests is not implemented. |
 | External verifier interface | Not implemented | Define a versioned verifier contract. |
-| Append-only audit history | Not implemented | Add signed or otherwise tamper-evident events. |
+| Append-only audit history | Implemented (0.6.6) | Hash-chained `fi-audit-v1` events in `.fi/enforce/<stem>.history`; broken chain fails with `E0708`. Signing of ledger events is not implemented. |
 | Agent action policy integration | Not implemented | Integrate enforcement decisions with agent runtimes and repository controls. |
 
 ## 8. Maintenance rules

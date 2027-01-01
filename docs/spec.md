@@ -312,6 +312,9 @@ performs strict analysis, then:
    comma-separated previous keys that verification also accepts, so keys can
    rotate without losing old approvals. In local no-key mode an existing
    matching approval is accepted without MAC.
+5. Fi appends hash-chained events to `.fi/enforce/<stem>.history`
+   (`fi-audit-v1`): `problem`, `rejected`, and `verified`. Before any other
+   work, Fi checks the chain. A broken chain fails closed with `E0708`.
 
 Artifacts:
 
@@ -321,6 +324,9 @@ Artifacts:
   `resolution <id> fixed <summary>`, `evidence <id> test <name>`, SHA-256 seal.
 - `fi-approval-v1` (`.approval`, hidden): key id, toolchain, problem, source,
   proof hash, test-suite hash, HMAC-SHA256 MAC. Not a human workflow artifact.
+- `fi-audit-v1` (`.history`): append-only hash-chained events. Each entry has
+  sequence number, event, problem, source hash, suite hash, previous hash, and
+  its own SHA-256 hash.
 
 CLI:
 
