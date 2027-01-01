@@ -1,7 +1,6 @@
 # 09 — Audit findings and contradictions
 
-**Class:** evidence-backed findings register  
-**Baseline:** Fi `cb1d5e8d010918f84f51b16d7706d92bf71840c5`; Blood `bd25adb0432497f75b149fffc51cdf4a0126e939`.  
+**Baseline:** Fi source baseline `cb1d5e8d010918f84f51b16d7706d92bf71840c5`; audit documentation branch has advanced through `e13db021868741828ea794aeb182829eacf9f004`. Blood baseline: `bd25adb0432497f75b149fffc51cdf4a0126e939`.  
 **Status:** findings below are verified from inspected source/docs; uninspected subsystems remain open.
 
 Severity:
@@ -91,6 +90,30 @@ Severity:
 **Impact:** No general C++/Rust/Blood performance claims can be derived from it.
 
 **Required work:** benchmark suite with arithmetic, allocation, strings, collections, calls, FFI, compile time, code size and realistic programs.
+
+### FI-FE-001 — Malformed function header can trap the parser in a non-progress loop
+**Severity:** P1  
+**Evidence:** In `crates/fi-parser/src/lib.rs`, `Parser::program` repeatedly dispatches on the current top-level token; `Parser::expect` emits a diagnostic without consuming a mismatched token; and `ident`, `params`, `type_ref`, and `block` can return without advancing. For token sequence `fn fn EOF`, the first `fn` is consumed, but the second remains current through the failed name/parameter/return-type/body productions. The top-level loop then dispatches on that same second `fn` indefinitely.
+
+**Impact:** A malformed source file can hang the compiler instead of returning diagnostics. This is a parser availability defect and must be fixed before agents rely on robust error recovery.
+
+**Required resolution:** Add a minimal regression test and parser progress invariant. Recovery must be production-aware and preserve the next valid top-level declaration. Do not blindly advance inside the generic `expect` helper.
+
+### FI-FE-002 — Signed 64-bit minimum literal is rejected by positive-token lexing
+**Severity:** P1  
+**Evidence:** `lex_number` parses the digit sequence as `i64`; unary minus is a separate token handled later by `unary_expr`. Therefore the magnitude in `-9223372036854775808` is rejected as larger than `i64::MAX` before unary negation can form `i64::MIN`.
+
+**Impact:** The declared signed 64-bit integer domain is not fully expressible in source code.
+
+**Required resolution:** Define and test the minimum-literal rule without weakening overflow diagnostics for out-of-range positive literals.
+
+### FI-FE-003 — Tensor dimension conversion is host-width-dependent
+**Severity:** P1 for cross-platform language guarantees  
+**Evidence:** `TypeKind::Tensor` stores dimensions as `Vec<usize>`; `Parser::type_ref` accepts positive `i64` dimensions and casts them to `usize` without `try_from` or an explicit language-level maximum.
+
+**Impact:** A dimension accepted on a 64-bit host can truncate on a 32-bit host, so the accepted type syntax is not target-independent.
+
+**Required resolution:** Define a target-independent dimension bound and use checked conversion; add tests for the maximum and one-past-maximum on supported target widths.
 
 ## 2. Blood findings
 
