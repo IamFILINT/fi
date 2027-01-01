@@ -49,7 +49,7 @@ The implementation uses a mutable flag in the type-checker's lexical environment
 5. Type mismatch: assignment must not mutate the binding's established type.
 6. Return/control flow: assignments in branches and loops must have defined behavior and correct backend lowering.
 7. Backend parity: example output and final values must match VM, JIT and LLVM AOT; CI presence is not proof of a fresh pass.
-8. Codegen slot lifetime: slot allocation uses a u16 counter with saturating increment. Audit whether the type checker/parser impose a hard local/temporary count limit. If not, add an explicit checked limit before slot exhaustion can alias/reuse slot 65535.
+8. Codegen slot lifetime: slot allocation uses a u16 counter with saturating increment. The complete parser/type-checker source pass found no hard local/temporary count limit. Treat slot exhaustion as a confirmed P1 defect: add an explicit checked limit and diagnostic before slot 65535 can be reused.
 9. Simple assignment only: parser currently recognizes an identifier followed by =; compound assignment and assignment to fields/indexes are not part of this slice unless separately specified.
 
 ## 5. Status and implementation prohibition
