@@ -1,54 +1,127 @@
-# AI language features in Fi
+# AI-related language features in Fi
 
-Fi deliberately adopts a small, auditable subset of features found in BAML, LMQL,
-Guidance, and DSPy. The goal is deterministic, testable generation rather than a
-large surface area of provider-specific prompting syntax.
+This document describes what Fi can express today for deterministic,
+testable agent-style programs. It also separates those language features from
+something Fi does **not** provide yet: a built-in connection to a real LLM
+provider.
 
-## Current implementation
+## The important distinction
 
-| Feature | Source inspiration | Fi syntax | Status |
-| --- | --- | --- | --- |
-| Typed model output | BAML | `ask(prompt) -> str` | Implemented |
-| Structured model output | BAML | `record`, `schema("Name")`, `ask_as(...)` | Implemented |
-| Strict validation | BAML `@assert` | `assert condition, "message";` | Implemented |
-| Non-fatal validation | BAML `@check` | `check condition, "message";` | Implemented |
-| Choice constraints | LMQL choice sets | `ask(prompt, choices("yes", "no"))` | Implemented |
-| Token budget | LMQL `max_len` | `ask(prompt, max_tokens(32))` | Implemented |
-| Stop phrase | LMQL `STOPS_AT` | `ask(prompt, stop_at("END"))` | Implemented |
-| Regex subset | LMQL/BAML validation | `ask(prompt, choices("A1"), regex("[A-Z][0-9]"))` | Implemented |
-| Declarative decoders | LMQL decoders | `ask(prompt, choices("yes", "no"), decoder("beam", 4))` | Implemented |
-| Composable prompt templates | Guidance/DSPy modules | `prompt Greet(name: str) -> str { "Hello, " + name }` | Implemented |
-| Workflow chains | Guidance chain-of-thought | `chain "name" { ask(...); ... }` | Implemented |
-| Deterministic stub | BAML/DSPy testability | `ask` returns a stable string; `ask_as` returns canonical/stable records; `ask_tool` runs a stable pure tool; `--seed N` is stable | Implemented |
-| Trace provenance | LMQL inference certificates | `fi run --trace-jsonl` | Implemented |
-| Streaming events | BAML/LMQL streaming | `fi run --stream` with deterministic chunk events | Implemented |
-| Source-level tests | BAML `test` blocks | `test "name" { ... @@assert ... }` | Implemented |
-| Metric-driven optimization | DSPy compilers | `optimize "name" { prompt Greet; candidates "..."; metrics "test"; }` | Implemented |
-| Typed tool calls | BAML tools / DSPy tools | `tool Name(param: str) -> str { ... }` and `ask_tool("prompt", tools(Name))` | Implemented |
-| Fail-closed repair gate | verifier-in-the-loop research / compiler challenges | `fi enforce file.fi` writes readable problem/proof under `.fi/enforce/` | Implemented |
-| Locked toolchain evidence | reproducible-build supply chain practice | problem/proof bind toolchain fingerprint and source hash | Implemented |
-| Proof-backed resolution | Dafny/Lean verifier loops | `resolution <id> fixed <summary>` + `evidence <id> test <name>` | Implemented (fi-test evidence) |
-| Machine-readable enforcement | agent protocol / MCP-style tooling | `fi enforce --json` | Implemented |
-| Hidden CI approval | supply-chain attestation / reproducible checks | `FI_ENFORCE_KEY`/`FI_ENFORCE_TRUSTED` write/verify hidden `fi-approval-v1` MAC | Implemented |
+The current `ask`, `ask_as`, and `ask_tool` implementations are deterministic
+host stubs. They do not send prompts to OpenAI, Gemini, or another model. Their
+outputs are generated locally from the prompt, declared constraints, schema,
+tool set, and seed. This makes examples, tests, and CI repeatable.
 
-See [ENFORCEMENT_PLAN.md](ENFORCEMENT_PLAN.md) for the enforcement source-of-truth plan, threat model, and roadmap. See [VERSIONING.md](VERSIONING.md) for feature/diagnostic/format versioning from `0.0.0` onward.
+The language surface is designed so a real provider can later be connected
+through the host API without changing the source-level shape of these
+operations. That provider integration is not part of the current implementation.
 
-## Deferred
+## Implemented language features
 
-| Feature | Reason |
+| Capability | Fi syntax | What it does today |
+| --- | --- | --- |
+| Agent scope | `agent "name" { ... }` | Marks a block where agent builtins can be used. |
+| Text request | `ask("prompt")` | Returns a deterministic `str` stub, not a live model response. |
+| Structured output | `record`, `schema("Name")`, `ask_as(...)` | Produces a typed record with stable canonical or seed-derived field values. |
+| Allowed choices | `choices("yes", "no")` | Restricts and validates the returned text against the declared choices. |
+| Token limit | `max_tokens(32)` | Checks the whitespace-delimited token count. |
+| Stop phrase | `stop_at("END")` | Truncates at the first matching phrase before other constraints are checked. |
+| Regex constraint | `regex("[A-Z][0-9]")` | Validates against Fi's dependency-free regex subset. |
+| Decoder selection | `decoder("beam", 4)` | Selects deterministically from the candidate set; it does not run a model decoder. |
+| Prompt templates | `prompt Greet(name: str) -> str { ... }` | Defines a pure, typed, reusable string template. |
+| Workflow chains | `chain "step" { ... }` | Groups agent steps and emits start/end trace events. |
+| Typed tools | `tool Search(q: str) -> str { ... }` | Declares pure Fi functions that can be selected by `ask_tool`. |
+| Tool selection | `ask_tool("prompt", tools(Search))` | Selects a declared tool and generates deterministic arguments. |
+| Output events | `emit(value)` | Emits an agent event visible in traces. |
+| Streaming events | `fi run file.fi --stream` | Emits deterministic whitespace-token chunks from stub responses. |
+| Trace output | `--trace` / `--trace-jsonl` | Exposes agent, chain, tool, check, and interop events. |
+| Source tests | `test { @@assert ... }` | Tests the same deterministic VM behavior used by `fi run`. |
+| Prompt optimization | `optimize { ... }` | Scores prompt string candidates using source-level tests. |
+| Enforcement | `fi enforce file.fi` | Requires clean analysis and passing tests; proof mode also requires new regression-test evidence. |
+
+## Example
+
+```fi
+record Person {
+    name: str,
+    age: int,
+}
+
+fn main() -> int effects agent, io {
+    agent "profile" {
+        let person: Person = ask_as(
+            "Describe a person",
+            schema("Person")
+        );
+        print(person.name);
+    }
+    0
+}
+```
+
+The example demonstrates the typed language interface. With the current
+deterministic host implementation, it does not ask an external model to invent
+a person.
+
+## Determinism and seeds
+
+The default seed is `0`. It preserves canonical behavior:
+
+- `ask` returns its stable default response.
+- `ask_as` uses canonical record values: `0` for integers, `false` for
+  booleans, and the field name for strings.
+- `ask_tool` selects the first declared tool and generates canonical arguments.
+- Choice and decoder constraints resolve deterministically.
+
+Use `fi run file.fi --seed N` to change the host seed. A non-zero seed changes
+the stable generated values and tool selection; it does not enable randomness
+or contact a model provider.
+
+## Constraints
+
+Constraints are pure values passed to `ask`. They are checked after stop-phrase
+truncation. The supported regex subset includes literals, `.`, character
+classes (including ranges and negation), `+`, `*`, `?`, `^`, `$`, and
+escapes. It is intentionally not a complete regular-expression engine.
+
+Invalid constraints and failed validation produce runtime diagnostic `R0010`.
+The language does not currently expose provider-specific sampling, retry,
+fallback, or structured-decoding APIs.
+
+## Execution and backend limits
+
+The VM is the reference execution path and has the broadest language-feature
+coverage. Cranelift JIT and LLVM AOT compile supported operations, but they do
+not yet implement the full agent feature set. Agent blocks, prompt operations,
+and tensor operations remain on the VM path when JIT is requested; LLVM AOT
+does not currently provide the agent/host-stub runtime.
+
+The same source-level AI feature should therefore be tested on the VM unless a
+specific native-backend capability is documented and tested.
+
+## Deferred work
+
+| Feature | Why it is not implemented yet |
 | --- | --- |
-| Full regex engine and grammar/CFG constraints | The dependency-free subset covers literals, classes, quantifiers, anchors, and escapes; full support needs a new dependency or a substantial parser. |
-| Provider-specific retry/fallback policies | Belongs in the host API/config layer, not the language surface. |
-| Multimodal literals | Needs a stable blob/reference type and provider protocol. |
-| Provider-backed prompt optimization | The deterministic source-test harness is implemented; live provider scoring remains a host/API concern. |
+| Real model-provider integration | Requires a host/provider API, configuration, credentials, and runtime policy. |
+| Provider-specific retries and fallbacks | Belong in the provider/host layer rather than the core language syntax. |
+| Live provider-backed prompt optimization | Current optimization evaluates candidates with local source tests. |
+| Full regex or grammar constraints | Current regex support is a deliberately small, dependency-free subset. |
+| Multimodal inputs and outputs | Need stable blob/reference types and a provider protocol. |
+| Rich tool schemas and external tool runtimes | Current tools are pure Fi functions with deterministic argument generation. |
 
 ## Design rules
 
-- Features must remain deterministic under CI; no network access or model calls in tests.
-- Effects stay explicit: `ask`, `ask_as`, `ask_tool`, and `emit` require `effects agent` and an `agent` block.
-- Validation failures are diagnostics, not exceptions: `assert` is fatal (`R0009`), `check` is trace-visible and non-fatal.
-- Constraints are values produced by pure builtins and consumed by `ask`, so they compose in one call.
-- Tool bodies are pure and tool arguments are generated deterministically; impure tool bodies fail with `E0406`.
-- Regex validation is dependency-free and deliberately partial; invalid patterns and failed matches are `R0010`.
-- Optimization stays deterministic: candidate scoring uses source tests and the same VM as `fi test`; ties keep earlier candidates.
-- Enforcement is fail-closed: warnings block like errors, problems/proofs are sealed, and proofs are accepted only after recompilation and passing regression tests. Seals are SHA-256 integrity digests; hidden CI approvals use HMAC-SHA256 with a key held outside the agent.
+- Keep core language tests deterministic; they must not require network access
+  or model credentials.
+- Keep effects explicit. Agent builtins require an `agent` block and the
+  enclosing function's `agent` effect.
+- Keep tools pure. Tool bodies cannot perform I/O or agent operations.
+- Keep generated values typed and validate constraints at the language
+  boundary.
+- Treat traces as observable execution records, not proof that a real model
+  was called.
+- Do not describe deterministic stubs as live AI inference.
+
+See [spec.md](spec.md) for the complete current language reference and
+[ENFORCEMENT_PLAN.md](ENFORCEMENT_PLAN.md) for the enforcement subsystem.
