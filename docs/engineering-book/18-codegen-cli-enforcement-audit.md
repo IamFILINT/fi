@@ -13,7 +13,7 @@ Block scopes restore the slot counter when leaving the block, so non-overlapping
 ### FI-CG-001 — Slot allocation saturates and can alias at the u16 boundary
 
 **Severity:** P1.
-**Evidence:** Compiler::allocate returns next_slot and advances it with saturating_add(1). Function slots and Load/Store operands are u16. No explicit parser/type-checker maximum for simultaneously allocated slots was found in the audited source.
+**Evidence:** Compiler::allocate returns next_slot and advances it with saturating_add(1). Function slots and Load/Store operands are u16. No explicit parser/type-checker maximum for simultaneously allocated slots was found in the complete audited source.
 
 **Impact:** after the counter reaches u16::MAX, later allocations return the same slot instead of reporting a limit error. A sufficiently large function or a prompt-heavy scope can therefore alias local/temporary storage.
 
@@ -22,7 +22,7 @@ Block scopes restore the slot counter when leaving the block, so non-overlapping
 ### FI-CG-002 — Call argument count narrows usize to u16
 
 **Severity:** P1.
-**Evidence:** direct call lowering stores args.len() as u16. No explicit source-level argument-count bound was established in the parser/type checker audit.
+**Evidence:** direct call lowering stores args.len() as u16. No explicit source-level argument-count bound was found in the complete parser/type-checker source audit.
 
 **Impact:** a call with more than 65,535 arguments can encode a truncated argc, causing the VM and backends to pop a different number of values than the code generator emitted.
 
@@ -91,7 +91,11 @@ The design is a local fail-closed workflow for generated code. It is not a secur
 
 **Required resolution:** preserve the separation between source validation, approval authenticity, audit history and OS isolation. Do not describe the enforcement workflow as an agent sandbox or hostile-code containment system.
 
-## 6. Required verification
+## 6. Standalone payload and workspace/toolchain boundary
+
+The standalone helper appends an FIBC payload followed by an eight-byte little-endian payload length and a fixed FISTDv1 magic trailer. Loading checks the trailer and that the payload length fits within the file before reading the payload. The trailer does not authenticate the payload; bytecode decoding and any future verifier remain separate responsibilities. The helper narrows file metadata length and trailer payload length from u64 to usize without checked conversion, which should be addressed if 32-bit targets are supported. The workspace pins Rust 1.75 as its minimum and uses Cranelift plus Inkwell/LLVM 14 in the native backends; the actual host toolchain must be recorded for reproducible AOT/JIT validation.
+
+## 7. Required verification
 
 Before changes to these modules:
 1. run all tests in fi-codegen, fi-ir, fi-diagnostics and fi-cli;
@@ -105,7 +109,7 @@ Before changes to these modules:
 
 No test, CLI command, build or benchmark was executed during this audit.
 
-## 7. Work packages
+## 8. Work packages
 
 - **FI-CG-LIMITS-001:** checked limits for slots, call arguments and every narrowed FIBC count/length.
 - **FI-CLI-BACKEND-002:** observable JIT selection/fallback and backend-specific CLI tests.
