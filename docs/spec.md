@@ -12,7 +12,7 @@ with `;`, but a trailing expression does not.
 - Byte literals: `b"..."` with `\\`, `\"`, `\n`, `\t`, `\xNN`
 - Indexing: `b[i]` returns `int`; slicing: `b[start..end]` returns `bytes` (clamped to bounds)
 - Comments: `//` to end of line, `/* ... */`
-- Keywords: `fn`, `let`, `test`, `record`, `prompt`, `chain`, `optimize`, `tool`, `candidates`, `metrics`, `if`, `else`, `while`, `return`, `assert`, `check`, `agent`, `effects`, `true`, `false`
+- Keywords: `fn`, `let`, `test`, `record`, `prompt`, `chain`, `optimize`, `tool`, `candidates`, `metrics`, `if`, `else`, `while`, `return`, `assert`, `check`, `agent`, `effects`, `extern`, `true`, `false`
 
 ## Types
 
@@ -354,3 +354,46 @@ and a flat stack-machine instruction stream. Function names beginning with
 from `tool` declarations. `fi run` executes `main` on the Fi VM, while `fi test`
 executes each generated test function. Decoding rejects bad magic, unsupported
 versions, truncated streams, duplicate functions, and trailing bytes.
+
+
+## Execution backends and feature coverage
+
+The language front end performs lexing, parsing, type checking, and lowering
+before execution or code generation. The default `fi run` path executes Fi
+bytecode on the VM. The VM is the reference backend and currently has the
+broadest language-feature coverage.
+
+- `fi run <file.fi>`: compile and execute through the VM.
+- `fi run <file.fi> --jit`: attempt Cranelift JIT execution. Unsupported
+  operations or JIT compilation failures fall back to the VM.
+- `fi build <file.fi>`: write FIBC bytecode by default.
+- `fi build <file.fi> --standalone`: copy the Fi executable and append an
+  embedded FIBC payload, producing a standalone bytecode executable.
+- `fi build <file.fi> --backend llvm`: compile the supported subset through
+  LLVM and link a native executable. This path does not silently provide VM
+  semantics for unsupported operations; unsupported programs fail to build.
+
+The backends are not feature-equivalent. Cranelift support is strongest for
+scalar arithmetic, control flow, direct calls, strings, records, bytes,
+validation, printing, and supported C extern calls. Some JIT implementations
+are Unix-only. Agent/prompt operations and tensor operations remain on the VM
+path when JIT is requested.
+
+LLVM AOT supports the documented primitive and record operations, control flow,
+direct calls, printing, byte conversions, validation, and the supported C
+extern subset. It does not currently implement the VM's agent/prompt runtime
+or tensor execution. Check the release notes and backend documentation before
+assuming that a particular program can be compiled by every backend.
+
+## Deterministic agent host operations
+
+The language currently defines `ask`, `ask_as`, and `ask_tool` as
+deterministic host operations. The current host implementation is a local stub:
+it does not contact an external LLM provider. The prompt, schema, constraints,
+tool declarations, and seed determine stable outputs so programs and tests
+remain reproducible.
+
+A non-zero `--seed` changes the stable generated values and tool selection.
+It does not enable random sampling or live model inference. A future host
+provider can implement these operations, but provider integration is outside
+the current language/runtime implementation.

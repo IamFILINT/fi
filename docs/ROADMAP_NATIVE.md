@@ -1,19 +1,21 @@
 # Fi Native Compiler Roadmap
 
-## Current state: VM + JIT
+> Current implementation status aligned to Fi 0.5.8 (2027-01-01). This roadmap describes implemented backend slices and the remaining work; it is not a claim of full backend parity.
 
-Fi executes via a bytecode VM (`fi-vm`) by default, with a Cranelift JIT (`fi-jit`) fast path for integer/bool/float/record/string/bytes programs (including arithmetic, control flow, Div/Mod, float arithmetic, direct function calls, record literals and field access, string literals/concatenation/equality on Unix, record structural equality, and bytes literals/concatenation/equality/ordering/`bytes_len`/conversions on Unix) and standalone native executables. Source is lexed, parsed, type-checked, and lowered to FIBC (Fi Bytecode) IR.
+## Current state: VM, Cranelift JIT, and LLVM AOT
+
+Fi has a shared front end and three execution/build paths. The VM (`fi-vm`) is the default reference runtime and has the broadest language-feature coverage. Cranelift JIT (`fi-jit`) compiles a supported subset during execution and falls back to the VM when an operation is unsupported or JIT compilation fails. LLVM AOT (`fi-llvm`) compiles its supported subset ahead of time into a native executable; unsupported programs fail to build rather than being transparently executed by the VM. Standalone executables embed FIBC bytecode and run it through the VM; they are not a separate native code-generation backend.
 
 ```
-.fi source → lexer → parser → typeck → codegen → FIBC ─┬─→ VM (default, full semantics)
+.fi source → lexer → parser → typeck → codegen → FIBC ─┬─→ VM (default, broadest semantics)
                                                           └─→ Cranelift JIT (--jit, integer/bool/float/string/record/bytes)
 ```
 
 ## Milestones
 
-### M1: Standalone executable compiler (done)
+### M1: Standalone bytecode executable (done)
 
-- `fi build --standalone` produces an executable with embedded FIBC payload.
+- `fi build --standalone` produces an executable with an embedded FIBC payload. This packages the VM program; it does not compile the program to native machine code.
 - Trailer format: payload bytes + `u64 length` + 8-byte magic.
 - Zero-argument invocation on a standalone binary decodes and runs its payload.
 - CI step validates build and execution on Linux.
@@ -21,7 +23,7 @@ Fi executes via a bytecode VM (`fi-vm`) by default, with a Cranelift JIT (`fi-ji
 
 ### M2: Cranelift JIT (done)
 
-- Replace the VM dispatch loop with Cranelift-generated machine code for integer/bool/float/string/bytes programs (arithmetic, comparisons, control flow, Div/Mod, float arithmetic, direct function calls, `print`, string literals/concatenation/equality, record structural equality, bytes literals/concatenation/equality/ordering/`bytes_len`/conversions/index/slice, `assert`, `check`).
+- Compile the supported subset to Cranelift machine code, including scalar arithmetic and comparisons, control flow, direct calls, printing, strings, records, bytes, `assert`, and `check`.
 - VM fallback for unsupported ops (agents, prompts, tensors, string ops on non-Unix).
 - Float remainder (`%`) compiles natively via libm `fmod` on Unix, matching VM semantics (zero-divisor trap, sign of dividend); falls back to VM on non-Unix or if libm is unavailable.
 - String concatenation (`+`) and equality (`==`/`!=`) compile natively via `malloc`-allocated `{len, data}` structs on Unix; fall back to VM on non-Unix.
@@ -39,7 +41,7 @@ Fi executes via a bytecode VM (`fi-vm`) by default, with a Cranelift JIT (`fi-ji
 - `fi build --backend llvm` produces native object files / executables via LLVM.
 - First slice (`fi-llvm`, Inkwell on LLVM 14): integer/bool/float/string/bytes/unit arithmetic and concatenation, comparisons and bytes ordering, bytes indexing/slicing, control flow, direct calls, `print`, the `str_to_bytes`/`bytes_to_str`/`bytes_len` builtins, `assert`, and `check` trace output compile to a native executable through LLVM object emission plus the system linker. CI builds and runs `examples/hello.fi` natively.
 - Records: record literals (`Name { field: expr, ... }`), field access (`record.field`), nested record fields, structural equality (`==`/`!=`), and records as function parameters/returns are supported across VM, Cranelift JIT, and LLVM AOT. LLVM AOT types field values for every supported operation, and a record-returning `main` prints nothing (CLI `--jit` falls back to the VM so it does not print a raw pointer).
-- Supports all primitive types, records, and functions.
+- Supports the documented primitive and record operations and a subset of function/control-flow operations. This is not full language parity: agent/prompt operations and tensor execution are not part of the current LLVM AOT slice.
 - Extern C calls are supported across the VM, Cranelift JIT, and LLVM AOT backends: `int`/`float`/`bool`/`unit` results and `int`/`float`/`bool` parameters use the same ABI, and `fi run`/`fi exec`/`fi build --backend llvm` honor `--allow-ffi` and `--allow-ffi-lib` gating.
 - CI validates VM, JIT, and AOT extern C execution against a Rust cdylib fixture, including deny-by-default and library allowlist failures.
 
@@ -69,7 +71,7 @@ Fi executes via a bytecode VM (`fi-vm`) by default, with a Cranelift JIT (`fi-ji
 | LLVM AOT | Best runtime perf, mature toolchain | Slow compile, heavy dependency |
 | Custom VM | Full control, small binary | Slower than native, more work |
 
-**Recommendation:** Cranelift JIT first (M2), LLVM AOT second (M3). Custom VM is the fallback and will always exist for agent/AI features.
+**Recommendation:** Cranelift JIT first (M2), LLVM AOT second (M3). The VM remains the default/reference runtime and provides the broadest coverage, including current agent/prompt and tensor features.
 
 ## CI matrix additions
 

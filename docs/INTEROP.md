@@ -1,9 +1,9 @@
-# Fi Interop - Rust and Python Without Modification (Draft v0)
+# Fi Interop: Current Prototype and Roadmap
 
-> Status: **DRAFT**. This document defines how Fi should reuse existing Rust modules/crates and Python libraries **without modifying upstream source**. It aligns with `docs/VISION.md`: native systems language, C ABI first, agent features core-but-secondary, no hidden behavior.
+> Status: **prototype**. This document records the currently implemented C ABI and Python bridge interfaces, while keeping proposed syntax and future binding ideas clearly separate. Fi does not modify upstream Rust or Python source.
 >
 > Related: [VISION.md](VISION.md), [ENFORCEMENT_PLAN.md](ENFORCEMENT_PLAN.md), [VERSIONING.md](VERSIONING.md).
-> Last updated: 2026-12-02 (Python bridge prototype)
+> Last updated: 2027-01-01 (Fi 0.5.8)
 
 ## 1. Goal
 
@@ -181,23 +181,23 @@ py module requests:
 
 ## 10. Phase B MVP (Rust C ABI, no upstream modification)
 
-**Implemented in 0.4.x main (prototype):**
+**Implemented in Fi 0.5.8 (prototype):**
 - Syntax: `extern "C" from "<lib>" { fn name(args...) -> ret; }`.
 - Scalar types in MVP: `int`, `float`, `bool`, `unit` (no borrowed `str`/ptr yet).
 - Declarations checked by typeck (`E0801`, `E0802`); extern functions carry `ffi` effect.
-- VM loads symbols via `dlopen/dlsym` (Unix) and dispatches limited scalar signatures.
-- Runtime gating: FFI calls are blocked by default; `fi run/test/enforce --allow-ffi` enables them. Optional `--allow-ffi-lib <path>` restricts loaded libraries (`R0103` when blocked). Allowlist matches exact string, basename, or canonicalized absolute path when resolvable; empty allowlist means "any library once FFI is enabled".
+- The VM loads symbols via `dlopen`/`dlsym` on Unix and dispatches supported scalar signatures. The Cranelift JIT and LLVM AOT backends also support the documented scalar C extern subset.
+- Runtime/build gating: FFI calls are blocked by default; `fi run`, `fi test`, and `fi enforce` require `--allow-ffi`, while LLVM AOT builds require the corresponding build-time permission. Optional `--allow-ffi-lib <path>` restricts loaded libraries (`R0103` when blocked). Allowlist matches exact string, basename, or canonicalized absolute path when resolvable; empty allowlist means "any library once FFI is enabled".
 - Signature coverage: scalar int/float/bool args+returns, arity 0-4, generalized 3/4-arg dispatch; unit args rejected `R0102`.
 - CI e2e: builds Rust `cdylib` fixture and runs `examples/extern_c.fi` with `--allow-ffi`.
 
-**Not in MVP:** borrowed strings/bytes, structs, callbacks, generics, Rust ABI, automatic bindgen, Windows loader.
+**Not in MVP:** borrowed strings/bytes in the C ABI, structs, callbacks, generics, Rust ABI, automatic bindgen, and a Windows loader.
 
 ### 10.1 Python Bridge Prototype (on main)
 
-**Implemented prototype:**
+**Implemented in Fi 0.5.8:**
 - Syntax: `extern "Python" from "<module>" { fn name(args...) -> ret; }`.
 - Effects: Python extern functions carry the `py` effect; callers must declare `effects py`.
-- Runtime: Fi VM starts a persistent `python3`/`python` worker on the first call, imports modules once, and exchanges length-prefixed binary frames; scalar int/float/bool/str/unit args and returns are marshaled (`str` is Python-only).
+- Runtime: Fi VM starts a persistent `python3`/`python` worker on the first call, imports modules once, and exchanges length-prefixed binary frames; scalar int/float/bool/str/bytes/unit args and returns are marshaled (`str` and `bytes` are Python-only).
 - Capability gate: Python calls are blocked by default (`R0103`); `fi run/test/enforce --allow-py` enables them. Optional `--allow-py-module <name>` allowlists modules; an entry also covers dotted submodules (`os` allows `os.path`), and an empty allowlist means "any module once enabled".
 - Errors: Python exceptions (including import failures) map to `R0102`; a missing interpreter maps to `R0101`.
 - Tracing: `--trace`/`--trace-jsonl` emit `ffi_call`/`py_call` events with the target, arguments, and result.
@@ -238,3 +238,27 @@ py module requests:
 6. Packaging: how Fi project declares native/Python dependencies.
 7. Determinism: can any Python/Rust wrapper be marked pure?
 8. Ownership: opaque handle destructors and borrow rules across FFI.
+
+
+## 12. Current implementation boundary
+
+The implemented interface is deliberately smaller than the future design
+sketched above:
+
+- Rust libraries are called through an explicit C ABI declaration. Fi does not
+  load Rust crates directly and does not understand the Rust ABI.
+- C extern support is limited to scalar `int`, `float`, and `bool`
+  parameters and `int`, `float`, `bool`, or `unit` results. The current
+  runtime loader is Unix-based.
+- Python calls use a persistent worker process and a length-prefixed protocol.
+  Supported values are scalar `int`, `float`, `bool`, `str`, `bytes`,
+  and `unit`; this is not an embedded Python runtime.
+- Both interfaces are capability-gated. Enabling a capability is explicit;
+  allowlists further restrict the library or module that may be loaded.
+- FFI and Python calls are effectful and observable in trace output. They are
+  not pure merely because a particular target function appears deterministic.
+
+The syntax sketches and longer-term ideas in this document are proposals, not
+promises that the parser or runtime already supports them. For the authoritative
+current syntax, see [spec.md](spec.md). For version history, see
+[VERSIONING.md](VERSIONING.md).
